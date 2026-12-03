@@ -1,5 +1,6 @@
 namespace VoidGuitar.Audio.Tests;
 
+[Collection(nameof(DspZeroAllocationTestCollection))]
 public class DspZeroAllocationTests
 {
     private const int SampleRate = 48000;

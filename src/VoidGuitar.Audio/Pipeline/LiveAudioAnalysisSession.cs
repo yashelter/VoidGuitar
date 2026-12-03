@@ -37,6 +37,11 @@ public readonly record struct LiveChordVerificationResult(
 /// </summary>
 public sealed class LiveAudioAnalysisSession : IAsyncDisposable
 {
+    private const float TUNER_SUSTAIN_GATE_REDUCTION_DB = 12f;
+    private const float TUNER_SUSTAIN_NOISE_MARGIN_DB = 3f;
+    private const float TUNER_SUSTAIN_MIN_CONFIDENCE = 0.70f;
+    private const double TUNER_SUSTAIN_RELEASE_SECONDS = 0.35;
+
     private readonly IAudioInputService _inputService;
     private readonly SignalLevelAnalyzer _levelAnalyzer;
     private readonly NoiseFloorCalibrator _noiseCalibrator;
@@ -53,6 +58,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
     private int _ringWriteIndex;
     private int _samplesFilled;
     private int _samplesSinceLastAnalysis;
+    private int _tunerSustainSamplesRemaining;
     private bool _isAttached;
     private bool _chordConfirmedForCurrentOnset;
     private string? _lastConfirmedTargetName;
@@ -211,6 +217,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
             _ringWriteIndex = 0;
             _samplesFilled = 0;
             _samplesSinceLastAnalysis = 0;
+            _tunerSustainSamplesRemaining = 0;
             _onsetDetector.Reset();
             _chordEngine.Reset();
             ArpeggioChecker?.Reset();
@@ -279,6 +286,9 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
             }
 
             _samplesSinceLastAnalysis += samples.Length;
+            _tunerSustainSamplesRemaining = Mode == AudioAnalysisMode.TunerOnly
+                ? Math.Max(0, _tunerSustainSamplesRemaining - samples.Length)
+                : 0;
 
             if (Mode is AudioAnalysisMode.SingleNote or AudioAnalysisMode.ChordVerification)
             {
@@ -309,9 +319,23 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
                     {
                         CopyTailToLinearLocked(pitchWindowLen);
                         _pitchDetector.NoiseGateDb = _noiseCalibrator.NoiseGateDb;
+                        if (Mode == AudioAnalysisMode.TunerOnly && _tunerSustainSamplesRemaining > 0)
+                        {
+                            // Follow a plucked string below the opening gate while staying above ambient noise.
+                            _pitchDetector.NoiseGateDb = Math.Min(
+                                _noiseCalibrator.NoiseGateDb,
+                                Math.Max(
+                                    _noiseCalibrator.NoiseFloorDb + TUNER_SUSTAIN_NOISE_MARGIN_DB,
+                                    _noiseCalibrator.NoiseGateDb - TUNER_SUSTAIN_GATE_REDUCTION_DB));
+                        }
+
                         PitchDetectionResult pitch = _pitchDetector.Detect(
                             _analysisLinearBuffer.AsSpan(0, pitchWindowLen),
                             sampleRate);
+                        if (Mode == AudioAnalysisMode.TunerOnly && pitch.HasPitch && pitch.Confidence >= TUNER_SUSTAIN_MIN_CONFIDENCE)
+                        {
+                            _tunerSustainSamplesRemaining = (int)(sampleRate * TUNER_SUSTAIN_RELEASE_SECONDS);
+                        }
 
                         double elapsedMs = GetElapsedMs(startTimestamp);
                         pitchEvent = new LivePitchReading(

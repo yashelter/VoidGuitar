@@ -1,0 +1,61 @@
+@using VoidGuitar.UI.Updates
+@implements IDisposable
+@inject AppUpdateController Updates
+
+@if (!Compact || (Updates.AvailableUpdate is not null && !_dismissed))
+{
+    <section class="vg-card vg-app-updates" aria-label="Обновления приложения" aria-busy="@Updates.IsBusy">
+        <div>
+            <h2 class="vg-card-title">@(Compact ? "Доступно обновление" : "Обновления приложения")</h2>
+            @if (!Compact)
+            {
+                <p class="vg-card-muted">Текущая версия: @Updates.CurrentVersion</p>
+            }
+            <p role="status" class="@(Updates.HasError ? "vg-update-error" : "vg-card-muted")">
+                @(Updates.IsSupported ? Updates.Status : "Обновления для этой сборки не настроены.")
+            </p>
+        </div>
+        <div class="vg-btn-row">
+            @if (!Compact)
+            {
+                <button type="button" class="vg-btn" disabled="@(!Updates.IsSupported || Updates.IsBusy)" @onclick="CheckAsync">
+                    Проверить обновления
+                </button>
+            }
+            @if (Updates.AvailableUpdate is not null)
+            {
+                <button type="button" class="vg-btn vg-btn-primary" disabled="@Updates.IsBusy" @onclick="InstallAsync">
+                    Обновить до @Updates.AvailableUpdate.Tag
+                </button>
+            }
+            @if (Compact)
+            {
+                <button type="button" class="vg-btn" disabled="@Updates.IsBusy" @onclick="Dismiss">Позже</button>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter] public bool Compact { get; set; }
+    private bool _dismissed;
+
+    protected override void OnInitialized()
+    {
+        Updates.Changed += RefreshAsync;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && Compact && !Updates.HasChecked)
+        {
+            await Updates.CheckAsync(CancellationToken.None);
+        }
+    }
+
+    private async Task CheckAsync() => await Updates.CheckAsync(CancellationToken.None);
+    private async Task InstallAsync() => await Updates.InstallAsync(CancellationToken.None);
+    private async Task RefreshAsync() => await InvokeAsync(StateHasChanged);
+    private void Dismiss() => _dismissed = true;
+    public void Dispose() => Updates.Changed -= RefreshAsync;
+}

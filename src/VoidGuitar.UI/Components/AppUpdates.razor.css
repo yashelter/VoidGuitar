@@ -1,0 +1,15 @@
+.vg-app-updates {
+    display: flex;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    margin: 0.5rem 0.65rem;
+    max-height: 35dvh;
+    overflow-y: auto;
+}
+
+.vg-update-error {
+    color: var(--vg-danger, #c2413b);
+}

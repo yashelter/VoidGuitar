@@ -1,5 +1,9 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using VoidGuitar.Core.Interfaces;
+using VoidGuitar.Core.Updates;
 using VoidGuitar.Core.Tablature;
+using VoidGuitar.UI.Updates;
 using VoidGuitar.Core.Training;
 using VoidGuitar.UI.Audio;
 using VoidGuitar.UI.Interop;
@@ -16,6 +20,11 @@ public static class ServiceCollectionExtensions
     public static IServiceCollection AddVoidGuitarUi(this IServiceCollection services)
     {
         ArgumentNullException.ThrowIfNull(services);
+
+        services.TryAddSingleton(new AppUpdateOptions(string.Empty, "1.0.0", string.Empty));
+        services.TryAddSingleton<IAppUpdateInstaller, UnavailableAppUpdateInstaller>();
+        services.AddHttpClient<GitHubReleaseClient>(client => client.Timeout = Timeout.InfiniteTimeSpan);
+        services.AddScoped<AppUpdateController>();
 
         services.AddScoped<ThemeState>();
         services.AddScoped<ShellOverlayState>();

@@ -4,7 +4,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
-    <GitHubRepository Condition="'$(GitHubRepository)' == ''">$(GITHUB_REPOSITORY)</GitHubRepository>
+    <GitHubRepository Condition="'$(GitHubRepository)' == ''">yashelter/VoidGuitar</GitHubRepository>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="GitHubRepository" Value="$(GitHubRepository)" />

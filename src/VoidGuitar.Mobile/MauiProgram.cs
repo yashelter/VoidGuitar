@@ -1,4 +1,8 @@
 ﻿using Microsoft.Extensions.Logging;
+using System.Reflection;
+using System.Runtime.InteropServices;
+using VoidGuitar.Core.Interfaces;
+using VoidGuitar.Core.Updates;
 using VoidGuitar.Audio;
 using VoidGuitar.Audio.Abstractions;
 using VoidGuitar.Mobile.Services;
@@ -11,7 +15,7 @@ public static class MauiProgram
 {
     public static MauiApp CreateMauiApp()
     {
-        var builder = MauiApp.CreateBuilder();
+        MauiAppBuilder builder = MauiApp.CreateBuilder();
         builder
             .UseMauiApp<App>()
             .ConfigureFonts(fonts =>
@@ -20,6 +24,18 @@ public static class MauiProgram
             });
 
         builder.Services.AddMauiBlazorWebView();
+        Assembly assembly = typeof(MauiProgram).Assembly;
+        string repository = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "GitHubRepository")?.Value ?? string.Empty;
+        string assetSuffix = OperatingSystem.IsAndroid()
+            ? GitHubReleaseClient.ANDROID_ASSET_SUFFIX
+            : OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64
+                ? GitHubReleaseClient.WINDOWS_ASSET_SUFFIX
+                : string.Empty;
+        Version appVersion = assembly.GetName().Version!;
+        string currentVersion = $"{appVersion.Major}.{appVersion.Minor}.{Math.Max(0, appVersion.Build)}";
+        builder.Services.AddSingleton(new AppUpdateOptions(repository, currentVersion, assetSuffix));
+        builder.Services.AddSingleton<IAppUpdateInstaller, MauiAppUpdateInstaller>();
         builder.Services.AddVoidGuitarUi();
         builder.Services.AddVoidGuitarStorage(Path.Combine(FileSystem.AppDataDirectory, "voidguitar.db"));
         builder.Services.AddVoidGuitarSyncClient(new Uri("http://localhost:5000"));

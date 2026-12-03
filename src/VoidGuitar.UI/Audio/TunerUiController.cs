@@ -37,7 +37,10 @@ public sealed record TunerDisplaySnapshot(
     bool IsInTune,
     TunerDirection Direction,
     float Confidence,
-    string SourceSummary);
+    string SourceSummary)
+{
+    public float SignalOpacity { get; init; } = 1f;
+}
 
 /// <summary>
 /// UI-layer coordinator connecting global <see cref="Components.TunerModal"/> with
@@ -47,6 +50,9 @@ public sealed record TunerDisplaySnapshot(
 public sealed class TunerUiController : IAsyncDisposable
 {
     public const float InTuneToleranceCents = 3.0f;
+
+    private const double SIGNAL_HOLD_MILLISECONDS = 600.0;
+    private const double SIGNAL_FADE_MILLISECONDS = 1000.0;
 
     private static readonly TunerTuningPreset[] s_presets =
     [
@@ -63,6 +69,7 @@ public sealed class TunerUiController : IAsyncDisposable
     private readonly ShellOverlayState? _overlayState;
     private readonly ISettingsRepository? _settingsRepository;
     private readonly GuitarTunerEngine _tunerEngine;
+    private readonly TimeProvider _timeProvider;
     private readonly ChordPreviewSynthesizer _fallbackSynth = new();
     private readonly GuitarSignalSynthesizer _signalSynthesizer = new();
     private readonly YinPitchDetector _fallbackPitchDetector = new();
@@ -73,7 +80,7 @@ public sealed class TunerUiController : IAsyncDisposable
     private LivePitchReading _lastPitchReading;
     private bool _subscribedToSession;
     private long _lastUiNotifyTimestamp;
-    private int _consecutiveNoPitchCount;
+    private long? _lastSignalTimestamp;
     private bool _isChromaticMode;
     private int? _stableAutoStringNumber;
     private int? _pendingAutoStringNumber;
@@ -81,9 +88,10 @@ public sealed class TunerUiController : IAsyncDisposable
     private int? _inTuneStreakString;
     private int _inTuneStreakCount;
 
-    public TunerUiController(IServiceProvider services, ShellOverlayState? overlayState = null)
+    public TunerUiController(IServiceProvider services, ShellOverlayState? overlayState = null, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+        _timeProvider = timeProvider ?? TimeProvider.System;
         _inputService = services.GetService<IAudioInputService>();
         _outputService = services.GetService<IAudioOutputService>();
         _metronomeController = services.GetService<MetronomeUiController>();
@@ -194,6 +202,8 @@ public sealed class TunerUiController : IAsyncDisposable
 
             _liveSession.Mode = AudioAnalysisMode.TunerOnly;
             _liveSession.Reset();
+            _lastPitchReading = default;
+            _lastSignalTimestamp = null;
             ResetAutoHysteresis();
 
             await _liveSession.StartAsync(48000, cancellationToken);
@@ -241,6 +251,8 @@ public sealed class TunerUiController : IAsyncDisposable
 
         IsListening = false;
         LatestLevel = SignalLevelMetrics.Silence;
+        _lastPitchReading = default;
+        _lastSignalTimestamp = null;
         ResetAutoHysteresis();
         CurrentSnapshot = BuildIdleSnapshot(IsPermissionDeniedOrError ? (LastError ?? "Микрофон остановлен") : "Тюнер на паузе");
         StateChanged?.Invoke();
@@ -519,19 +531,36 @@ public sealed class TunerUiController : IAsyncDisposable
     {
         if (!reading.HasPitch || reading.FrequencyHz <= 0f || reading.Confidence < _tunerEngine.MinimumPitchConfidence)
         {
-            _consecutiveNoPitchCount++;
-            if (_consecutiveNoPitchCount >= 2 && CurrentSnapshot.HasSignal)
+            _inTuneStreakString = null;
+            _inTuneStreakCount = 0;
+            _pendingAutoStringNumber = null;
+            _pendingAutoStringCount = 0;
+            if (CurrentSnapshot.HasSignal && _lastSignalTimestamp is long lastSignalTimestamp)
             {
-                _lastPitchReading = default;
-                ResetAutoHysteresis();
-                CurrentSnapshot = BuildIdleSnapshot("Ожидание звука...");
-                MaybeNotifyThrottled(force: true);
+                double elapsedMilliseconds = _timeProvider.GetElapsedTime(lastSignalTimestamp).TotalMilliseconds;
+                if (elapsedMilliseconds < SIGNAL_HOLD_MILLISECONDS + SIGNAL_FADE_MILLISECONDS)
+                {
+                    float opacity = (float)Math.Clamp(
+                        1.0 - (elapsedMilliseconds - SIGNAL_HOLD_MILLISECONDS) / SIGNAL_FADE_MILLISECONDS,
+                        0.0,
+                        1.0);
+                    CurrentSnapshot = CurrentSnapshot with { SignalOpacity = opacity };
+                    MaybeNotifyThrottled();
+                }
+                else
+                {
+                    _lastPitchReading = default;
+                    _lastSignalTimestamp = null;
+                    ResetAutoHysteresis();
+                    CurrentSnapshot = BuildIdleSnapshot("Ожидание звука...");
+                    MaybeNotifyThrottled(force: true);
+                }
             }
 
             return;
         }
 
-        _consecutiveNoPitchCount = 0;
+        _lastSignalTimestamp = _timeProvider.GetTimestamp();
         _lastPitchReading = reading;
 
         int? stabilizedAutoString = null;

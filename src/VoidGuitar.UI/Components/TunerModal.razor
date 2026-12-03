@@ -135,7 +135,8 @@
         }
 
         @* 2. Center GuitarTuna Gauge *@
-        <div class="vg-tuner-gauge @stateClass @(Controller.AllStringsTuned && !Controller.IsChromaticMode ? "is-all-tuned" : null)">
+        <div class="vg-tuner-gauge @stateClass @(Controller.AllStringsTuned && !Controller.IsChromaticMode ? "is-all-tuned" : null)"
+             style="--vg-tuner-signal-opacity: @snap.SignalOpacity.ToString("F2", CultureInfo.InvariantCulture);">
             <div class="vg-tuner-guidance" role="status">@guidanceText</div>
 
             <div class="vg-tuner-hero-row">

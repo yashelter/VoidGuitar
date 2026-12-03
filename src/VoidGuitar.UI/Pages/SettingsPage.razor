@@ -40,6 +40,12 @@
                     @onclick="() => _activeSection = SettingsSection.BackupSync">
                 Бэкап и синк
             </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeSection == SettingsSection.Updates ? "is-active" : null)"
+                    @onclick="() => _activeSection = SettingsSection.Updates">
+                Обновления
+            </button>
         </div>
 
         <button type="button"
@@ -47,6 +53,10 @@
                 title="Справка"
                 aria-label="Справка по настройкам"
                 @onclick="() => _showHelpModal = true">?</button>
+    </div>
+
+    <div class="vg-scroll-y vg-settings-tab-panel @(_activeSection == SettingsSection.Updates ? null : "vg-hidden")">
+        <AppUpdates />
     </div>
 
     @if (_isLoading)
@@ -710,7 +720,8 @@
     {
         Audio = 0,
         Learning = 1,
-        BackupSync = 2
+        BackupSync = 2,
+        Updates = 3
     }
 
     private enum InputSourceTab

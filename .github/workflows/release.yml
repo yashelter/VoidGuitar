@@ -1,0 +1,199 @@
+name: Build and attach release assets
+
+on:
+  push:
+    tags: ["v*", "V*"]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег релиза (например, v1.0.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  resolve-version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      version: ${{ steps.version.outputs.version }}
+      version_code: ${{ steps.version.outputs.version_code }}
+    steps:
+      - name: Validate release version
+        id: version
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ github.event.release.tag_name || inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^[vV]?(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})\.(0|[1-9][0-9]{0,2})$ ]]; then
+            echo "::error::Expected a stable tag vMAJOR.MINOR.PATCH with components between 0 and 999."
+            exit 1
+          fi
+          major=${BASH_REMATCH[1]}
+          minor=${BASH_REMATCH[2]}
+          patch=${BASH_REMATCH[3]}
+          code=$((major * 1000000 + minor * 1000 + patch))
+          if (( code == 0 )); then
+            echo "::error::Version 0.0.0 cannot be published."
+            exit 1
+          fi
+          echo "tag=$RELEASE_TAG" >> "$GITHUB_OUTPUT"
+          echo "version=$major.$minor.$patch" >> "$GITHUB_OUTPUT"
+          echo "version_code=$code" >> "$GITHUB_OUTPUT"
+
+  build-windows:
+    needs: resolve-version
+    runs-on: windows-latest
+    env:
+      RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-version.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install MAUI workloads
+        run: dotnet workload install maui-android maui-windows
+      - name: Build solution
+        run: dotnet build VoidGuitar.slnx -c Release "-p:Version=$env:RELEASE_VERSION" "-p:ApplicationDisplayVersion=$env:RELEASE_VERSION"
+      - name: Run all tests
+        run: dotnet test VoidGuitar.slnx -c Release --no-build -m:1
+      - name: Publish Windows application
+        shell: pwsh
+        run: |
+          dotnet publish src/VoidGuitar.Mobile/VoidGuitar.Mobile.csproj `
+            -f net10.0-windows10.0.19041.0 -c Release `
+            -p:RuntimeIdentifierOverride=win-x64 `
+            -p:WindowsPackageType=None -p:WindowsAppSDKSelfContained=true --self-contained true `
+            "-p:Version=$env:RELEASE_VERSION" "-p:ApplicationDisplayVersion=$env:RELEASE_VERSION" `
+            "-p:GitHubRepository=$env:GITHUB_REPOSITORY" `
+            -o publish/win-x64
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          $searchPaths = @("${env:ProgramFiles(x86)}\Inno Setup*\ISCC.exe", "$env:ProgramFiles\Inno Setup*\ISCC.exe")
+          $compiler = Get-ChildItem -Path $searchPaths -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          if (!$compiler) {
+            choco install innosetup -y --no-progress
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            $compiler = Get-ChildItem -Path $searchPaths -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty FullName
+          }
+          if (!$compiler) { throw 'Inno Setup compiler was not found.' }
+          & $compiler "/DAppVersion=$env:RELEASE_VERSION" "/DTagName=$env:RELEASE_TAG" installer/VoidGuitar.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-installer
+          path: artifacts/VoidGuitarSetup-*-win-x64.exe
+          if-no-files-found: error
+
+  build-android:
+    needs: resolve-version
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+      VERSION_CODE: ${{ needs.resolve-version.outputs.version_code }}
+      ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+      ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+      ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+      ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-version.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Install MAUI Android workload
+        run: dotnet workload install maui-android
+      - name: Prepare permanent signing key
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in ANDROID_KEYSTORE_BASE64 ANDROID_KEYSTORE_PASS ANDROID_KEY_ALIAS ANDROID_KEY_PASS; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing required signing secret: $name"
+              exit 1
+            fi
+          done
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/voidguitar.keystore"
+      - name: Publish signed Android APK
+        shell: bash
+        run: |
+          dotnet publish src/VoidGuitar.Mobile/VoidGuitar.Mobile.csproj \
+            -f net10.0-android -p:MobileTargetFrameworks=net10.0-android -c Release \
+            -p:AndroidPackageFormats=apk \
+            -p:Version="$RELEASE_VERSION" -p:ApplicationDisplayVersion="$RELEASE_VERSION" \
+            -p:ApplicationVersion="$VERSION_CODE" -p:GitHubRepository="$GITHUB_REPOSITORY" \
+            -p:AndroidKeyStore=true -p:AndroidSigningKeyStore="$RUNNER_TEMP/voidguitar.keystore" \
+            -p:AndroidSigningStorePass=env:ANDROID_KEYSTORE_PASS \
+            -p:AndroidSigningKeyAlias="$ANDROID_KEY_ALIAS" -p:AndroidSigningKeyPass=env:ANDROID_KEY_PASS \
+            -o publish/android
+      - name: Verify and name APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          mapfile -t apks < <(find publish/android -name '*-Signed.apk')
+          if (( ${#apks[@]} != 1 )); then
+            echo "::error::Expected exactly one signed APK."
+            exit 1
+          fi
+          apksigner=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$apksigner" verify --verbose "${apks[0]}"
+          mkdir -p artifacts
+          cp "${apks[0]}" "artifacts/VoidGuitar-$RELEASE_TAG-android.apk"
+      - name: Remove signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/voidguitar.keystore"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: android-apk
+          path: artifacts/VoidGuitar-*-android.apk
+          if-no-files-found: error
+
+  publish-release:
+    needs: [resolve-version, build-windows, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: downloaded
+      - name: Attach assets or create release
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" downloaded/windows-installer/*.exe downloaded/android-apk/*.apk --clobber
+          else
+            gh release create "$RELEASE_TAG" --verify-tag --title "VoidGuitar $RELEASE_TAG" --generate-notes \
+              downloaded/windows-installer/*.exe downloaded/android-apk/*.apk
+          fi

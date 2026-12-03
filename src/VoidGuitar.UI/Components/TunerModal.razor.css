@@ -223,6 +223,8 @@
     justify-content: center;
     gap: 0.55rem;
     min-height: 46px;
+    opacity: var(--vg-tuner-signal-opacity, 1);
+    transition: opacity 0.12s linear;
 }
 
 .vg-tuner-note-hero {
@@ -298,7 +300,8 @@
     background-color: var(--vg-accent);
     border: 2px solid var(--vg-bg-elevated);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
-    transition: left 0.06s linear;
+    opacity: var(--vg-tuner-signal-opacity, 1);
+    transition: left 0.10s linear, opacity 0.12s linear;
 }
 
 .vg-tuner-bubble.is-in-tune {

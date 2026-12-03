@@ -9,8 +9,14 @@ namespace VoidGuitar.Core.Updates;
 
 public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdateOptions options)
 {
+    public const string WINDOWS_ASSET_SUFFIX = "-win-x64.exe";
+    public const string ANDROID_ASSET_SUFFIX = "-android.apk";
+
     private const int RELEASES_PER_PAGE = 30;
     private const int BUFFER_SIZE = 81920;
+    private const int CHECK_TIMEOUT_SECONDS = 20;
+    private const int DOWNLOAD_TIMEOUT_MINUTES = 15;
+    private const int MAX_PROGRESS = 100;
     private const string SHA256_PREFIX = "sha256:";
     private readonly HttpClient _httpClient = httpClient;
     private readonly AppUpdateOptions _options = options;
@@ -30,7 +36,7 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
         }
 
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(20));
+        timeout.CancelAfter(TimeSpan.FromSeconds(CHECK_TIMEOUT_SECONDS));
         using HttpRequestMessage request = new(HttpMethod.Get,
             $"https://api.github.com/repos/{_options.Repository}/releases?per_page={RELEASES_PER_PAGE}");
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("VoidGuitar", currentVersion.ToString()));
@@ -44,7 +50,8 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
 
         response.EnsureSuccessStatusCode();
         await using Stream stream = await response.Content.ReadAsStreamAsync(timeout.Token);
-        List<ReleaseDto> releases = await JsonSerializer.DeserializeAsync<List<ReleaseDto>>(stream, cancellationToken: timeout.Token) ?? [];
+        List<ReleaseDto> releases = await JsonSerializer.DeserializeAsync(stream,
+            ReleaseJsonContext.Default.ListReleaseDto, timeout.Token) ?? [];
         AvailableAppUpdate? best = null;
         Version bestVersion = currentVersion;
         foreach (ReleaseDto release in releases)
@@ -73,16 +80,13 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
         return best;
     }
 
-    public const string WINDOWS_ASSET_SUFFIX = "-win-x64.exe";
-    public const string ANDROID_ASSET_SUFFIX = "-android.apk";
-
     public async Task DownloadAsync(AvailableAppUpdate update, string destinationPath,
         Func<int, Task>? reportProgressAsync, CancellationToken cancellationToken)
     {
         string temporaryPath = destinationPath + ".download";
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(destinationPath))!);
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromMinutes(15));
+        timeout.CancelAfter(TimeSpan.FromMinutes(DOWNLOAD_TIMEOUT_MINUTES));
         try
         {
             using HttpResponseMessage response = await _httpClient.GetAsync(update.DownloadUri,
@@ -106,7 +110,7 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
 
                     hash.AppendData(buffer, 0, read);
                     await destination.WriteAsync(buffer.AsMemory(0, read), timeout.Token);
-                    int percent = (int)(total * 100 / update.Size);
+                    int percent = (int)(total * MAX_PROGRESS / update.Size);
                     if (percent != lastPercent && reportProgressAsync is not null)
                     {
                         lastPercent = percent;
@@ -158,4 +162,7 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
         [property: JsonPropertyName("browser_download_url")] string Url,
         [property: JsonPropertyName("size")] long Size,
         [property: JsonPropertyName("digest")] string? Digest);
+
+    [JsonSerializable(typeof(List<ReleaseDto>))]
+    private sealed partial class ReleaseJsonContext : JsonSerializerContext;
 }
