@@ -1,0 +1,380 @@
+.vg-home-hero-head {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    min-width: 0;
+}
+
+.vg-home-meta {
+    font-size: 0.78rem;
+    color: var(--vg-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vg-home-srs-due {
+    color: var(--vg-warning);
+    font-weight: 700;
+}
+
+.vg-workout-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+    padding: 0.85rem 1rem;
+    gap: 0.65rem;
+}
+
+.vg-home-duration-pills {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2rem;
+    padding: 0.2rem;
+    border-radius: var(--vg-radius-sm);
+    background-color: var(--vg-surface-subtle);
+    border: 1px solid var(--vg-border);
+}
+
+.vg-home-dur-btn {
+    min-height: 36px;
+    padding: 0.25rem 0.65rem;
+    border: none;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--vg-text-muted);
+    font-weight: 700;
+    font-size: 0.84rem;
+    white-space: nowrap;
+}
+
+.vg-home-dur-btn:hover {
+    color: var(--vg-text);
+}
+
+.vg-home-dur-btn.is-selected {
+    background-color: var(--vg-surface);
+    color: var(--vg-accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+.vg-plan-step-num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background-color: var(--vg-surface);
+    border: 1px solid var(--vg-border);
+    font-size: 0.78rem;
+    font-weight: 800;
+    color: var(--vg-text-muted);
+    flex: 0 0 auto;
+}
+
+.vg-plan-mins {
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--vg-text-muted);
+}
+
+.vg-home-cta-row {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding-top: 0.15rem;
+}
+
+.vg-home-start-cta {
+    flex: 1 1 auto;
+    min-height: 48px;
+    font-size: 1rem;
+}
+
+.vg-home-quick-section {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+}
+
+.vg-quick-tile-text {
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+    min-width: 0;
+    text-align: left;
+}
+
+.vg-quick-tile-text strong {
+    font-size: 0.92rem;
+    font-weight: 800;
+    color: var(--vg-text);
+}
+
+.vg-quick-tile-text span {
+    font-size: 0.74rem;
+    color: var(--vg-text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.vg-home-secondary-links {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.75rem;
+    font-size: 0.84rem;
+    color: var(--vg-text-muted);
+}
+
+.vg-home-sec-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    color: var(--vg-text-muted);
+    text-decoration: none;
+    font-weight: 700;
+    padding: 0.2rem 0.5rem;
+    border-radius: var(--vg-radius-sm);
+}
+
+.vg-home-sec-link:hover {
+    color: var(--vg-accent);
+    background-color: var(--vg-surface-subtle);
+}
+
+.vg-runner-step-pills {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 0.3rem;
+    padding-bottom: 0.1rem;
+}
+
+.vg-runner-step-pills .vg-chip {
+    min-height: 34px;
+    padding: 0.2rem 0.55rem;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    flex: 0 0 auto;
+}
+
+.vg-btn-compact {
+    min-height: 34px;
+    padding: 0.25rem 0.6rem;
+    font-size: 0.82rem;
+}
+
+.vg-home-notice {
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-accent);
+    background-color: var(--vg-accent-soft);
+    font-weight: 700;
+}
+
+.vg-workout-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+
+.vg-custom-minutes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.vg-mins-input {
+    width: 78px;
+    min-height: 44px;
+    padding: 0.35rem 0.5rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    text-align: center;
+    font-weight: 800;
+}
+
+.vg-plan-row {
+    flex-wrap: wrap;
+}
+
+.vg-plan-row.is-completed {
+    border-color: var(--vg-success);
+    background-color: var(--vg-success-soft);
+}
+
+.vg-plan-row.is-skipped {
+    opacity: 0.65;
+}
+
+.vg-plan-row-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    flex: 1 1 240px;
+}
+
+.vg-plan-row-title {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.vg-plan-row-meta {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.vg-runner-header {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.vg-runner-step-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.vg-chip.is-done {
+    border-color: var(--vg-success);
+    background-color: var(--vg-success-soft);
+}
+
+.vg-runner-timers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.vg-progress-track {
+    height: 10px;
+    border-radius: 999px;
+    overflow: hidden;
+    background-color: var(--vg-surface-subtle);
+    border: 1px solid var(--vg-border);
+}
+
+.vg-progress-fill {
+    height: 100%;
+    background-color: var(--vg-accent);
+    transition: width 0.25s linear;
+}
+
+.vg-runner-stage {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 0.95rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+}
+
+.vg-runner-title {
+    font-size: 1.3rem;
+    font-weight: 800;
+    margin-top: 0.35rem;
+}
+
+.vg-inline-drill {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.85rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1px solid var(--vg-border);
+    background-color: var(--vg-surface);
+}
+
+.vg-drill-split {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.85rem;
+    align-items: center;
+}
+
+@media (min-width: 768px) {
+    .vg-drill-split {
+        grid-template-columns: minmax(0, 1.2fr) auto;
+    }
+}
+
+.vg-drill-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.vg-pattern-line {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    padding: 0.55rem 0.7rem;
+    border-radius: var(--vg-radius-sm);
+    background-color: var(--vg-surface-subtle);
+    border: 1px solid var(--vg-border);
+    font-weight: 700;
+}
+
+.vg-transition-diagrams {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 0.75rem;
+    justify-items: center;
+}
+
+.vg-summary-result {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+}
+
+.vg-quick-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+}
+
+.vg-quick-tile {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+    min-height: 54px;
+    padding: 0.6rem 0.75rem;
+    border-radius: var(--vg-radius-md);
+    border: 1px solid var(--vg-border);
+    background-color: var(--vg-surface);
+    color: var(--vg-text);
+    text-decoration: none;
+    box-shadow: var(--vg-card-shadow);
+    transition: background-color 0.14s ease, border-color 0.14s ease;
+}
+
+.vg-quick-tile:hover {
+    background-color: var(--vg-surface-hover);
+    border-color: var(--vg-border-strong);
+}
+
+@media (min-width: 960px) {
+    .vg-home-summary-grid {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
+        gap: 0.9rem;
+    }
+
+    .vg-quick-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.75rem;
+    }
+}

@@ -1,0 +1,505 @@
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using static VoidGuitar.UI.Components.Svg.SvgNotationHelper
+
+<div class="vg-chord-diagram @(Orientation == ChordDiagramOrientation.Horizontal ? "is-horizontal" : "is-vertical")"
+     role="img"
+     aria-label="@EffectiveAriaLabel">
+
+    @if (ShowTitle && (Chord is not null || ActiveShape is not null))
+    {
+        <div class="vg-chord-header">
+            @if (Chord is not null)
+            {
+                <strong class="vg-chord-symbol">@Chord.Symbol</strong>
+                @if (!string.IsNullOrWhiteSpace(Chord.RussianName))
+                {
+                    <span class="vg-chord-name">@Chord.RussianName</span>
+                }
+            }
+            else if (ActiveShape is not null)
+            {
+                <strong class="vg-chord-symbol">@ActiveShape.ChordId</strong>
+            }
+        </div>
+    }
+
+    @if (Visibility == ChordDiagramVisibility.Hidden || ActiveShape is null)
+    {
+        @if (OnRevealRequested.HasDelegate)
+        {
+            <button type="button"
+                    class="vg-chord-hidden-box is-interactive"
+                    @onclick="HandleRevealClick">
+                <span class="vg-chord-hidden-icon" aria-hidden="true">?</span>
+                <span class="vg-chord-hidden-text">
+                    @(ActiveShape is null ? "Аппликатура не выбрана" : "Нажмите или сыграйте, чтобы проверить")
+                </span>
+            </button>
+        }
+        else
+        {
+            <div class="vg-chord-hidden-box">
+                <span class="vg-chord-hidden-icon" aria-hidden="true">?</span>
+                <span class="vg-chord-hidden-text">
+                    @(ActiveShape is null ? "Аппликатура не выбрана" : "Нажмите или сыграйте, чтобы проверить")
+                </span>
+            </div>
+        }
+    }
+    else
+    {
+        var geometry = BuildGeometry(ActiveShape);
+
+        <svg class="vg-chord-svg"
+             viewBox="@geometry.ViewBox"
+             preserveAspectRatio="xMidYMid meet">
+            @if (geometry.IsVertical)
+            {
+                @* Vertical Grid: 6E (left) .. 1E (right) *@
+                @for (var f = 0; f <= geometry.FretRows; f++)
+                {
+                    var y = geometry.GridTop + (f * geometry.FretStep);
+                    var isNut = f == 0 && geometry.BaseFret == 1;
+                    <line x1="@Inv(geometry.GridLeft)"
+                          y1="@Inv(y)"
+                          x2="@Inv(geometry.GridRight)"
+                          y2="@Inv(y)"
+                          class="@(isNut ? "vg-cd-nut" : "vg-cd-fret")" />
+                }
+
+                @if (geometry.BaseFret > 1)
+                {
+                    <SvgText X="@Inv(geometry.GridLeft - 14)"
+                             Y="@Inv(geometry.GridTop + (geometry.FretStep * 0.5) + 5)"
+                             TextAnchor="end"
+                             Class="vg-cd-roman">@ToRomanNumeral(geometry.BaseFret)</SvgText>
+                }
+
+                @foreach (var s in geometry.Strings)
+                {
+                    var x = geometry.StringToAxis(s);
+                    var statusClass = GetStringFeedbackClass(s);
+                    var thickness = 1.2 + ((s - 1) * 0.28);
+                    <line x1="@Inv(x)"
+                          y1="@Inv(geometry.GridTop)"
+                          x2="@Inv(x)"
+                          y2="@Inv(geometry.GridBottom)"
+                          stroke-width="@Inv(thickness)"
+                          class="vg-cd-string @statusClass" />
+
+                    <SvgText X="@Inv(x)"
+                             Y="@Inv(geometry.GridBottom + 18)"
+                             TextAnchor="middle"
+                             Class="vg-cd-string-label">@GetStringOpenLabel(s)</SvgText>
+                }
+            }
+            else
+            {
+                @* Horizontal Grid: 1E (top) .. 6E (bottom), frets left .. right *@
+                @for (var f = 0; f <= geometry.FretRows; f++)
+                {
+                    var x = geometry.GridLeft + (f * geometry.FretStep);
+                    var isNut = f == 0 && geometry.BaseFret == 1;
+                    <line x1="@Inv(x)"
+                          y1="@Inv(geometry.GridTop)"
+                          x2="@Inv(x)"
+                          y2="@Inv(geometry.GridBottom)"
+                          class="@(isNut ? "vg-cd-nut" : "vg-cd-fret")" />
+                }
+
+                @if (geometry.BaseFret > 1)
+                {
+                    <SvgText X="@Inv(geometry.GridLeft + (geometry.FretStep * 0.5))"
+                             Y="@Inv(geometry.GridTop - 10)"
+                             TextAnchor="middle"
+                             Class="vg-cd-roman">@ToRomanNumeral(geometry.BaseFret)</SvgText>
+                }
+
+                @foreach (var s in geometry.Strings)
+                {
+                    var y = geometry.StringToAxis(s);
+                    var statusClass = GetStringFeedbackClass(s);
+                    var thickness = 1.2 + ((s - 1) * 0.28);
+                    <line x1="@Inv(geometry.GridLeft)"
+                          y1="@Inv(y)"
+                          x2="@Inv(geometry.GridRight)"
+                          y2="@Inv(y)"
+                          stroke-width="@Inv(thickness)"
+                          class="vg-cd-string @statusClass" />
+
+                    <SvgText X="@Inv(geometry.GridRight + 14)"
+                             Y="@Inv(y + 4)"
+                             TextAnchor="start"
+                             Class="vg-cd-string-label">@GetStringOpenLabel(s)</SvgText>
+                }
+            }
+
+            @* Open (O) & Muted (X) Markers *@
+            @foreach (var pos in ActiveShape.Positions.Where(p => p.IsOpen || p.IsMuted))
+            {
+                var axis = geometry.StringToAxis(pos.StringNumber);
+                var markerX = geometry.IsVertical ? axis : geometry.GridLeft - 18;
+                var markerY = geometry.IsVertical ? geometry.GridTop - 18 : axis;
+                var statusClass = GetStringFeedbackClass(pos.StringNumber);
+                var isRoot = IsPositionRoot(pos);
+
+                @if (pos.IsOpen)
+                {
+                    <circle cx="@Inv(markerX)"
+                            cy="@Inv(markerY)"
+                            r="7.5"
+                            class="vg-cd-open @(isRoot ? "is-root" : null) @statusClass" />
+                }
+                else
+                {
+                    <g class="vg-cd-muted @statusClass">
+                        <line x1="@Inv(markerX - 6)" y1="@Inv(markerY - 6)" x2="@Inv(markerX + 6)" y2="@Inv(markerY + 6)" />
+                        <line x1="@Inv(markerX + 6)" y1="@Inv(markerY - 6)" x2="@Inv(markerX - 6)" y2="@Inv(markerY + 6)" />
+                    </g>
+                }
+            }
+
+            @* Visual Barre Bars & Arcs (Full visibility mode) *@
+            @if (Visibility == ChordDiagramVisibility.Full)
+            {
+                @foreach (var barre in ActiveShape.Barres)
+                {
+                    if (barre.Fret >= geometry.BaseFret && barre.Fret < geometry.BaseFret + geometry.FretRows)
+                    {
+                        var fretCenter = geometry.FretToCenter(barre.Fret);
+                        var axisA = geometry.StringToAxis(barre.ThickestString);
+                        var axisB = geometry.StringToAxis(barre.ThinnestString);
+                        var minAxis = Math.Min(axisA, axisB);
+                        var maxAxis = Math.Max(axisA, axisB);
+                        var fingerText = barre.Finger switch
+                        {
+                            FingerNumber.Thumb => "T",
+                            FingerNumber.None => string.Empty,
+                            _ => ((int)barre.Finger).ToString()
+                        };
+
+                        @if (geometry.IsVertical)
+                        {
+                            var barWidth = (maxAxis - minAxis) + 22;
+                            var barX = minAxis - 11;
+                            var barY = fretCenter - 11;
+                            var midX = (minAxis + maxAxis) * 0.5;
+                            var arcPath = $"M {Inv(minAxis)} {Inv(barY - 2)} Q {Inv(midX)} {Inv(barY - 10)} {Inv(maxAxis)} {Inv(barY - 2)}";
+
+                            <path d="@arcPath" class="vg-cd-barre-arc" />
+                            <rect x="@Inv(barX)"
+                                  y="@Inv(barY)"
+                                  width="@Inv(barWidth)"
+                                  height="22"
+                                  rx="11"
+                                  class="vg-cd-barre-bar" />
+                            @if (!string.IsNullOrEmpty(fingerText) && DotLabelMode == ChordDotLabelMode.Fingers)
+                            {
+                                <SvgText X="@Inv(midX)"
+                                         Y="@Inv(fretCenter + 4.5)"
+                                         TextAnchor="middle"
+                                         Class="vg-cd-dot-text">@fingerText</SvgText>
+                            }
+                        }
+                        else
+                        {
+                            var barHeight = (maxAxis - minAxis) + 22;
+                            var barX = fretCenter - 11;
+                            var barY = minAxis - 11;
+                            var midY = (minAxis + maxAxis) * 0.5;
+                            var arcPath = $"M {Inv(barX - 2)} {Inv(minAxis)} Q {Inv(barX - 10)} {Inv(midY)} {Inv(barX - 2)} {Inv(maxAxis)}";
+
+                            <path d="@arcPath" class="vg-cd-barre-arc" />
+                            <rect x="@Inv(barX)"
+                                  y="@Inv(barY)"
+                                  width="22"
+                                  height="@Inv(barHeight)"
+                                  rx="11"
+                                  class="vg-cd-barre-bar" />
+                            @if (!string.IsNullOrEmpty(fingerText) && DotLabelMode == ChordDotLabelMode.Fingers)
+                            {
+                                <SvgText X="@Inv(fretCenter)"
+                                         Y="@Inv(midY + 4.5)"
+                                         TextAnchor="middle"
+                                         Class="vg-cd-dot-text">@fingerText</SvgText>
+                            }
+                        }
+                    }
+                }
+            }
+
+            @* Fretted Position Dots *@
+            @foreach (var pos in GetVisibleFrettedPositions(ActiveShape, geometry))
+            {
+                var axis = geometry.StringToAxis(pos.StringNumber);
+                var fretCenter = geometry.FretToCenter(pos.Fret);
+                var cx = geometry.IsVertical ? axis : fretCenter;
+                var cy = geometry.IsVertical ? fretCenter : axis;
+
+                var isRoot = IsPositionRoot(pos);
+                var isAnchor = geometry.AnchorKeys.Contains((pos.StringNumber, pos.Fret));
+                var isGuide = !isAnchor && geometry.GuideKeys.Contains((pos.StringNumber, pos.Fret));
+                var statusClass = GetStringFeedbackClass(pos.StringNumber);
+                var coveredByBarre = Visibility == ChordDiagramVisibility.Full && IsCoveredByBarre(ActiveShape, pos);
+                var label = GetDotText(pos);
+
+                @* If covered by a plain barre without special highlights and using finger mode, keep barre clean *@
+                @if (!coveredByBarre || isRoot || isAnchor || isGuide || !string.IsNullOrEmpty(statusClass) || DotLabelMode == ChordDotLabelMode.Notes)
+                {
+                    @if (isAnchor)
+                    {
+                        <circle cx="@Inv(cx)" cy="@Inv(cy)" r="15.5" class="vg-cd-anchor-ring" />
+                    }
+                    else if (isGuide)
+                    {
+                        <circle cx="@Inv(cx)" cy="@Inv(cy)" r="15.5" class="vg-cd-guide-ring" />
+                    }
+
+                    <circle cx="@Inv(cx)"
+                            cy="@Inv(cy)"
+                            r="11.5"
+                            class="vg-cd-dot @(isRoot ? "is-root" : null) @statusClass" />
+
+                    @if (!string.IsNullOrEmpty(label))
+                    {
+                        var textClass = $"vg-cd-dot-text {(isRoot ? "is-root" : string.Empty)} {statusClass} {(label.Length > 2 ? "is-compact" : string.Empty)}";
+                        <SvgText X="@Inv(cx)"
+                                 Y="@Inv(cy + 4.5)"
+                                 TextAnchor="middle"
+                                 Class="@textClass">@label</SvgText>
+                    }
+                }
+            }
+        </svg>
+
+        @if (Visibility == ChordDiagramVisibility.Full && (geometry.AnchorKeys.Count > 0 || geometry.GuideKeys.Count > 0))
+        {
+            <div class="vg-chord-legend">
+                @if (geometry.AnchorKeys.Count > 0)
+                {
+                    <span class="vg-chord-legend-item is-anchor">Якорный палец</span>
+                }
+                @if (geometry.GuideKeys.Count > 0)
+                {
+                    <span class="vg-chord-legend-item is-guide">Скользящий палец</span>
+                }
+            </div>
+        }
+    }
+</div>
+
+@code {
+    [Parameter] public ChordShape? Shape { get; set; }
+    [Parameter] public Chord? Chord { get; set; }
+    [Parameter] public Tuning? Tuning { get; set; }
+    [Parameter] public int CapoFret { get; set; }
+    [Parameter] public bool PreferFlats { get; set; }
+    [Parameter] public ChordDiagramOrientation Orientation { get; set; } = ChordDiagramOrientation.Vertical;
+    [Parameter] public ChordDiagramVisibility Visibility { get; set; } = ChordDiagramVisibility.Full;
+    [Parameter] public ChordDotLabelMode DotLabelMode { get; set; } = ChordDotLabelMode.Fingers;
+    [Parameter] public ChordShape? AnchorToShape { get; set; }
+    [Parameter] public IReadOnlyDictionary<int, StringFeedbackStatus>? StringFeedback { get; set; }
+    [Parameter] public bool ShowTitle { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+    [Parameter] public EventCallback OnRevealRequested { get; set; }
+
+    private ChordShape? ActiveShape => Shape ?? Chord?.PrimaryShape;
+    private Tuning ActiveTuning => Tuning ?? Tuning.Standard;
+
+    private string EffectiveAriaLabel =>
+        AriaLabel
+        ?? (Chord is not null ? $"Схема аккорда {Chord.Symbol} ({Chord.RussianName})" : "Схема аккорда");
+
+    private Task HandleRevealClick() =>
+        OnRevealRequested.HasDelegate ? OnRevealRequested.InvokeAsync() : Task.CompletedTask;
+
+    private bool IsPositionRoot(StringFretFinger pos)
+    {
+        if (pos.IsRoot)
+        {
+            return true;
+        }
+
+        if (Chord is not null && pos.IsSounding && pos.StringNumber <= ActiveTuning.StringCount)
+        {
+            return ActiveTuning.GetPitchClass(pos.StringNumber, pos.Fret, CapoFret) == Chord.RootNote;
+        }
+
+        return false;
+    }
+
+    private string GetStringFeedbackClass(int stringNumber)
+    {
+        if (StringFeedback is not null && StringFeedback.TryGetValue(stringNumber, out var status))
+        {
+            return status switch
+            {
+                StringFeedbackStatus.Clean => "is-clean",
+                StringFeedbackStatus.MutedOrWrong => "is-muted-wrong",
+                _ => string.Empty
+            };
+        }
+
+        return string.Empty;
+    }
+
+    private string GetStringOpenLabel(int stringNumber)
+    {
+        if (stringNumber < 1 || stringNumber > ActiveTuning.StringCount)
+        {
+            return stringNumber.ToString();
+        }
+
+        var pc = ActiveTuning.GetPitchClass(stringNumber, 0, CapoFret);
+        return NoteNameHelper.ToSymbol(pc, PreferFlats);
+    }
+
+    private string GetDotText(StringFretFinger pos) => DotLabelMode switch
+    {
+        ChordDotLabelMode.Fingers => pos.FingerDisplay,
+        ChordDotLabelMode.Notes when pos.StringNumber >= 1 && pos.StringNumber <= ActiveTuning.StringCount =>
+            NoteNameHelper.ToSymbol(ActiveTuning.GetPitchClass(pos.StringNumber, pos.Fret, CapoFret), PreferFlats),
+        _ => string.Empty
+    };
+
+    private IEnumerable<StringFretFinger> GetVisibleFrettedPositions(ChordShape shape, DiagramGeometry geometry)
+    {
+        var fretted = shape.Positions
+            .Where(p => p.IsFretted && p.Fret >= geometry.BaseFret && p.Fret < geometry.BaseFret + geometry.FretRows);
+
+        return Visibility switch
+        {
+            ChordDiagramVisibility.Full => fretted,
+            ChordDiagramVisibility.StringsAndRootOnly => fretted.Where(IsPositionRoot),
+            ChordDiagramVisibility.PartialHint => fretted
+                .OrderByDescending(IsPositionRoot)
+                .ThenByDescending(p => p.StringNumber)
+                .ThenBy(p => p.Fret)
+                .Take(2),
+            _ => []
+        };
+    }
+
+    private static bool IsCoveredByBarre(ChordShape shape, StringFretFinger pos) =>
+        shape.Barres.Any(b =>
+            b.Fret == pos.Fret &&
+            pos.StringNumber >= b.ThinnestString &&
+            pos.StringNumber <= b.ThickestString);
+
+    private DiagramGeometry BuildGeometry(ChordShape shape)
+    {
+        var stringCount = Math.Max(4, ActiveTuning.StringCount);
+        var baseFret = Math.Max(1, shape.StartingFret);
+        var maxFret = shape.Positions.Where(p => p.IsFretted).Select(p => p.Fret).DefaultIfEmpty(baseFret).Max();
+        var fretRows = Math.Max(5, (maxFret - baseFret) + 1);
+
+        var anchorKeys = new HashSet<(int, int)>();
+        var guideKeys = new HashSet<(int, int)>();
+        if (AnchorToShape is not null && Visibility == ChordDiagramVisibility.Full)
+        {
+            foreach (var a in shape.GetAnchorFingersTo(AnchorToShape))
+            {
+                anchorKeys.Add((a.StringNumber, a.Fret));
+            }
+
+            foreach (var g in shape.GetGuideFingersTo(AnchorToShape))
+            {
+                guideKeys.Add((g.StringNumber, g.Fret));
+            }
+        }
+
+        return new DiagramGeometry(
+            Orientation == ChordDiagramOrientation.Vertical,
+            stringCount,
+            baseFret,
+            fretRows,
+            anchorKeys,
+            guideKeys);
+    }
+
+    private sealed class DiagramGeometry
+    {
+        public bool IsVertical { get; }
+        public int StringCount { get; }
+        public int BaseFret { get; }
+        public int FretRows { get; }
+        public HashSet<(int StringNumber, int Fret)> AnchorKeys { get; }
+        public HashSet<(int StringNumber, int Fret)> GuideKeys { get; }
+
+        public double GridLeft { get; }
+        public double GridTop { get; }
+        public double StringStep { get; }
+        public double FretStep { get; }
+        public double GridRight { get; }
+        public double GridBottom { get; }
+        public string ViewBox { get; }
+        public IReadOnlyList<int> Strings { get; }
+
+        public DiagramGeometry(
+            bool isVertical,
+            int stringCount,
+            int baseFret,
+            int fretRows,
+            HashSet<(int, int)> anchorKeys,
+            HashSet<(int, int)> guideKeys)
+        {
+            IsVertical = isVertical;
+            StringCount = stringCount;
+            BaseFret = baseFret;
+            FretRows = fretRows;
+            AnchorKeys = anchorKeys;
+            GuideKeys = guideKeys;
+
+            Strings = Enumerable.Range(1, stringCount).Reverse().ToArray();
+
+            if (isVertical)
+            {
+                GridLeft = 44;
+                GridTop = 44;
+                StringStep = 30;
+                FretStep = fretRows <= 5 ? 38 : Math.Max(28, 190.0 / fretRows);
+                GridRight = GridLeft + ((stringCount - 1) * StringStep);
+                GridBottom = GridTop + (fretRows * FretStep);
+                var width = GridRight + 34;
+                var height = GridBottom + 30;
+                ViewBox = $"0 0 {Inv(width)} {Inv(height)}";
+            }
+            else
+            {
+                GridLeft = 44;
+                GridTop = 34;
+                StringStep = 28;
+                FretStep = fretRows <= 5 ? 42 : Math.Max(30, 210.0 / fretRows);
+                GridRight = GridLeft + (fretRows * FretStep);
+                GridBottom = GridTop + ((stringCount - 1) * StringStep);
+                var width = GridRight + 38;
+                var height = GridBottom + 24;
+                ViewBox = $"0 0 {Inv(width)} {Inv(height)}";
+            }
+        }
+
+        public double StringToAxis(int stringNumber)
+        {
+            if (IsVertical)
+            {
+                // Vertical: StringCount (6E) on left -> 1 (1E) on right
+                var index = StringCount - stringNumber;
+                return GridLeft + (index * StringStep);
+            }
+
+            // Horizontal: 1 (1E) on top -> StringCount (6E) on bottom
+            var rowIndex = stringNumber - 1;
+            return GridTop + (rowIndex * StringStep);
+        }
+
+        public double FretToCenter(int fret)
+        {
+            var offset = (fret - BaseFret) + 0.5;
+            return IsVertical
+                ? GridTop + (offset * FretStep)
+                : GridLeft + (offset * FretStep);
+        }
+    }
+}

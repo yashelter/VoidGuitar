@@ -1,0 +1,16 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/VoidGuitar.Audio/VoidGuitar.Audio.csproj" />
+    <Project Path="src/VoidGuitar.Core/VoidGuitar.Core.csproj" />
+    <Project Path="src/VoidGuitar.Mobile/VoidGuitar.Mobile.csproj" />
+    <Project Path="src/VoidGuitar.Server/VoidGuitar.Server.csproj" />
+    <Project Path="src/VoidGuitar.Storage/VoidGuitar.Storage.csproj" />
+    <Project Path="src/VoidGuitar.UI/VoidGuitar.UI.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/VoidGuitar.Audio.Tests/VoidGuitar.Audio.Tests.csproj" />
+    <Project Path="tests/VoidGuitar.Core.Tests/VoidGuitar.Core.Tests.csproj" />
+    <Project Path="tests/VoidGuitar.Storage.Tests/VoidGuitar.Storage.Tests.csproj" />
+    <Project Path="tests/VoidGuitar.UI.Tests/VoidGuitar.UI.Tests.csproj" />
+  </Folder>
+</Solution>

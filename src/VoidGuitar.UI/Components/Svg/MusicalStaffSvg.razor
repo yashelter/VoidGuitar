@@ -1,0 +1,397 @@
+@using VoidGuitar.Core.Training
+@using static VoidGuitar.UI.Components.Svg.SvgNotationHelper
+
+<div class="vg-staff-wrap">
+    <div class="vg-staff-scroll" role="img" aria-label="@EffectiveAriaLabel">
+        @{
+            var items = ResolveItems();
+            var hasTimeSig = !string.IsNullOrWhiteSpace(TimeSignature);
+            var clefWidth = ShowOctaveClef8vb ? 56.0 : 52.0;
+            var timeSigWidth = hasTimeSig ? 34.0 : 0.0;
+            var leftPad = 14.0 + clefWidth + timeSigWidth;
+            var noteSpacing = items.Count switch
+            {
+                <= 1 => 96.0,
+                <= 4 => 74.0,
+                _ => 62.0
+            };
+            var contentWidth = Math.Max(140.0, items.Count * noteSpacing);
+            var totalWidth = Math.Max(260.0, leftPad + contentWidth + 24.0);
+            var totalHeight = ShowNoteLabels ? 214.0 : 194.0;
+
+            const double yE4 = 124.0;
+            const double stepPx = 6.0;
+            double StepToY(int step) => yE4 - (step * stepPx);
+            double NoteToX(int idx) => items.Count == 1
+                ? leftPad + ((totalWidth - leftPad - 24.0) * 0.5)
+                : leftPad + (idx * noteSpacing) + (noteSpacing * 0.5);
+
+            var beamGroups = BuildBeamGroups(items);
+        }
+
+        <svg class="vg-staff-svg"
+             viewBox="0 0 @Inv(totalWidth) @Inv(totalHeight)"
+             preserveAspectRatio="xMidYMid meet">
+
+            @* 5 Staff Lines: E4 (0), G4 (2), B4 (4), D5 (6), F5 (8) *@
+            @for (var step = 0; step <= 8; step += 2)
+            {
+                var ly = StepToY(step);
+                <line x1="12"
+                      y1="@Inv(ly)"
+                      x2="@Inv(totalWidth - 12)"
+                      y2="@Inv(ly)"
+                      class="vg-st-line" />
+            }
+
+            @* End Barline *@
+            <line x1="@Inv(totalWidth - 12)"
+                  y1="@Inv(StepToY(8))"
+                  x2="@Inv(totalWidth - 12)"
+                  y2="@Inv(StepToY(0))"
+                  class="vg-st-barline" />
+
+            @* Treble Clef (G Clef) *@
+            <g class="vg-st-clef">
+                <circle cx="25" cy="135" r="2.7" class="vg-st-clef-fill" />
+                <path d="M 25 135 C 25 142 35 142 35 132 L 32 62 C 32 54 41 55 40 66 C 39 78 21 93 20 111 C 19 124 29 129 37 125 C 43 122 44 111 37 107 C 31 104 26 109 28 116 C 29 119 32 120 34 118"
+                      class="vg-st-clef-stroke" />
+                @if (ShowOctaveClef8vb)
+                {
+                    <SvgText X="30" Y="154" TextAnchor="middle" Class="vg-st-clef-8">8</SvgText>
+                }
+            </g>
+
+            @* Optional Time Signature (e.g., 4/4, 3/4, 6/8) *@
+            @if (hasTimeSig && TrySplitTimeSignature(TimeSignature!, out var tsTop, out var tsBottom))
+            {
+                var tsX = 14.0 + clefWidth + 14.0;
+                <SvgText X="@Inv(tsX)" Y="@Inv(StepToY(6) + 8)" TextAnchor="middle" Class="vg-st-timesig">@tsTop</SvgText>
+                <SvgText X="@Inv(tsX)" Y="@Inv(StepToY(2) + 8)" TextAnchor="middle" Class="vg-st-timesig">@tsBottom</SvgText>
+            }
+
+            @* Notes, Ledger Lines, Accidentals, Rests *@
+            @for (var i = 0; i < items.Count; i++)
+            {
+                var noteIndex = i;
+                var item = items[i];
+                var nx = NoteToX(i);
+                var highlightClass = GetHighlightClass(item.Highlight);
+                var isRest = IsRest(item.Duration);
+                var clickable = OnNoteClicked.HasDelegate;
+
+                <g class="vg-st-item @highlightClass @(clickable ? "is-clickable" : null)"
+                   role="@(clickable ? "button" : null)"
+                   tabindex="@(clickable ? 0 : null)"
+                   @onclick="() => HandleNoteClick(noteIndex)"
+                   @onkeydown="args => HandleNoteKeyDown(args, noteIndex)">
+
+                    @if (isRest)
+                    {
+                        @switch (item.Duration)
+                        {
+                            case RhythmDurationKind.WholeRest:
+                                <rect x="@Inv(nx - 8)" y="@Inv(StepToY(6))" width="16" height="6.5" class="vg-st-fill" />
+                                break;
+                            case RhythmDurationKind.HalfRest:
+                                <rect x="@Inv(nx - 8)" y="@Inv(StepToY(4) - 6.5)" width="16" height="6.5" class="vg-st-fill" />
+                                break;
+                            case RhythmDurationKind.QuarterRest:
+                                <path d="@($"M {Inv(nx - 3)} 82 L {Inv(nx + 4)} 91 L {Inv(nx - 4)} 99 L {Inv(nx + 4)} 108 C {Inv(nx - 2)} 109 {Inv(nx - 4)} 115 {Inv(nx + 1)} 119")"
+                                      class="vg-st-rest-stroke" />
+                                break;
+                            case RhythmDurationKind.EighthRest:
+                                <circle cx="@Inv(nx - 4)" cy="95" r="3.2" class="vg-st-fill" />
+                                <path d="@($"M {Inv(nx - 3)} 96 Q {Inv(nx + 4)} 98 {Inv(nx + 6)} 91 L {Inv(nx - 2)} 116")"
+                                      class="vg-st-rest-thin" />
+                                break;
+                            case RhythmDurationKind.SixteenthRest:
+                                <circle cx="@Inv(nx - 3)" cy="87" r="3" class="vg-st-fill" />
+                                <circle cx="@Inv(nx - 5)" cy="99" r="3" class="vg-st-fill" />
+                                <path d="@($"M {Inv(nx - 2)} 88 Q {Inv(nx + 5)} 90 {Inv(nx + 7)} 83 L {Inv(nx - 3)} 120 M {Inv(nx - 4)} 100 Q {Inv(nx + 3)} 102 {Inv(nx + 5)} 95")"
+                                      class="vg-st-rest-thin" />
+                                break;
+                        }
+                    }
+                    else
+                    {
+                        var ny = StepToY(item.StaffStepsFromE4);
+                        var isHollow = IsHollowHead(item.Duration);
+                        var isDotted = IsDotted(item.Duration);
+                        var hasStem = HasStem(item.Duration);
+                        var beamInfo = beamGroups.TryGetValue(i, out var bg) ? bg : null;
+                        var stemUp = beamInfo?.StemUp ?? (item.StaffStepsFromE4 < 4);
+
+                        @* Ledger lines below staff (step <= -2) *@
+                        @for (var ls = -2; ls >= item.StaffStepsFromE4; ls -= 2)
+                        {
+                            var ly = StepToY(ls);
+                            <line x1="@Inv(nx - 14)" y1="@Inv(ly)" x2="@Inv(nx + 14)" y2="@Inv(ly)" class="vg-st-ledger" />
+                        }
+
+                        @* Ledger lines above staff (step >= 10) *@
+                        @for (var ls = 10; ls <= item.StaffStepsFromE4; ls += 2)
+                        {
+                            var ly = StepToY(ls);
+                            <line x1="@Inv(nx - 14)" y1="@Inv(ly)" x2="@Inv(nx + 14)" y2="@Inv(ly)" class="vg-st-ledger" />
+                        }
+
+                        @* Accidental (#, b, natural) drawn cleanly as vector primitives *@
+                        @if (!string.IsNullOrWhiteSpace(item.Accidental))
+                        {
+                            var ax = nx - 17;
+                            switch (item.Accidental.Trim())
+                            {
+                                case "#":
+                                case "♯":
+                                    <g class="vg-st-accidental">
+                                        <line x1="@Inv(ax - 3)" y1="@Inv(ny - 10)" x2="@Inv(ax - 3)" y2="@Inv(ny + 10)" />
+                                        <line x1="@Inv(ax + 3)" y1="@Inv(ny - 11)" x2="@Inv(ax + 3)" y2="@Inv(ny + 9)" />
+                                        <line x1="@Inv(ax - 6)" y1="@Inv(ny - 2.5)" x2="@Inv(ax + 6)" y2="@Inv(ny - 4.5)" stroke-width="2.4" />
+                                        <line x1="@Inv(ax - 6)" y1="@Inv(ny + 4.5)" x2="@Inv(ax + 6)" y2="@Inv(ny + 2.5)" stroke-width="2.4" />
+                                    </g>
+                                    break;
+                                case "b":
+                                case "♭":
+                                    <path d="@($"M {Inv(ax - 2)} {Inv(ny - 14)} L {Inv(ax - 2)} {Inv(ny + 6)} C {Inv(ax + 6)} {Inv(ny + 4)} {Inv(ax + 6)} {Inv(ny - 4)} {Inv(ax - 2)} {Inv(ny - 2)}")"
+                                          class="vg-st-accidental-path" />
+                                    break;
+                                case "♮":
+                                case "n":
+                                    <g class="vg-st-accidental">
+                                        <line x1="@Inv(ax - 3)" y1="@Inv(ny - 11)" x2="@Inv(ax - 3)" y2="@Inv(ny + 4)" />
+                                        <line x1="@Inv(ax + 3)" y1="@Inv(ny - 4)" x2="@Inv(ax + 3)" y2="@Inv(ny + 11)" />
+                                        <line x1="@Inv(ax - 3)" y1="@Inv(ny - 3)" x2="@Inv(ax + 3)" y2="@Inv(ny - 4.5)" stroke-width="2.2" />
+                                        <line x1="@Inv(ax - 3)" y1="@Inv(ny + 4.5)" x2="@Inv(ax + 3)" y2="@Inv(ny + 3)" stroke-width="2.2" />
+                                    </g>
+                                    break;
+                            }
+                        }
+
+                        @* Note Head *@
+                        @if (item.Duration == RhythmDurationKind.Whole)
+                        {
+                            <ellipse cx="@Inv(nx)"
+                                     cy="@Inv(ny)"
+                                     rx="8.5"
+                                     ry="5.8"
+                                     class="vg-st-head is-hollow" />
+                        }
+                        else
+                        {
+                            <ellipse cx="@Inv(nx)"
+                                     cy="@Inv(ny)"
+                                     rx="7.6"
+                                     ry="5.4"
+                                     transform="@($"rotate(-18 {Inv(nx)} {Inv(ny)})")"
+                                     class="vg-st-head @(isHollow ? "is-hollow" : "is-solid")" />
+                        }
+
+                        @* Augmentation Dot *@
+                        @if (isDotted)
+                        {
+                            var dotY = (item.StaffStepsFromE4 % 2 == 0) ? ny - 3.5 : ny;
+                            <circle cx="@Inv(nx + 13)" cy="@Inv(dotY)" r="2.6" class="vg-st-fill" />
+                        }
+
+                        @* Stem & Isolated Flags *@
+                        @if (hasStem)
+                        {
+                            var stemX = stemUp ? nx + 6.6 : nx - 6.6;
+                            var stemTipY = beamInfo is not null
+                                ? beamInfo.BeamY
+                                : (stemUp ? ny - 34 : ny + 34);
+
+                            <line x1="@Inv(stemX)"
+                                  y1="@Inv(ny)"
+                                  x2="@Inv(stemX)"
+                                  y2="@Inv(stemTipY)"
+                                  class="vg-st-stem" />
+
+                            @if (beamInfo is null)
+                            {
+                                var flags = GetBeamCount(item.Duration);
+                                @for (var f = 0; f < flags; f++)
+                                {
+                                    var fy = stemUp ? stemTipY + (f * 7) : stemTipY - (f * 7);
+                                    var flagPath = stemUp
+                                        ? $"M {Inv(stemX)} {Inv(fy)} C {Inv(stemX + 8)} {Inv(fy + 4)} {Inv(stemX + 10)} {Inv(fy + 11)} {Inv(stemX + 5)} {Inv(fy + 16)}"
+                                        : $"M {Inv(stemX)} {Inv(fy)} C {Inv(stemX + 8)} {Inv(fy - 4)} {Inv(stemX + 10)} {Inv(fy - 11)} {Inv(stemX + 5)} {Inv(fy - 16)}";
+
+                                    <path d="@flagPath" class="vg-st-flag" />
+                                }
+                            }
+                        }
+                    }
+
+                    @if (ShowNoteLabels && !string.IsNullOrWhiteSpace(item.Label))
+                    {
+                        <SvgText X="@Inv(nx)"
+                                 Y="198"
+                                 TextAnchor="middle"
+                                 Class="vg-st-label">@item.Label</SvgText>
+                    }
+                </g>
+            }
+
+            @* Beams for Grouped Eighth / Sixteenth Notes *@
+            @foreach (var group in beamGroups.Values.Distinct())
+            {
+                var firstX = NoteToX(group.StartIndex) + (group.StemUp ? 6.6 : -6.6);
+                var lastX = NoteToX(group.EndIndex) + (group.StemUp ? 6.6 : -6.6);
+                var beamY = group.BeamY;
+                var secOffset = group.StemUp ? 6.5 : -6.5;
+                var beamClass = GetHighlightClass(items[group.StartIndex].Highlight);
+
+                <g class="vg-st-item @beamClass">
+                    <line x1="@Inv(firstX)" y1="@Inv(beamY)" x2="@Inv(lastX)" y2="@Inv(beamY)" class="vg-st-beam" />
+
+                    @for (var idx = group.StartIndex; idx <= group.EndIndex; idx++)
+                    {
+                        if (GetBeamCount(items[idx].Duration) == 2)
+                        {
+                            var sx = NoteToX(idx) + (group.StemUp ? 6.6 : -6.6);
+                            var nextIs16 = idx < group.EndIndex && GetBeamCount(items[idx + 1].Duration) == 2;
+                            var prevIs16 = idx > group.StartIndex && GetBeamCount(items[idx - 1].Duration) == 2;
+
+                            if (nextIs16)
+                            {
+                                var nx2 = NoteToX(idx + 1) + (group.StemUp ? 6.6 : -6.6);
+                                <line x1="@Inv(sx)" y1="@Inv(beamY + secOffset)" x2="@Inv(nx2)" y2="@Inv(beamY + secOffset)" class="vg-st-beam" />
+                            }
+                            else if (!prevIs16)
+                            {
+                                var stubEnd = idx < group.EndIndex ? sx + 14 : sx - 14;
+                                <line x1="@Inv(sx)" y1="@Inv(beamY + secOffset)" x2="@Inv(stubEnd)" y2="@Inv(beamY + secOffset)" class="vg-st-beam" />
+                            }
+                        }
+                    }
+                </g>
+            }
+        </svg>
+    </div>
+</div>
+
+@code {
+    [Parameter] public IReadOnlyList<StaffNoteItem>? Notes { get; set; }
+    [Parameter] public IReadOnlyList<MelodyNotePrompt>? MelodyNotes { get; set; }
+    [Parameter] public StaffNoteItem? SingleNote { get; set; }
+    [Parameter] public RhythmDurationKind? SingleDuration { get; set; }
+    [Parameter] public bool ShowOctaveClef8vb { get; set; } = true;
+    [Parameter] public string? TimeSignature { get; set; }
+    [Parameter] public bool ShowNoteLabels { get; set; }
+    [Parameter] public EventCallback<int> OnNoteClicked { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private string EffectiveAriaLabel =>
+        AriaLabel ?? "Нотный стан в скрипичном ключе";
+
+    private IReadOnlyList<StaffNoteItem> ResolveItems()
+    {
+        if (Notes is { Count: > 0 })
+        {
+            return Notes;
+        }
+
+        if (MelodyNotes is { Count: > 0 })
+        {
+            return MelodyNotes.Select(m => StaffNoteItem.FromMelodyPrompt(m)).ToList();
+        }
+
+        if (SingleNote is not null)
+        {
+            return [SingleNote];
+        }
+
+        if (SingleDuration.HasValue)
+        {
+            return [new StaffNoteItem(4, SingleDuration.Value)];
+        }
+
+        return [];
+    }
+
+    private static bool TrySplitTimeSignature(string raw, out string top, out string bottom)
+    {
+        var parts = raw.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length == 2)
+        {
+            top = parts[0];
+            bottom = parts[1];
+            return true;
+        }
+
+        top = string.Empty;
+        bottom = string.Empty;
+        return false;
+    }
+
+    private static string GetHighlightClass(StaffNoteHighlight highlight) => highlight switch
+    {
+        StaffNoteHighlight.Active => "is-active",
+        StaffNoteHighlight.Correct => "is-correct",
+        StaffNoteHighlight.Wrong => "is-wrong",
+        _ => string.Empty
+    };
+
+    private static Dictionary<int, BeamGroup> BuildBeamGroups(IReadOnlyList<StaffNoteItem> items)
+    {
+        var map = new Dictionary<int, BeamGroup>();
+        var i = 0;
+        while (i < items.Count)
+        {
+            if (IsRest(items[i].Duration) || GetBeamCount(items[i].Duration) == 0)
+            {
+                i++;
+                continue;
+            }
+
+            var runStart = i;
+            var runEnd = i;
+            while (runEnd + 1 < items.Count &&
+                   (runEnd - runStart + 1) < 4 &&
+                   !IsRest(items[runEnd + 1].Duration) &&
+                   GetBeamCount(items[runEnd + 1].Duration) > 0)
+            {
+                runEnd++;
+            }
+
+            if (runEnd > runStart)
+            {
+                var slice = Enumerable.Range(runStart, (runEnd - runStart) + 1).Select(idx => items[idx]).ToList();
+                var avgStep = slice.Average(n => n.StaffStepsFromE4);
+                var stemUp = avgStep < 4.0;
+                const double yE4 = 124.0;
+                const double stepPx = 6.0;
+                var extremeY = stemUp
+                    ? slice.Min(n => yE4 - (n.StaffStepsFromE4 * stepPx)) - 34.0
+                    : slice.Max(n => yE4 - (n.StaffStepsFromE4 * stepPx)) + 34.0;
+
+                var group = new BeamGroup(runStart, runEnd, stemUp, extremeY);
+                for (var idx = runStart; idx <= runEnd; idx++)
+                {
+                    map[idx] = group;
+                }
+            }
+
+            i = runEnd + 1;
+        }
+
+        return map;
+    }
+
+    private Task HandleNoteClick(int index) =>
+        OnNoteClicked.HasDelegate ? OnNoteClicked.InvokeAsync(index) : Task.CompletedTask;
+
+    private Task HandleNoteKeyDown(KeyboardEventArgs args, int index)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            return HandleNoteClick(index);
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private sealed record BeamGroup(int StartIndex, int EndIndex, bool StemUp, double BeamY);
+}

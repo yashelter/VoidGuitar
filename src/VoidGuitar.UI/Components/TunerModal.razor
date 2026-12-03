@@ -1,0 +1,508 @@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Core.Music
+@using VoidGuitar.UI.Audio
+@implements IAsyncDisposable
+
+<div class="vg-overlay-backdrop" @onclick="CloseAsync" @onkeydown="HandleKeyDownAsync">
+    <section class="vg-dialog vg-tuner-dialog"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="vg-tuner-title"
+             tabindex="-1"
+             @onclick:stopPropagation="true">
+        @* 1. Compact Top Bar (42px) *@
+        <header class="vg-tuner-header">
+            <div class="vg-tuner-title-wrap">
+                <UiIcon Name="tuner" Size="18" />
+                <h2 id="vg-tuner-title" class="vg-tuner-title">Тюнер</h2>
+            </div>
+
+            <div class="vg-tuner-preset-wrap">
+                <select class="vg-tuner-preset-select"
+                        aria-label="Выбор строя гитары"
+                        value="@Controller.SelectedTuningKey"
+                        @onchange="OnPresetChanged">
+                    @foreach (var preset in Controller.Presets)
+                    {
+                        <option value="@preset.Key">@preset.ShortLabel</option>
+                    }
+                </select>
+                <button type="button"
+                        class="vg-tuner-icon-chip @(_showCustomTuningForm ? "is-selected" : null)"
+                        title="Создать свой строй"
+                        @onclick="ToggleCustomTuningForm">
+                    + Свой строй
+                </button>
+            </div>
+
+            <div class="vg-tuner-header-actions">
+                <div class="vg-tuner-segmented" role="group" aria-label="Режим тюнера">
+                    <button type="button"
+                            class="vg-tuner-seg-btn @(!Controller.IsChromaticMode && Controller.LockedStringNumber is null ? "is-selected" : null)"
+                            @onclick="() => Controller.SelectStringLock(null)">
+                        Авто
+                    </button>
+                    <button type="button"
+                            class="vg-tuner-seg-btn @(!Controller.IsChromaticMode && Controller.LockedStringNumber is not null ? "is-selected" : null)"
+                            @onclick="ActivateManualMode">
+                        Ручной
+                    </button>
+                </div>
+
+                <button type="button"
+                        class="vg-tuner-icon-chip @(Controller.IsChromaticMode ? "is-selected" : null)"
+                        title="Хроматический режим"
+                        @onclick="ToggleChromaticMode">
+                    Хром.
+                </button>
+
+                <button type="button"
+                        class="vg-tuner-mic-btn @(Controller.IsListening ? "is-listening" : null)"
+                        disabled="@(!Controller.HasMicrophoneInput)"
+                        title="@(Controller.IsListening ? "Пауза микрофона" : "Включить микрофон")"
+                        aria-label="@(Controller.IsListening ? "Пауза микрофона" : "Включить микрофон")"
+                        @onclick="ToggleListeningAsync">
+                    <UiIcon Name="@(Controller.IsListening ? "pause" : "play")" Size="15" />
+                </button>
+
+                <button type="button"
+                        class="vg-close-btn vg-tuner-close"
+                        aria-label="Закрыть тюнер"
+                        @onclick="CloseAsync">
+                    <UiIcon Name="close" Size="18" />
+                </button>
+            </div>
+        </header>
+
+        @if (_showCustomTuningForm)
+        {
+            <div class="vg-tuner-custom-form">
+                <div class="vg-tuner-custom-row">
+                    <input type="text"
+                           class="vg-input"
+                           placeholder="Название строя (напр. Drop C)"
+                           @bind="_customTuningName" />
+                    <button type="button"
+                            class="vg-btn vg-btn-primary vg-btn-compact"
+                            disabled="@string.IsNullOrWhiteSpace(_customTuningName)"
+                            @onclick="SaveCustomTuningAsync">
+                        Сохранить строй
+                    </button>
+                    <button type="button"
+                            class="vg-btn vg-btn-compact"
+                            @onclick="() => _showCustomTuningForm = false">
+                        Отмена
+                    </button>
+                </div>
+                <div class="vg-tuner-custom-strings">
+                    @for (var i = 0; i < 6; i++)
+                    {
+                        var idx = i;
+                        var stringNum = GuitarTunerTuning.IndexToStringNumber(idx);
+                        <label class="vg-tuner-custom-string">
+                            <span class="vg-card-muted vg-mono">Стр. @stringNum</span>
+                            <select class="vg-select vg-mono"
+                                    value="@_customMidiNotes[idx]"
+                                    @onchange="(e) => UpdateCustomStringMidi(idx, e)">
+                                @for (var midi = 31; midi <= 76; midi++)
+                                {
+                                    <option value="@midi">@NoteNameHelper.FormatMidiNote(midi)</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                </div>
+            </div>
+        }
+
+        @{
+            var snap = Controller.CurrentSnapshot;
+            var stateClass = !snap.HasSignal
+                ? "is-idle"
+                : snap.IsInTune
+                    ? "is-in-tune"
+                    : snap.Direction == TunerDirection.Flat ? "is-flat" : "is-sharp";
+            var needlePct = Math.Clamp(((snap.CentsOffset + 50f) / 100f) * 100f, 3f, 97f);
+            var levelPct = Math.Clamp((Controller.LatestLevel.RmsDb + 80f) / 80f * 100f, 0f, 100f);
+            var guidanceText = GetGuidanceText(snap);
+            var slots = Controller.GetStringSlots();
+            // Left: 4D (idx 2), 5A (idx 1), 6E (idx 0) from top to bottom
+            var leftSlots = new[] { slots[2], slots[1], slots[0] };
+            // Right: 3G (idx 3), 2B (idx 4), 1e (idx 5) from top to bottom
+            var rightSlots = new[] { slots[3], slots[4], slots[5] };
+        }
+
+        @* 2. Center GuitarTuna Gauge *@
+        <div class="vg-tuner-gauge @stateClass @(Controller.AllStringsTuned && !Controller.IsChromaticMode ? "is-all-tuned" : null)">
+            <div class="vg-tuner-guidance" role="status">@guidanceText</div>
+
+            <div class="vg-tuner-hero-row">
+                <div class="vg-tuner-note-hero vg-mono">
+                    @if (snap.HasSignal)
+                    {
+                        @snap.DisplayNoteName
+                    }
+                    else if (!Controller.IsChromaticMode && Controller.LockedStringNumber is int lockedStr)
+                    {
+                        @($"{lockedStr}{snap.TargetNoteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')}")
+                    }
+                    else
+                    {
+                        @:—
+                    }
+                </div>
+                @if (snap.HasSignal)
+                {
+                    <span class="vg-tuner-cents-pill vg-mono @stateClass">
+                        @($"{(snap.CentsOffset >= 0 ? "+" : string.Empty)}{snap.CentsOffset.ToString("F0", CultureInfo.InvariantCulture)} ¢")
+                    </span>
+                }
+            </div>
+
+            <div class="vg-tuner-scale" aria-label="Шкала отклонения в центах от -50 до +50">
+                <div class="vg-tuner-green-zone" title="Допуск точности ±3 цента"></div>
+                <div class="vg-tuner-center-mark"></div>
+                @if (snap.HasSignal)
+                {
+                    <div class="vg-tuner-bubble @stateClass"
+                         style="left: @needlePct.ToString("F1", CultureInfo.InvariantCulture)%;"></div>
+                }
+            </div>
+        </div>
+
+        @* 3. Interactive SVG Guitar Headstock (Голова грифа) *@
+        <div class="vg-tuner-headstock-stage">
+            <div class="vg-tuner-peg-col is-left">
+                @foreach (var slot in leftSlots)
+                {
+                    @RenderPeg(slot, snap, isRightSide: false)
+                }
+            </div>
+
+            <div class="vg-tuner-headstock-svg-wrap" aria-hidden="true">
+                <svg class="vg-tuner-headstock-svg" viewBox="0 0 180 230" fill="none">
+                    <!-- Guitar Neck & Headstock Silhouette -->
+                    <path d="M 60 230 L 60 170 L 34 148 C 26 140 24 128 28 114 L 40 24 C 42 12 52 6 90 6 C 128 6 138 12 140 24 L 152 114 C 156 128 154 140 146 148 L 120 170 L 120 230 Z"
+                          class="vg-headstock-body" />
+                    <!-- Nut -->
+                    <rect x="58" y="168" width="64" height="6" rx="2" class="vg-headstock-nut" />
+                    <!-- Tuning Posts (Left: 4D top, 5A mid, 6E bot | Right: 3G top, 2B mid, 1e bot) -->
+                    <circle cx="48" cy="40" r="6" class="vg-headstock-post @(IsPegActive(4, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(4) ? "is-tuned" : null)" />
+                    <circle cx="44" cy="88" r="6" class="vg-headstock-post @(IsPegActive(5, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(5) ? "is-tuned" : null)" />
+                    <circle cx="40" cy="136" r="6" class="vg-headstock-post @(IsPegActive(6, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(6) ? "is-tuned" : null)" />
+
+                    <circle cx="132" cy="40" r="6" class="vg-headstock-post @(IsPegActive(3, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(3) ? "is-tuned" : null)" />
+                    <circle cx="136" cy="88" r="6" class="vg-headstock-post @(IsPegActive(2, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(2) ? "is-tuned" : null)" />
+                    <circle cx="140" cy="136" r="6" class="vg-headstock-post @(IsPegActive(1, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(1) ? "is-tuned" : null)" />
+
+                    <!-- 6 Strings from Nut to Posts -->
+                    <line x1="65" y1="230" x2="65" y2="171" class="vg-headstock-string @(IsPegActive(6, snap) ? "is-active" : null)" stroke-width="2.6" />
+                    <line x1="65" y1="171" x2="40" y2="136" class="vg-headstock-string @(IsPegActive(6, snap) ? "is-active" : null)" stroke-width="2.6" />
+
+                    <line x1="75" y1="230" x2="75" y2="171" class="vg-headstock-string @(IsPegActive(5, snap) ? "is-active" : null)" stroke-width="2.2" />
+                    <line x1="75" y1="171" x2="44" y2="88" class="vg-headstock-string @(IsPegActive(5, snap) ? "is-active" : null)" stroke-width="2.2" />
+
+                    <line x1="85" y1="230" x2="85" y2="171" class="vg-headstock-string @(IsPegActive(4, snap) ? "is-active" : null)" stroke-width="1.9" />
+                    <line x1="85" y1="171" x2="48" y2="40" class="vg-headstock-string @(IsPegActive(4, snap) ? "is-active" : null)" stroke-width="1.9" />
+
+                    <line x1="95" y1="230" x2="95" y2="171" class="vg-headstock-string @(IsPegActive(3, snap) ? "is-active" : null)" stroke-width="1.6" />
+                    <line x1="95" y1="171" x2="132" y2="40" class="vg-headstock-string @(IsPegActive(3, snap) ? "is-active" : null)" stroke-width="1.6" />
+
+                    <line x1="105" y1="230" x2="105" y2="171" class="vg-headstock-string @(IsPegActive(2, snap) ? "is-active" : null)" stroke-width="1.3" />
+                    <line x1="105" y1="171" x2="136" y2="88" class="vg-headstock-string @(IsPegActive(2, snap) ? "is-active" : null)" stroke-width="1.3" />
+
+                    <line x1="115" y1="230" x2="115" y2="171" class="vg-headstock-string @(IsPegActive(1, snap) ? "is-active" : null)" stroke-width="1.1" />
+                    <line x1="115" y1="171" x2="140" y2="136" class="vg-headstock-string @(IsPegActive(1, snap) ? "is-active" : null)" stroke-width="1.1" />
+                </svg>
+            </div>
+
+            <div class="vg-tuner-peg-col is-right">
+                @foreach (var slot in rightSlots)
+                {
+                    @RenderPeg(slot, snap, isRightSide: true)
+                }
+            </div>
+        </div>
+
+        @* 4. Compact Bottom Footer + Collapsible Diagnostics/Test Drawer *@
+        <footer class="vg-tuner-footer">
+            <div class="vg-tuner-footer-row">
+                <span class="vg-badge @(Controller.AllStringsTuned ? "is-success" : null) vg-mono">
+                    Настроено @Controller.TunedStrings.Count/6
+                </span>
+
+                <button type="button"
+                        class="vg-chip vg-tuner-footer-btn"
+                        disabled="@(Controller.TunedStrings.Count == 0)"
+                        @onclick="Controller.ResetTunedStrings">
+                    Сбросить ✓
+                </button>
+
+                <button type="button"
+                        class="vg-chip vg-tuner-footer-btn @(_showDetails ? "is-selected" : null)"
+                        aria-expanded="@_showDetails"
+                        @onclick="() => _showDetails = !_showDetails">
+                    Детали / Тест
+                </button>
+            </div>
+
+            @if (_showDetails)
+            {
+                <div class="vg-tuner-details-drawer">
+                    <div class="vg-tuner-diag-row vg-mono">
+                        <span>
+                            @(snap.HasSignal
+                                ? $"{snap.DetectedFrequencyHz.ToString("F2", CultureInfo.InvariantCulture)} Hz"
+                                : "---.-- Hz")
+                            / @snap.TargetFrequencyHz.ToString("F2", CultureInfo.InvariantCulture) Hz
+                        </span>
+                        <span>@Controller.LatestLevel.RmsDb.ToString("F0", CultureInfo.InvariantCulture) dBFS</span>
+                    </div>
+                    <div class="vg-tuner-level-track">
+                        <div class="vg-tuner-level-fill"
+                             style="width: @levelPct.ToString("F0", CultureInfo.InvariantCulture)%;"></div>
+                    </div>
+                    @if (Controller.IsPermissionDeniedOrError || !Controller.HasMicrophoneInput)
+                    {
+                        <div class="vg-tuner-alert" role="alert">
+                            <strong>@(Controller.IsPermissionDeniedOrError ? "Микрофон недоступен" : "Симулятор / без микрофона")</strong>
+                            <span>@(Controller.LastError ?? "Используйте тест или эталонный тон.")</span>
+                        </div>
+                    }
+                    <div class="vg-tuner-test-row">
+                        <span class="vg-card-muted">@snap.SourceSummary</span>
+                        <div class="vg-btn-row">
+                            <button type="button" class="vg-chip" @onclick="() => RunSimTest(-18f)">Тест -18 &cent;</button>
+                            <button type="button" class="vg-chip" @onclick="() => RunSimTest(0f)">Тест 0 &cent;</button>
+                            <button type="button" class="vg-chip" @onclick="() => RunSimTest(18f)">Тест +18 &cent;</button>
+                        </div>
+                    </div>
+                </div>
+            }
+        </footer>
+    </section>
+</div>
+
+@code {
+    [CascadingParameter] private ShellOverlayState? CascadedOverlay { get; set; }
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private ShellOverlayState? _overlay;
+    private TunerUiController? _controller;
+    private bool _autoStartAttempted;
+    private bool _showCustomTuningForm;
+    private bool _showDetails;
+    private string _customTuningName = string.Empty;
+    private readonly int[] _customMidiNotes = [40, 45, 50, 55, 59, 64];
+
+    private ShellOverlayState Overlay => _overlay ??= CascadedOverlay ?? Services.GetService<ShellOverlayState>() ?? new ShellOverlayState();
+    private TunerUiController Controller => _controller ??= Services.GetService<TunerUiController>() ?? new TunerUiController(Services, Overlay);
+
+    private RenderFragment RenderPeg(TunerStringSlot slot, TunerDisplaySnapshot snap, bool isRightSide) => __builder =>
+    {
+        var isLocked = !Controller.IsChromaticMode && Controller.LockedStringNumber == slot.StringNumber;
+        var isMatched = !Controller.IsChromaticMode && snap.HasSignal && snap.TargetStringNumber == slot.StringNumber;
+        var isTuned = Controller.TunedStrings.Contains(slot.StringNumber);
+
+        <div class="vg-tuner-peg-wrap @(isRightSide ? "is-right" : "is-left")">
+            <button type="button"
+                    class="vg-tuner-peg @(isLocked ? "is-locked" : null) @(isMatched ? "is-matched" : null) @(isTuned ? "is-tuned" : null)"
+                    data-string="@slot.StringNumber"
+                    aria-pressed="@isLocked"
+                    aria-label="@($"Струна {slot.Label} ({slot.FrequencyHz:F1} Hz)")"
+                    @onclick="() => ToggleStringLock(slot.StringNumber)">
+                <span class="vg-tuner-peg-label vg-mono">@slot.Label</span>
+                @if (isTuned)
+                {
+                    <span class="vg-tuner-peg-check" aria-hidden="true">✓</span>
+                }
+            </button>
+            <button type="button"
+                    class="vg-tuner-tone-btn"
+                    disabled="@(!Controller.HasAudioOutput)"
+                    title="Проиграть эталонный тон @slot.NoteName"
+                    aria-label="Тон @slot.NoteName"
+                    @onclick="() => PlayReferenceToneAsync(slot.StringNumber)">
+                🔊
+            </button>
+        </div>
+    };
+
+    private bool IsPegActive(int stringNumber, TunerDisplaySnapshot snap) =>
+        (!Controller.IsChromaticMode && Controller.LockedStringNumber == stringNumber)
+        || (!Controller.IsChromaticMode && snap.HasSignal && snap.TargetStringNumber == stringNumber);
+
+    private string GetGuidanceText(TunerDisplaySnapshot snap)
+    {
+        if (!Controller.IsChromaticMode && Controller.AllStringsTuned && (!snap.HasSignal || snap.IsInTune))
+        {
+            return "✓ Все 6 струн настроены!";
+        }
+
+        if (!snap.HasSignal)
+        {
+            if (Controller.IsChromaticMode)
+            {
+                return "Сыграйте любую ноту";
+            }
+
+            return Controller.LockedStringNumber is int locked
+                ? $"Струна {locked} ({snap.TargetNoteName}) · Сыграйте струну"
+                : "Сыграйте любую струну";
+        }
+
+        if (snap.IsInTune)
+        {
+            return Controller.IsChromaticMode
+                ? $"✓ {snap.DisplayNoteName} в строе!"
+                : $"✓ Струна {snap.TargetStringNumber} настроена!";
+        }
+
+        if (snap.Direction == TunerDirection.Flat)
+        {
+            return Controller.IsChromaticMode
+                ? "Ниже · Тяните ↑"
+                : $"Струна {snap.TargetStringNumber} ({snap.TargetNoteName}) · Тяните ↑";
+        }
+
+        return Controller.IsChromaticMode
+            ? "Выше · Ослабьте ↓"
+            : $"Струна {snap.TargetStringNumber} ({snap.TargetNoteName}) · Ослабьте ↓";
+    }
+
+    protected override void OnInitialized()
+    {
+        Controller.StateChanged += HandleControllerChanged;
+        Overlay.Changed += HandleOverlayChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Controller.LoadCustomTuningsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_autoStartAttempted)
+        {
+            _autoStartAttempted = true;
+            if (Controller.HasMicrophoneInput && !Controller.IsListening)
+            {
+                await Controller.StartListeningAsync();
+            }
+        }
+    }
+
+    private void OnPresetChanged(ChangeEventArgs args)
+    {
+        var key = args.Value?.ToString();
+        if (!string.IsNullOrWhiteSpace(key))
+        {
+            Controller.SetTuningPreset(key);
+        }
+    }
+
+    private void ActivateManualMode()
+    {
+        if (Controller.LockedStringNumber is int locked)
+        {
+            Controller.SelectStringLock(locked);
+        }
+        else
+        {
+            var target = Controller.CurrentSnapshot.TargetStringNumber is >= 1 and <= 6
+                ? Controller.CurrentSnapshot.TargetStringNumber
+                : 6;
+            Controller.SelectStringLock(target);
+        }
+    }
+
+    private void ToggleChromaticMode() =>
+        Controller.SetChromaticMode(!Controller.IsChromaticMode);
+
+    private async Task ToggleListeningAsync()
+    {
+        if (Controller.IsListening)
+        {
+            await Controller.StopListeningAsync();
+        }
+        else
+        {
+            await Controller.StartListeningAsync();
+        }
+    }
+
+    private void ToggleStringLock(int stringNumber)
+    {
+        if (!Controller.IsChromaticMode && Controller.LockedStringNumber == stringNumber)
+        {
+            Controller.SelectStringLock(null);
+        }
+        else
+        {
+            Controller.SelectStringLock(stringNumber);
+        }
+    }
+
+    private Task PlayReferenceToneAsync(int stringNumber) =>
+        Controller.PlayReferenceToneAsync(stringNumber);
+
+    private void RunSimTest(float centsOffset) =>
+        Controller.RunSimulatedTestTone(Controller.LockedStringNumber ?? 6, centsOffset);
+
+    private void ToggleCustomTuningForm()
+    {
+        _showCustomTuningForm = !_showCustomTuningForm;
+        if (_showCustomTuningForm)
+        {
+            var current = Controller.ActivePreset.Tuning.StringMidiNotesLowToHigh;
+            for (var i = 0; i < 6 && i < current.Count; i++)
+            {
+                _customMidiNotes[i] = current[i];
+            }
+        }
+    }
+
+    private void UpdateCustomStringMidi(int index, ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var midi))
+        {
+            _customMidiNotes[index] = Math.Clamp(midi, 31, 76);
+        }
+    }
+
+    private async Task SaveCustomTuningAsync()
+    {
+        if (await Controller.SaveCustomTuningAsync(_customTuningName, _customMidiNotes))
+        {
+            _customTuningName = string.Empty;
+            _showCustomTuningForm = false;
+        }
+    }
+
+    private async Task HandleKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            await CloseAsync();
+        }
+    }
+
+    private async Task CloseAsync()
+    {
+        await Controller.StopListeningAsync();
+        Overlay.CloseAll();
+    }
+
+    private void HandleControllerChanged() => InvokeAsync(StateHasChanged);
+    private void HandleOverlayChanged() => InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        Controller.StateChanged -= HandleControllerChanged;
+        Overlay.Changed -= HandleOverlayChanged;
+        await Controller.StopListeningAsync();
+    }
+}

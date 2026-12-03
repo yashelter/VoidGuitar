@@ -1,0 +1,667 @@
+@using System.Globalization
+@using VoidGuitar.Core.Training
+@using static VoidGuitar.UI.Components.Svg.SvgNotationHelper
+
+<div class="vg-analytics-charts">
+    @if (Charts is null)
+    {
+        <div class="vg-chart-card">
+            <p class="vg-card-muted">Нет данных для построения графиков.</p>
+        </div>
+    }
+    else
+    {
+        IReadOnlyList<ChartSeriesPoint> audioSpeed = ShowAudioSeries ? Charts.AudioVerifiedTransitionSpeedOverTime : Array.Empty<ChartSeriesPoint>();
+        IReadOnlyList<ChartSeriesPoint> manualSpeed = ShowManualSeries ? Charts.ManualTransitionSpeedOverTime : Array.Empty<ChartSeriesPoint>();
+        IReadOnlyList<ChartSeriesPoint> audioAcc = ShowAudioSeries ? Charts.AudioVerifiedSuccessRateOverTime : Array.Empty<ChartSeriesPoint>();
+        IReadOnlyList<ChartSeriesPoint> manualAcc = ShowManualSeries ? Charts.ManualSuccessRateOverTime : Array.Empty<ChartSeriesPoint>();
+
+        var speedModel = BuildDualLineModel(audioSpeed, manualSpeed, " мс", fixedMinY: 0, fixedMaxY: null, decimals: 0);
+        var accModel = BuildDualLineModel(audioAcc, manualAcc, "%", fixedMinY: 0, fixedMaxY: 100, decimals: 0);
+        var bpmModel = BuildSingleAreaModel(Charts.WorkingBpmOverTime, " BPM");
+        var minutesModel = BuildBarModel(Charts.DailyPracticeMinutes, " мин", decimals: 1);
+        var chordsModel = BuildBarModel(Charts.NewChordsLearnedOverTime, string.Empty, decimals: 0);
+        var radarModel = BuildRadarModel(Charts.SkillRadar);
+
+        <div class="vg-charts-legend" role="note" aria-label="Обозначения серий данных">
+            @if (ShowAudioSeries)
+            {
+                <span class="vg-legend-pill is-audio">
+                    <span class="vg-legend-swatch is-audio" aria-hidden="true"></span>
+                    <span>Подтверждено по звуку (AudioVerified)</span>
+                </span>
+            }
+            @if (ShowManualSeries)
+            {
+                <span class="vg-legend-pill is-manual">
+                    <span class="vg-legend-swatch is-manual" aria-hidden="true"></span>
+                    <span>Ручная отметка (ManualConfirmation)</span>
+                </span>
+            }
+        </div>
+
+        <div class="vg-charts-grid">
+            @* 1. SpeedOverTime: AudioVerified vs ManualConfirmation *@
+            <article class="vg-chart-card">
+                <header class="vg-chart-head">
+                    <div>
+                        <h3 class="vg-chart-title">Скорость переходов во времени</h3>
+                        <p class="vg-chart-sub">Медианное время смены аккордов (мс, ниже = быстрее)</p>
+                    </div>
+                    <span class="vg-badge vg-mono">мс</span>
+                </header>
+
+                @if (!speedModel.HasData)
+                {
+                    <div class="vg-chart-empty">Выполните несколько тренировок переходов, чтобы увидеть динамику скорости.</div>
+                }
+                else
+                {
+                    <svg class="vg-chart-svg"
+                         viewBox="0 0 @Inv(ChartW) @Inv(ChartH)"
+                         role="img"
+                         aria-label="График скорости переходов во времени">
+                        @foreach (var tick in speedModel.YGrid)
+                        {
+                            <line x1="@Inv(PadL)" y1="@Inv(tick.Y)" x2="@Inv(ChartW - PadR)" y2="@Inv(tick.Y)" class="vg-chart-gridline" />
+                            <SvgText X="@Inv(PadL - 6)" Y="@Inv(tick.Y + 4)" TextAnchor="end" Class="vg-chart-axis-text">@tick.Label</SvgText>
+                        }
+                        <line x1="@Inv(PadL)" y1="@Inv(PadT)" x2="@Inv(PadL)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+                        <line x1="@Inv(PadL)" y1="@Inv(PlotBottom)" x2="@Inv(ChartW - PadR)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+
+                        @if (!string.IsNullOrEmpty(speedModel.PolylineB))
+                        {
+                            <polyline points="@speedModel.PolylineB" class="vg-line-manual" />
+                        }
+                        @foreach (var pt in speedModel.PointsB)
+                        {
+                            <rect x="@Inv(pt.X - 4)" y="@Inv(pt.Y - 4)" width="8" height="8"
+                                  transform="@($"rotate(45 {Inv(pt.X)} {Inv(pt.Y)})")"
+                                  class="vg-pt-manual">
+                                <title>@pt.Tooltip</title>
+                            </rect>
+                        }
+
+                        @if (!string.IsNullOrEmpty(speedModel.PolylineA))
+                        {
+                            <polyline points="@speedModel.PolylineA" class="vg-line-audio" />
+                        }
+                        @foreach (var pt in speedModel.PointsA)
+                        {
+                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-audio">
+                                <title>@pt.Tooltip</title>
+                            </circle>
+                        }
+
+                        @if (!string.IsNullOrEmpty(speedModel.StartDateLabel))
+                        {
+                            <SvgText X="@Inv(PadL)" Y="@Inv(ChartH - 8)" TextAnchor="start" Class="vg-chart-axis-text">@speedModel.StartDateLabel</SvgText>
+                        }
+                        @if (!string.IsNullOrEmpty(speedModel.EndDateLabel))
+                        {
+                            <SvgText X="@Inv(ChartW - PadR)" Y="@Inv(ChartH - 8)" TextAnchor="end" Class="vg-chart-axis-text">@speedModel.EndDateLabel</SvgText>
+                        }
+                    </svg>
+
+                    <div class="vg-chart-footer">
+                        @if (!string.IsNullOrEmpty(speedModel.LatestLabelA))
+                        {
+                            <span class="vg-badge is-success vg-mono">Звук: @speedModel.LatestLabelA</span>
+                        }
+                        @if (!string.IsNullOrEmpty(speedModel.LatestLabelB))
+                        {
+                            <span class="vg-badge is-accent vg-mono">Вручную: @speedModel.LatestLabelB</span>
+                        }
+                    </div>
+                }
+            </article>
+
+            @* 2. SuccessRateOverTime: AudioVerified vs ManualConfirmation *@
+            <article class="vg-chart-card">
+                <header class="vg-chart-head">
+                    <div>
+                        <h3 class="vg-chart-title">Точность выполнения</h3>
+                        <p class="vg-chart-sub">Доля успешных попыток по дням (раздельно звук и ручная проверка)</p>
+                    </div>
+                    <span class="vg-badge vg-mono">%</span>
+                </header>
+
+                @if (!accModel.HasData)
+                {
+                    <div class="vg-chart-empty">Нет оценённых попыток за выбранные @PeriodDays дней.</div>
+                }
+                else
+                {
+                    <svg class="vg-chart-svg"
+                         viewBox="0 0 @Inv(ChartW) @Inv(ChartH)"
+                         role="img"
+                         aria-label="График точности выполнения во времени">
+                        @foreach (var tick in accModel.YGrid)
+                        {
+                            <line x1="@Inv(PadL)" y1="@Inv(tick.Y)" x2="@Inv(ChartW - PadR)" y2="@Inv(tick.Y)" class="vg-chart-gridline" />
+                            <SvgText X="@Inv(PadL - 6)" Y="@Inv(tick.Y + 4)" TextAnchor="end" Class="vg-chart-axis-text">@tick.Label</SvgText>
+                        }
+                        <line x1="@Inv(PadL)" y1="@Inv(PadT)" x2="@Inv(PadL)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+                        <line x1="@Inv(PadL)" y1="@Inv(PlotBottom)" x2="@Inv(ChartW - PadR)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+
+                        @if (!string.IsNullOrEmpty(accModel.PolylineB))
+                        {
+                            <polyline points="@accModel.PolylineB" class="vg-line-manual" />
+                        }
+                        @foreach (var pt in accModel.PointsB)
+                        {
+                            <rect x="@Inv(pt.X - 4)" y="@Inv(pt.Y - 4)" width="8" height="8"
+                                  transform="@($"rotate(45 {Inv(pt.X)} {Inv(pt.Y)})")"
+                                  class="vg-pt-manual">
+                                <title>@pt.Tooltip</title>
+                            </rect>
+                        }
+
+                        @if (!string.IsNullOrEmpty(accModel.PolylineA))
+                        {
+                            <polyline points="@accModel.PolylineA" class="vg-line-audio" />
+                        }
+                        @foreach (var pt in accModel.PointsA)
+                        {
+                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-audio">
+                                <title>@pt.Tooltip</title>
+                            </circle>
+                        }
+
+                        @if (!string.IsNullOrEmpty(accModel.StartDateLabel))
+                        {
+                            <SvgText X="@Inv(PadL)" Y="@Inv(ChartH - 8)" TextAnchor="start" Class="vg-chart-axis-text">@accModel.StartDateLabel</SvgText>
+                        }
+                        @if (!string.IsNullOrEmpty(accModel.EndDateLabel))
+                        {
+                            <SvgText X="@Inv(ChartW - PadR)" Y="@Inv(ChartH - 8)" TextAnchor="end" Class="vg-chart-axis-text">@accModel.EndDateLabel</SvgText>
+                        }
+                    </svg>
+
+                    <div class="vg-chart-footer">
+                        @if (!string.IsNullOrEmpty(accModel.LatestLabelA))
+                        {
+                            <span class="vg-badge is-success vg-mono">Звук: @accModel.LatestLabelA</span>
+                        }
+                        @if (!string.IsNullOrEmpty(accModel.LatestLabelB))
+                        {
+                            <span class="vg-badge is-accent vg-mono">Вручную: @accModel.LatestLabelB</span>
+                        }
+                    </div>
+                }
+            </article>
+
+            @* 3. WorkingBpmOverTime *@
+            <article class="vg-chart-card">
+                <header class="vg-chart-head">
+                    <div>
+                        <h3 class="vg-chart-title">Рост рабочего темпа (BPM)</h3>
+                        <p class="vg-chart-sub">Максимальный чистый темп в упражнениях, переходах и песнях</p>
+                    </div>
+                    <span class="vg-badge is-accent vg-mono">BPM</span>
+                </header>
+
+                @if (!bpmModel.HasData)
+                {
+                    <div class="vg-chart-empty">Практикуйтесь с метрономом, чтобы зафиксировать прогресс BPM.</div>
+                }
+                else
+                {
+                    <svg class="vg-chart-svg"
+                         viewBox="0 0 @Inv(ChartW) @Inv(ChartH)"
+                         role="img"
+                         aria-label="График роста рабочего BPM">
+                        @foreach (var tick in bpmModel.YGrid)
+                        {
+                            <line x1="@Inv(PadL)" y1="@Inv(tick.Y)" x2="@Inv(ChartW - PadR)" y2="@Inv(tick.Y)" class="vg-chart-gridline" />
+                            <SvgText X="@Inv(PadL - 6)" Y="@Inv(tick.Y + 4)" TextAnchor="end" Class="vg-chart-axis-text">@tick.Label</SvgText>
+                        }
+                        <line x1="@Inv(PadL)" y1="@Inv(PadT)" x2="@Inv(PadL)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+                        <line x1="@Inv(PadL)" y1="@Inv(PlotBottom)" x2="@Inv(ChartW - PadR)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+
+                        @if (!string.IsNullOrEmpty(bpmModel.AreaPoints))
+                        {
+                            <polygon points="@bpmModel.AreaPoints" class="vg-area-accent" />
+                            <polyline points="@bpmModel.LinePoints" class="vg-line-accent" />
+                        }
+
+                        @foreach (var pt in bpmModel.Points)
+                        {
+                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-accent">
+                                <title>@pt.Tooltip</title>
+                            </circle>
+                        }
+
+                        @if (!string.IsNullOrEmpty(bpmModel.StartDateLabel))
+                        {
+                            <SvgText X="@Inv(PadL)" Y="@Inv(ChartH - 8)" TextAnchor="start" Class="vg-chart-axis-text">@bpmModel.StartDateLabel</SvgText>
+                        }
+                        @if (!string.IsNullOrEmpty(bpmModel.EndDateLabel))
+                        {
+                            <SvgText X="@Inv(ChartW - PadR)" Y="@Inv(ChartH - 8)" TextAnchor="end" Class="vg-chart-axis-text">@bpmModel.EndDateLabel</SvgText>
+                        }
+                    </svg>
+
+                    <div class="vg-chart-footer">
+                        <span class="vg-badge is-accent vg-mono">Максимум: @bpmModel.MaxLabel</span>
+                        <span class="vg-badge vg-mono">Последний: @bpmModel.LatestLabel</span>
+                    </div>
+                }
+            </article>
+
+            @* 4. DailyPracticeMinutes *@
+            <article class="vg-chart-card">
+                <header class="vg-chart-head">
+                    <div>
+                        <h3 class="vg-chart-title">Время занятий по дням</h3>
+                        <p class="vg-chart-sub">Активные минуты практики за последние @PeriodDays дней</p>
+                    </div>
+                    <span class="vg-badge vg-mono">мин</span>
+                </header>
+
+                @if (!minutesModel.HasData)
+                {
+                    <div class="vg-chart-empty">Завершённые сессии появятся здесь после первой тренировки.</div>
+                }
+                else
+                {
+                    <svg class="vg-chart-svg"
+                         viewBox="0 0 @Inv(ChartW) @Inv(ChartH)"
+                         role="img"
+                         aria-label="График минут практики по дням">
+                        @foreach (var tick in minutesModel.YGrid)
+                        {
+                            <line x1="@Inv(PadL)" y1="@Inv(tick.Y)" x2="@Inv(ChartW - PadR)" y2="@Inv(tick.Y)" class="vg-chart-gridline" />
+                            <SvgText X="@Inv(PadL - 6)" Y="@Inv(tick.Y + 4)" TextAnchor="end" Class="vg-chart-axis-text">@tick.Label</SvgText>
+                        }
+                        <line x1="@Inv(PadL)" y1="@Inv(PadT)" x2="@Inv(PadL)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+                        <line x1="@Inv(PadL)" y1="@Inv(PlotBottom)" x2="@Inv(ChartW - PadR)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+
+                        @foreach (var bar in minutesModel.Bars)
+                        {
+                            <rect x="@Inv(bar.X)" y="@Inv(bar.Y)" width="@Inv(bar.Width)" height="@Inv(bar.Height)" rx="3" class="vg-bar-accent">
+                                <title>@bar.Tooltip</title>
+                            </rect>
+                        }
+
+                        @if (!string.IsNullOrEmpty(minutesModel.StartDateLabel))
+                        {
+                            <SvgText X="@Inv(PadL)" Y="@Inv(ChartH - 8)" TextAnchor="start" Class="vg-chart-axis-text">@minutesModel.StartDateLabel</SvgText>
+                        }
+                        @if (!string.IsNullOrEmpty(minutesModel.EndDateLabel))
+                        {
+                            <SvgText X="@Inv(ChartW - PadR)" Y="@Inv(ChartH - 8)" TextAnchor="end" Class="vg-chart-axis-text">@minutesModel.EndDateLabel</SvgText>
+                        }
+                    </svg>
+                }
+            </article>
+
+            @* 5. NewChordsLearned *@
+            <article class="vg-chart-card">
+                <header class="vg-chart-head">
+                    <div>
+                        <h3 class="vg-chart-title">Освоенные аккорды</h3>
+                        <p class="vg-chart-sub">Количество аккордов, достигших уверенного уровня (≥ 70%)</p>
+                    </div>
+                    <span class="vg-badge is-success vg-mono">
+                        Всего: @Charts.NewChordsLearnedOverTime.Sum(p => (int)Math.Round(p.Value))
+                    </span>
+                </header>
+
+                @if (!chordsModel.HasData)
+                {
+                    <div class="vg-chart-empty">Повторяйте аккорды в тренажёре до 70% освоения.</div>
+                }
+                else
+                {
+                    <svg class="vg-chart-svg"
+                         viewBox="0 0 @Inv(ChartW) @Inv(ChartH)"
+                         role="img"
+                         aria-label="График освоения аккордов по дням">
+                        @foreach (var tick in chordsModel.YGrid)
+                        {
+                            <line x1="@Inv(PadL)" y1="@Inv(tick.Y)" x2="@Inv(ChartW - PadR)" y2="@Inv(tick.Y)" class="vg-chart-gridline" />
+                            <SvgText X="@Inv(PadL - 6)" Y="@Inv(tick.Y + 4)" TextAnchor="end" Class="vg-chart-axis-text">@tick.Label</SvgText>
+                        }
+                        <line x1="@Inv(PadL)" y1="@Inv(PadT)" x2="@Inv(PadL)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+                        <line x1="@Inv(PadL)" y1="@Inv(PlotBottom)" x2="@Inv(ChartW - PadR)" y2="@Inv(PlotBottom)" class="vg-chart-axis" />
+
+                        @foreach (var bar in chordsModel.Bars)
+                        {
+                            <rect x="@Inv(bar.X)" y="@Inv(bar.Y)" width="@Inv(bar.Width)" height="@Inv(bar.Height)" rx="3" class="vg-bar-success">
+                                <title>@bar.Tooltip</title>
+                            </rect>
+                        }
+
+                        @if (!string.IsNullOrEmpty(chordsModel.StartDateLabel))
+                        {
+                            <SvgText X="@Inv(PadL)" Y="@Inv(ChartH - 8)" TextAnchor="start" Class="vg-chart-axis-text">@chordsModel.StartDateLabel</SvgText>
+                        }
+                        @if (!string.IsNullOrEmpty(chordsModel.EndDateLabel))
+                        {
+                            <SvgText X="@Inv(ChartW - PadR)" Y="@Inv(ChartH - 8)" TextAnchor="end" Class="vg-chart-axis-text">@chordsModel.EndDateLabel</SvgText>
+                        }
+                    </svg>
+                }
+            </article>
+
+            @* 6. SkillRadar *@
+            <article class="vg-chart-card">
+                <header class="vg-chart-head">
+                    <div>
+                        <h3 class="vg-chart-title">Радар навыков</h3>
+                        <p class="vg-chart-sub">Баланс памяти, чистоты звука, скорости смен, теории и ритма</p>
+                    </div>
+                    <span class="vg-badge vg-mono">0–100</span>
+                </header>
+
+                <svg class="vg-chart-svg vg-radar-svg"
+                     viewBox="0 0 280 280"
+                     role="img"
+                     aria-label="Радар навыков гитариста">
+                    @foreach (var ring in radarModel.Rings)
+                    {
+                        <polygon points="@ring" class="vg-radar-ring" />
+                    }
+
+                    @foreach (var axis in radarModel.Axes)
+                    {
+                        <line x1="140" y1="136" x2="@Inv(axis.OuterX)" y2="@Inv(axis.OuterY)" class="vg-radar-axis" />
+                        <SvgText X="@Inv(axis.LabelX)"
+                                 Y="@Inv(axis.LabelY)"
+                                 TextAnchor="@axis.Anchor"
+                                 Class="vg-radar-label">
+                            @axis.Caption
+                        </SvgText>
+                    }
+
+                    <polygon points="@radarModel.PolygonPoints" class="vg-radar-fill" />
+
+                    @foreach (var axis in radarModel.Axes)
+                    {
+                        <circle cx="@Inv(axis.ValueX)" cy="@Inv(axis.ValueY)" r="4.5" class="vg-radar-dot" />
+                    }
+                </svg>
+            </article>
+        </div>
+    }
+</div>
+
+@code {
+    private const double ChartW = 420;
+    private const double ChartH = 200;
+    private const double PadL = 44;
+    private const double PadR = 16;
+    private const double PadT = 16;
+    private const double PadB = 30;
+    private const double PlotW = ChartW - PadL - PadR;
+    private const double PlotH = ChartH - PadT - PadB;
+    private const double PlotBottom = PadT + PlotH;
+
+    [Parameter] public AnalyticsChartsData? Charts { get; set; }
+    [Parameter] public bool ShowAudioSeries { get; set; } = true;
+    [Parameter] public bool ShowManualSeries { get; set; } = true;
+    [Parameter] public int PeriodDays { get; set; } = 30;
+
+    private sealed record AxisTick(double Y, string Label);
+    private sealed record PlotPoint(double X, double Y, string Tooltip);
+    private sealed record PlotBar(double X, double Y, double Width, double Height, string Tooltip);
+
+    private sealed record DualLineModel(
+        bool HasData,
+        IReadOnlyList<AxisTick> YGrid,
+        string PolylineA,
+        IReadOnlyList<PlotPoint> PointsA,
+        string PolylineB,
+        IReadOnlyList<PlotPoint> PointsB,
+        string StartDateLabel,
+        string EndDateLabel,
+        string LatestLabelA,
+        string LatestLabelB);
+
+    private sealed record AreaModel(
+        bool HasData,
+        IReadOnlyList<AxisTick> YGrid,
+        string LinePoints,
+        string AreaPoints,
+        IReadOnlyList<PlotPoint> Points,
+        string StartDateLabel,
+        string EndDateLabel,
+        string MaxLabel,
+        string LatestLabel);
+
+    private sealed record BarModel(
+        bool HasData,
+        IReadOnlyList<AxisTick> YGrid,
+        IReadOnlyList<PlotBar> Bars,
+        string StartDateLabel,
+        string EndDateLabel);
+
+    private sealed record RadarAxis(
+        double OuterX,
+        double OuterY,
+        double ValueX,
+        double ValueY,
+        double LabelX,
+        double LabelY,
+        string Anchor,
+        string Caption);
+
+    private sealed record RadarModel(
+        IReadOnlyList<string> Rings,
+        IReadOnlyList<RadarAxis> Axes,
+        string PolygonPoints);
+
+    private static DualLineModel BuildDualLineModel(
+        IReadOnlyList<ChartSeriesPoint> seriesA,
+        IReadOnlyList<ChartSeriesPoint> seriesB,
+        string unitSuffix,
+        double? fixedMinY,
+        double? fixedMaxY,
+        int decimals)
+    {
+        if (seriesA.Count == 0 && seriesB.Count == 0)
+        {
+            return new DualLineModel(false, [], string.Empty, [], string.Empty, [], string.Empty, string.Empty, string.Empty, string.Empty);
+        }
+
+        var allDates = seriesA.Select(p => p.Date)
+            .Concat(seriesB.Select(p => p.Date))
+            .Distinct()
+            .OrderBy(d => d)
+            .ToList();
+
+        var allValues = seriesA.Select(p => p.Value)
+            .Concat(seriesB.Select(p => p.Value))
+            .ToList();
+
+        var minVal = fixedMinY ?? (allValues.Count > 0 ? Math.Max(0, allValues.Min() * 0.85) : 0);
+        var maxVal = fixedMaxY ?? (allValues.Count > 0 ? allValues.Max() * 1.15 : 100);
+        if (Math.Abs(maxVal - minVal) < 1e-6)
+        {
+            maxVal = minVal + 10;
+        }
+
+        double MapX(DateOnly d)
+        {
+            if (allDates.Count <= 1)
+            {
+                return PadL + (PlotW * 0.5);
+            }
+
+            var idx = allDates.IndexOf(d);
+            return PadL + (idx * PlotW / (allDates.Count - 1));
+        }
+
+        double MapY(double v) =>
+            PadT + PlotH - (Math.Clamp((v - minVal) / (maxVal - minVal), 0.0, 1.0) * PlotH);
+
+        var fmt = decimals == 0 ? "0" : "0.0";
+        var ticks = BuildYGrid(minVal, maxVal, fmt);
+
+        var orderedA = seriesA.OrderBy(p => p.Date).ToList();
+        var orderedB = seriesB.OrderBy(p => p.Date).ToList();
+
+        var ptsA = orderedA
+            .Select(p => new PlotPoint(
+                MapX(p.Date),
+                MapY(p.Value),
+                $"{p.Date:dd.MM}: {p.Value.ToString("0.#", CultureInfo.InvariantCulture)}{unitSuffix} (звук, {p.SampleCount} поп.)"))
+            .ToList();
+
+        var ptsB = orderedB
+            .Select(p => new PlotPoint(
+                MapX(p.Date),
+                MapY(p.Value),
+                $"{p.Date:dd.MM}: {p.Value.ToString("0.#", CultureInfo.InvariantCulture)}{unitSuffix} (ручная, {p.SampleCount} поп.)"))
+            .ToList();
+
+        var lineA = ptsA.Count > 1 ? string.Join(" ", ptsA.Select(p => $"{Inv(p.X)},{Inv(p.Y)}")) : string.Empty;
+        var lineB = ptsB.Count > 1 ? string.Join(" ", ptsB.Select(p => $"{Inv(p.X)},{Inv(p.Y)}")) : string.Empty;
+
+        var startDate = allDates.Count > 0 ? allDates[0].ToString("dd.MM") : string.Empty;
+        var endDate = allDates.Count > 1 ? allDates[^1].ToString("dd.MM") : string.Empty;
+        var latestA = orderedA.Count > 0 ? $"{orderedA[^1].Value.ToString(fmt, CultureInfo.InvariantCulture)}{unitSuffix}" : string.Empty;
+        var latestB = orderedB.Count > 0 ? $"{orderedB[^1].Value.ToString(fmt, CultureInfo.InvariantCulture)}{unitSuffix}" : string.Empty;
+
+        return new DualLineModel(true, ticks, lineA, ptsA, lineB, ptsB, startDate, endDate, latestA, latestB);
+    }
+
+    private static AreaModel BuildSingleAreaModel(IReadOnlyList<ChartSeriesPoint> points, string unitSuffix)
+    {
+        if (points.Count == 0)
+        {
+            return new AreaModel(false, [], string.Empty, string.Empty, [], string.Empty, string.Empty, string.Empty, string.Empty);
+        }
+
+        var ordered = points.OrderBy(p => p.Date).ToList();
+        var minVal = Math.Max(0, ordered.Min(p => p.Value) - 10);
+        var maxVal = ordered.Max(p => p.Value) + 10;
+        if (Math.Abs(maxVal - minVal) < 1e-6)
+        {
+            maxVal = minVal + 20;
+        }
+
+        double MapX(int idx) => ordered.Count <= 1
+            ? PadL + (PlotW * 0.5)
+            : PadL + (idx * PlotW / (ordered.Count - 1));
+
+        double MapY(double v) =>
+            PadT + PlotH - (Math.Clamp((v - minVal) / (maxVal - minVal), 0.0, 1.0) * PlotH);
+
+        var plotPts = ordered
+            .Select((p, i) => new PlotPoint(MapX(i), MapY(p.Value), $"{p.Date:dd.MM}: {p.Value:0}{unitSuffix}"))
+            .ToList();
+
+        var linePts = string.Join(" ", plotPts.Select(p => $"{Inv(p.X)},{Inv(p.Y)}"));
+        var areaPts = plotPts.Count > 1
+            ? $"{Inv(plotPts[0].X)},{Inv(PlotBottom)} {linePts} {Inv(plotPts[^1].X)},{Inv(PlotBottom)}"
+            : string.Empty;
+
+        return new AreaModel(
+            true,
+            BuildYGrid(minVal, maxVal, "0"),
+            linePts,
+            areaPts,
+            plotPts,
+            ordered[0].Date.ToString("dd.MM"),
+            ordered.Count > 1 ? ordered[^1].Date.ToString("dd.MM") : string.Empty,
+            $"{ordered.Max(p => p.Value):0}{unitSuffix}",
+            $"{ordered[^1].Value:0}{unitSuffix}");
+    }
+
+    private static BarModel BuildBarModel(IReadOnlyList<ChartSeriesPoint> points, string unitSuffix, int decimals)
+    {
+        if (points.Count == 0)
+        {
+            return new BarModel(false, [], [], string.Empty, string.Empty);
+        }
+
+        var ordered = points.OrderBy(p => p.Date).ToList();
+        var maxVal = Math.Max(1.0, ordered.Max(p => p.Value) * 1.15);
+        var slotW = PlotW / Math.Max(1, ordered.Count);
+        var barW = Math.Clamp(slotW * 0.64, 8, 36);
+        var fmt = decimals == 0 ? "0" : "0.0";
+
+        var bars = new List<PlotBar>(ordered.Count);
+        for (var i = 0; i < ordered.Count; i++)
+        {
+            var p = ordered[i];
+            var h = Math.Clamp((p.Value / maxVal) * PlotH, 2.0, PlotH);
+            var bx = PadL + (i * slotW) + ((slotW - barW) * 0.5);
+            var by = PlotBottom - h;
+            bars.Add(new PlotBar(bx, by, barW, h, $"{p.Date:dd.MM}: {p.Value.ToString(fmt, CultureInfo.InvariantCulture)}{unitSuffix}"));
+        }
+
+        return new BarModel(
+            true,
+            BuildYGrid(0, maxVal, fmt),
+            bars,
+            ordered[0].Date.ToString("dd.MM"),
+            ordered.Count > 1 ? ordered[^1].Date.ToString("dd.MM") : string.Empty);
+    }
+
+    private static List<AxisTick> BuildYGrid(double minVal, double maxVal, string format)
+    {
+        var list = new List<AxisTick>(5);
+        for (var step = 0; step <= 4; step++)
+        {
+            var frac = step / 4.0;
+            var gy = PlotBottom - (frac * PlotH);
+            var val = minVal + (frac * (maxVal - minVal));
+            list.Add(new AxisTick(gy, val.ToString(format, CultureInfo.InvariantCulture)));
+        }
+
+        return list;
+    }
+
+    private static RadarModel BuildRadarModel(SkillRadarMetrics radar)
+    {
+        const double cx = 140;
+        const double cy = 136;
+        const double radius = 84;
+
+        var items = new (string Label, double Value)[]
+        {
+            ("Память", radar.ChordMemory),
+            ("Звук", radar.ChordAudioAccuracy),
+            ("Переходы", radar.TransitionSpeed),
+            ("Теория", radar.TheoryAndStaff),
+            ("Ритм", radar.RhythmStability)
+        };
+
+        (double X, double Y) PointAt(int index, double percent)
+        {
+            var angle = (-Math.PI / 2.0) + (index * (2.0 * Math.PI / items.Length));
+            var r = radius * Math.Clamp(percent / 100.0, 0.0, 1.0);
+            return (cx + r * Math.Cos(angle), cy + r * Math.Sin(angle));
+        }
+
+        var rings = new[] { 25.0, 50.0, 75.0, 100.0 }
+            .Select(pct => string.Join(" ", Enumerable.Range(0, items.Length).Select(i =>
+            {
+                var pt = PointAt(i, pct);
+                return $"{Inv(pt.X)},{Inv(pt.Y)}";
+            })))
+            .ToList();
+
+        var axes = new List<RadarAxis>(items.Length);
+        for (var i = 0; i < items.Length; i++)
+        {
+            var outer = PointAt(i, 100);
+            var valPt = PointAt(i, Math.Max(4.0, items[i].Value));
+            var lblPt = PointAt(i, 128);
+            var anchor = i switch
+            {
+                0 => "middle",
+                1 or 2 => "start",
+                _ => "end"
+            };
+            var lblY = lblPt.Y + (i == 0 ? -2 : 4);
+            axes.Add(new RadarAxis(outer.X, outer.Y, valPt.X, valPt.Y, lblPt.X, lblY, anchor, $"{items[i].Label} ({items[i].Value:0}%)"));
+        }
+
+        var poly = string.Join(" ", axes.Select(a => $"{Inv(a.ValueX)},{Inv(a.ValueY)}"));
+        return new RadarModel(rings, axes, poly);
+    }
+}

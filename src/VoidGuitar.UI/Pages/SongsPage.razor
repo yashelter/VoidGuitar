@@ -1,0 +1,2102 @@
+@page "/songs"
+@using System.Globalization
+@using System.Security.Cryptography
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Core.Tablature
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Interop
+@using VoidGuitar.UI.Tablature
+@implements IAsyncDisposable
+
+<div class="vg-page vg-songs-page">
+    @* Compact 44px Top Bar *@
+    <div class="vg-compact-bar vg-songs-topbar">
+        <div class="vg-tabs-compact" role="tablist" aria-label="Разделы песен">
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-compact @(_activeTab == SongsTab.Library ? "is-active" : null)"
+                    aria-selected="@(_activeTab == SongsTab.Library)"
+                    @onclick="() => _activeTab = SongsTab.Library">
+                Мои песни (@_songs.Count)
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-compact @(_activeTab == SongsTab.Player ? "is-active" : null)"
+                    aria-selected="@(_activeTab == SongsTab.Player)"
+                    @onclick="() => _activeTab = SongsTab.Player">
+                Плеер
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-compact @(_activeTab == SongsTab.Songsterr ? "is-active" : null)"
+                    aria-selected="@(_activeTab == SongsTab.Songsterr)"
+                    @onclick="() => _activeTab = SongsTab.Songsterr">
+                Songsterr
+            </button>
+        </div>
+
+        <div class="vg-songs-top-actions">
+            @if (_activeTab == SongsTab.Player && _selectedSong is not null)
+            {
+                var readinessPct = _analysisResult is not null ? (int)Math.Round(_analysisResult.ReadinessScore * 100) : 0;
+                <button type="button"
+                        class="vg-chip vg-compact-chip"
+                        @onclick="() => _showSectionsModal = true">
+                    Фрагменты (A-B) · @_selectedSong.Sections.Count
+                </button>
+                <button type="button"
+                        class="vg-chip vg-compact-chip @(_analysisResult?.IsReadyToPlayAtTargetTempo == true ? "is-selected" : null)"
+                        @onclick="() => _showSkillsModal = true">
+                    Навыки песни · @readinessPct%
+                </button>
+            }
+            else
+            {
+                <button type="button" class="vg-btn vg-btn-primary vg-compact-btn" @onclick="OpenNewSongForm">
+                    + Песня
+                </button>
+                <button type="button" class="vg-chip vg-compact-chip" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
+                    Демо Am–C–G–Em
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_noticeMessage))
+    {
+        <div class="vg-songs-notice" role="status">
+            <span>@_noticeMessage</span>
+            <button type="button" class="vg-notice-close" aria-label="Скрыть" @onclick="() => _noticeMessage = null">✕</button>
+        </div>
+    }
+
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Загрузка библиотеки песен и профиля навыков...</p>
+        </section>
+    }
+    else if (_activeTab == SongsTab.Library)
+    {
+        <div class="vg-songs-library-controls">
+            <div class="vg-songs-search-row">
+                <input type="search"
+                       class="vg-input vg-compact-input"
+                       placeholder="Поиск по названию, исполнителю, аккорду..."
+                       @bind="_searchQuery"
+                       @bind:event="oninput" />
+                <button type="button" class="vg-chip vg-compact-chip" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudeChromatic)">
+                    Хроматика
+                </button>
+            </div>
+
+            <div class="vg-chip-strip" role="tablist" aria-label="Фильтр по статусу изучения песни">
+                <button type="button"
+                        role="tab"
+                        class="vg-chip vg-compact-chip @(!_statusFilter.HasValue ? "is-selected" : null)"
+                        aria-selected="@(!_statusFilter.HasValue)"
+                        @onclick="() => _statusFilter = null">
+                    Все (@_songs.Count)
+                </button>
+                @foreach (var st in StatusMetas)
+                {
+                    var count = _songs.Count(s => s.Status == st.Status);
+                    <button type="button"
+                            role="tab"
+                            class="vg-chip vg-compact-chip @(_statusFilter == st.Status ? "is-selected" : null)"
+                            aria-selected="@(_statusFilter == st.Status)"
+                            @onclick="() => _statusFilter = st.Status">
+                        @st.Label (@count)
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="vg-scroll-y vg-song-list-scroll">
+            @if (FilteredSongs.Count == 0)
+            {
+                <div class="vg-empty-library">
+                    <p class="vg-card-muted">
+                        @(_songs.Count == 0
+                            ? "В библиотеке пока нет песен. Добавьте песню, загрузите .gp/.musicxml, импортируйте с Songsterr или откройте встроенный этюд."
+                            : "Нет песен по текущему фильтру.")
+                    </p>
+                    @if (_songs.Count == 0)
+                    {
+                        <div class="vg-btn-row">
+                            <button type="button" class="vg-btn vg-btn-primary" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
+                                Этюд Am–C–G–Em
+                            </button>
+                            <button type="button" class="vg-btn" @onclick="() => _activeTab = SongsTab.Songsterr">
+                                Найти на Songsterr
+                            </button>
+                            <button type="button" class="vg-btn" @onclick="OpenNewSongForm">
+                                Создать карточку
+                            </button>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="vg-song-list">
+                    @foreach (var song in FilteredSongs)
+                    {
+                        var isSelected = _selectedSong?.Id == song.Id;
+                        var prog = _progressBySongId.GetValueOrDefault(song.Id);
+                        <article class="vg-song-card @(isSelected ? "is-selected" : null)">
+                            <button type="button" class="vg-song-card-select" @onclick="() => SelectSongAndOpenPlayerAsync(song)">
+                                <div class="vg-song-card-top">
+                                    <div>
+                                        <strong class="vg-song-title">@song.Title</strong>
+                                        @if (!string.IsNullOrWhiteSpace(song.Artist))
+                                        {
+                                            <div class="vg-card-muted">@song.Artist</div>
+                                        }
+                                    </div>
+                                    <span class="vg-badge @GetStatusBadgeClass(song.Status)">@GetStatusLabel(song.Status)</span>
+                                </div>
+
+                                <div class="vg-song-meta-line vg-mono">
+                                    <span>@song.CurrentPracticeBpm/@song.OriginalBpm BPM</span>
+                                    <span>· @Tuning.FindById(song.TuningId).Id</span>
+                                    @if (song.Files.Count > 0)
+                                    {
+                                        <span>· @song.Files[0].FileExtension</span>
+                                    }
+                                    @if (song.Sections.Count > 0)
+                                    {
+                                        <span>· @song.Sections.Count фр.</span>
+                                    }
+                                    @if (prog is { BestTempoPercent: > 0 })
+                                    {
+                                        <span class="vg-song-best-pct">· Лучш. @prog.BestTempoPercent%</span>
+                                    }
+                                </div>
+                            </button>
+
+                            <div class="vg-song-card-actions">
+                                <button type="button"
+                                        class="vg-btn vg-btn-primary vg-compact-btn"
+                                        @onclick="() => SelectSongAndOpenPlayerAsync(song)">
+                                    <UiIcon Name="play" Size="15" />
+                                    <span>Играть</span>
+                                </button>
+                                <select class="vg-status-select"
+                                        aria-label="Статус изучения песни"
+                                        value="@song.Status"
+                                        @onchange="args => UpdateSongStatusAsync(song, args)">
+                                    @foreach (var st in StatusMetas)
+                                    {
+                                        <option value="@st.Status">@st.Label</option>
+                                    }
+                                </select>
+                                <button type="button" class="vg-btn vg-btn-ghost vg-compact-btn" @onclick="() => OpenEditSongForm(song)">Изм.</button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+    }
+    else if (_activeTab == SongsTab.Player)
+    {
+        @if (_selectedSong is null)
+        {
+            <section class="vg-card">
+                <h2 class="vg-card-title">Выберите песню или загрузите демо-этюд</h2>
+                <p class="vg-card-muted">
+                    Откройте песню из «Библиотеки» или импортируйте табулатуру с вкладки «Songsterr».
+                </p>
+                <div class="vg-btn-row">
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="() => _activeTab = SongsTab.Library">
+                        Открыть библиотеку
+                    </button>
+                    <button type="button" class="vg-btn" @onclick="() => _activeTab = SongsTab.Songsterr">
+                        Поиск на Songsterr
+                    </button>
+                </div>
+            </section>
+        }
+        else
+        {
+            var selected = _selectedSong;
+            var primaryFile = selected.Files.FirstOrDefault();
+
+            <div class="vg-pill-strip vg-player-hud">
+                <div class="vg-player-hud-title">
+                    <strong>@selected.Title</strong>
+                    @if (!string.IsNullOrWhiteSpace(selected.Artist))
+                    {
+                        <span class="vg-card-muted">· @selected.Artist</span>
+                    }
+                    <span class="vg-badge vg-mono">@selected.CurrentPracticeBpm/@selected.OriginalBpm BPM</span>
+                </div>
+
+                <div class="vg-player-hud-controls">
+                    <span class="vg-badge @(EffectiveCoordinatorMode == MetronomeMode.TablatureSynced ? "is-accent" : "is-success")">
+                        @(EffectiveCoordinatorMode == MetronomeMode.TablatureSynced ? "Таймлайн" : "Метроном")
+                    </span>
+                    @if (_metronomeController is not null)
+                    {
+                        <button type="button"
+                                class="vg-chip vg-compact-chip @(_metronomeController.IsPlaying ? "is-selected" : null)"
+                                disabled="@(_isPlayerPlaying)"
+                                title="@StandaloneMetronomeTooltip"
+                                @onclick="ToggleStandaloneMetronomeAsync">
+                            @(_metronomeController.IsPlaying ? "Стоп М" : $"М {selected.CurrentPracticeBpm}")
+                        </button>
+                    }
+                    <button type="button"
+                            class="vg-chip vg-compact-chip"
+                            title="Записать чистый прогон"
+                            @onclick="() => RecordSongPlaythroughAsync(selected, AttemptOutcome.Correct)">
+                        ✓ Прогон
+                    </button>
+                    <button type="button" class="vg-chip vg-compact-chip" @onclick="() => OpenEditSongForm(selected)">
+                        Изм.
+                    </button>
+                </div>
+            </div>
+
+            <div class="vg-scroll-y vg-player-stage">
+                @if (HasPlayableScore(primaryFile))
+                {
+                    <AlphaTabPlayer @ref="_playerRef"
+                                    ScoreUrl="@ResolvePlayerUrl(primaryFile)"
+                                    ScoreData="@ResolvePlayerBytes(primaryFile)"
+                                    TitleOverride="@selected.Title"
+                                    InitialSpeed="@ResolveInitialSpeed(selected)"
+                                    OnScoreMetadataLoaded="HandleScoreMetadataLoadedAsync"
+                                    OnPlaybackStateChanged="HandlePlayerPlaybackChanged" />
+                }
+                else
+                {
+                    <div class="vg-empty-library">
+                        <p class="vg-card-muted">
+                            К этой песне ещё не прикреплён файл табулатуры (.gp3–.gp5/.gpx/.gp/.musicxml).
+                        </p>
+                        <label class="vg-btn vg-btn-primary" style="cursor: pointer;">
+                            <span>Прикрепить табулатуру к песне</span>
+                            <InputFile OnChange="AttachTabToSelectedSongAsync"
+                                       accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex"
+                                       style="display: none;" />
+                        </label>
+                    </div>
+                }
+            </div>
+        }
+    }
+    else if (_activeTab == SongsTab.Songsterr)
+    {
+        <div class="vg-songs-search-row">
+            <input type="search"
+                   class="vg-input vg-compact-input"
+                   placeholder="Исполнитель или песня, либо ссылка https://www.songsterr.com/..."
+                   @bind="_songsterrQuery"
+                   @bind:event="oninput"
+                   @onkeydown="HandleSongsterrKeyDownAsync" />
+            <button type="button"
+                    class="vg-btn vg-btn-primary vg-compact-btn"
+                    disabled="@(_songsterrBusy || string.IsNullOrWhiteSpace(_songsterrQuery))"
+                    @onclick="SearchSongsterrAsync">
+                @(_songsterrBusy ? "Поиск..." : "Найти")
+            </button>
+        </div>
+
+        @if (!string.IsNullOrWhiteSpace(_songsterrError))
+        {
+            <div class="vg-songs-error" role="alert">@_songsterrError</div>
+        }
+
+        <div class="vg-scroll-y vg-songsterr-scroll">
+            @if (_songsterrSelectedMeta is { } meta)
+            {
+                <section class="vg-card vg-songsterr-detail">
+                    <div class="vg-song-card-top">
+                        <div>
+                            <h2 class="vg-card-title">@meta.Title</h2>
+                            <p class="vg-card-muted">@meta.Artist · ID: @meta.SongId</p>
+                        </div>
+                        <button type="button" class="vg-chip vg-compact-chip" @onclick="ClearSongsterrSelection">
+                            ← К результатам
+                        </button>
+                    </div>
+
+                    <div class="vg-list">
+                        @foreach (var track in meta.Tracks.Where(t => !t.IsEmpty))
+                        {
+                            var isChecked = _selectedSongsterrTrackIndices.Contains(track.Index);
+                            var tuningLabel = FormatTrackTuning(track.Tuning);
+                            <label class="vg-list-row vg-track-check-row">
+                                <span class="vg-track-check-left">
+                                    <input type="checkbox"
+                                           checked="@isChecked"
+                                           @onchange="args => ToggleSongsterrTrack(track.Index, args)" />
+                                    <span>
+                                        <strong>@(string.IsNullOrWhiteSpace(track.Name) ? $"Дорожка {track.Index + 1}" : track.Name)</strong>
+                                        <span class="vg-card-muted"> · @track.Instrument</span>
+                                    </span>
+                                </span>
+                                <span class="vg-chip-group">
+                                    @if (!string.IsNullOrWhiteSpace(tuningLabel))
+                                    {
+                                        <span class="vg-badge vg-mono">@tuningLabel</span>
+                                    }
+                                    @if (track.Index == meta.PopularTrack)
+                                    {
+                                        <span class="vg-badge is-accent">Популярная</span>
+                                    }
+                                </span>
+                            </label>
+                        }
+                    </div>
+
+                    <div class="vg-btn-row">
+                        <button type="button"
+                                class="vg-btn vg-btn-primary"
+                                disabled="@(_songsterrImporting || _selectedSongsterrTrackIndices.Count == 0)"
+                                @onclick="ImportSongsterrAsync">
+                            @(_songsterrImporting ? "Импорт (.gp)..." : "Импортировать офлайн (.gp)")
+                        </button>
+                    </div>
+                </section>
+            }
+            else if (_songsterrResults.Count == 0)
+            {
+                <div class="vg-empty-library">
+                    <p class="vg-card-muted">
+                        Введите название песни, исполнителя или вставьте прямую ссылку Songsterr (`https://www.songsterr.com/a/wsa/...-s12345`) для скачивания в офлайн-формат `.gp`.
+                    </p>
+                </div>
+            }
+            else
+            {
+                <div class="vg-song-list">
+                    @foreach (var item in _songsterrResults)
+                    {
+                        var guitarTrack = item.Tracks.ElementAtOrDefault(item.PopularTrack) ?? item.Tracks.FirstOrDefault();
+                        var tuningLabel = guitarTrack is not null ? FormatTrackTuning(guitarTrack.Tuning) : string.Empty;
+                        <article class="vg-song-card">
+                            <button type="button" class="vg-song-card-select" @onclick="() => SelectSongsterrItemAsync(item)">
+                                <div class="vg-song-card-top">
+                                    <div>
+                                        <strong class="vg-song-title">@item.Title</strong>
+                                        <div class="vg-card-muted">@item.Artist</div>
+                                    </div>
+                                    <span class="vg-badge is-accent vg-mono">@item.Tracks.Count дор.</span>
+                                </div>
+                                <div class="vg-song-meta-row">
+                                    @if (!string.IsNullOrWhiteSpace(tuningLabel))
+                                    {
+                                        <span class="vg-badge vg-mono">Строй: @tuningLabel</span>
+                                    }
+                                    @if (item.HasChords)
+                                    {
+                                        <span class="vg-badge is-success">Аккорды</span>
+                                    }
+                                </div>
+                            </button>
+                        </article>
+                    }
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@* Add / Edit Song Modal *@
+@if (_showSongForm)
+{
+    <div class="vg-overlay-backdrop" @onclick="CloseSongForm">
+        <section class="vg-dialog vg-songs-dialog" role="dialog" aria-modal="true" aria-label="Карточка песни" @onclick:stopPropagation="true">
+            <div class="vg-dialog-header">
+                <h2 class="vg-dialog-title">@(_editingSongId.HasValue ? "Редактировать песню" : "Новая песня / импорт")</h2>
+                <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="CloseSongForm">✕</button>
+            </div>
+
+            <div class="vg-import-dropzone">
+                <div>
+                    <strong>Импорт табулатуры (.gp3–.gp5 / .gpx / .gp / .musicxml)</strong>
+                    <p class="vg-card-muted">Автоматически заполнит название, темп, строй и аккорды.</p>
+                </div>
+                <label class="vg-btn vg-btn-primary" style="cursor: pointer;">
+                    <span>Выбрать файл</span>
+                    <InputFile OnChange="HandleTabFileUploadAsync"
+                               accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex"
+                               style="display: none;" />
+                </label>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_formError))
+            {
+                <div class="vg-songs-error" role="alert">@_formError</div>
+            }
+
+            @if (_pendingFile is not null)
+            {
+                <div class="vg-list-row" style="flex-wrap: wrap;">
+                    <span>Файл: <strong class="vg-mono">@_pendingFile.FileName</strong></span>
+                    <div class="vg-chip-group">
+                        @if (_pendingFile.DetectedTempoBpm.HasValue)
+                        {
+                            <span class="vg-badge vg-mono">@_pendingFile.DetectedTempoBpm BPM</span>
+                        }
+                        <span class="vg-badge vg-mono">@_pendingFile.TotalBars тактов</span>
+                        <span class="vg-badge">@_pendingFile.TrackCount дор.</span>
+                    </div>
+                </div>
+            }
+
+            <div class="vg-form-grid">
+                <label class="vg-field">
+                    <span>Название *</span>
+                    <input type="text" class="vg-input" placeholder="Например: Nothing Else Matters" @bind="_formTitle" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Исполнитель</span>
+                    <input type="text" class="vg-input" placeholder="Например: Metallica" @bind="_formArtist" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Жанр</span>
+                    <input type="text" class="vg-input" placeholder="Rock, Acoustic..." @bind="_formGenre" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Статус изучения</span>
+                    <select class="vg-input" @bind="_formStatus">
+                        @foreach (var st in StatusMetas)
+                        {
+                            <option value="@st.Status">@st.Label</option>
+                        }
+                    </select>
+                </label>
+
+                <label class="vg-field">
+                    <span>Оригинальный BPM</span>
+                    <input type="number" min="20" max="260" class="vg-input vg-mono" @bind="_formOriginalBpm" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Рабочий BPM</span>
+                    <input type="number" min="20" max="260" class="vg-input vg-mono" @bind="_formCurrentBpm" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Строй гитары</span>
+                    <select class="vg-input" @bind="_formTuningId">
+                        @foreach (var tuning in Tuning.AllBuiltIn)
+                        {
+                            <option value="@tuning.Id">@tuning.RussianName</option>
+                        }
+                    </select>
+                </label>
+
+                <label class="vg-field">
+                    <span>Каподастр (лад)</span>
+                    <input type="number" min="0" max="12" class="vg-input vg-mono" @bind="_formCapoFret" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Сложность (1–5)</span>
+                    <input type="number" min="1" max="5" class="vg-input vg-mono" @bind="_formDifficulty" />
+                </label>
+
+                <label class="vg-field">
+                    <span>Внешняя ссылка</span>
+                    <input type="url" class="vg-input" placeholder="https://..." @bind="_formExternalUrl" />
+                </label>
+
+                <label class="vg-field vg-field-full">
+                    <span>Аккорды песни</span>
+                    <input type="text" class="vg-input vg-mono" placeholder="Am, C, G, Em" @bind="_formChordsText" />
+                </label>
+
+                <label class="vg-field vg-field-full">
+                    <span>Заметки</span>
+                    <input type="text" class="vg-input" placeholder="Бой, перебор..." @bind="_formNotes" />
+                </label>
+            </div>
+
+            <div class="vg-btn-row">
+                <button type="button" class="vg-btn vg-btn-primary" disabled="@_isSaving" @onclick="SaveSongFormAsync">
+                    Сохранить песню
+                </button>
+                <button type="button" class="vg-btn" @onclick="CloseSongForm">Отмена</button>
+            </div>
+        </section>
+    </div>
+}
+
+@* SongSection A-B Loop Modal Drawer *@
+@if (_showSectionsModal && _selectedSong is { } secSong)
+{
+    var primaryFile = secSong.Files.FirstOrDefault();
+    <div class="vg-overlay-backdrop" @onclick="() => _showSectionsModal = false">
+        <section class="vg-dialog vg-songs-dialog" role="dialog" aria-modal="true" aria-label="Фрагменты A-B" @onclick:stopPropagation="true">
+            <div class="vg-dialog-header">
+                <h2 class="vg-dialog-title">Фрагменты и петли A–B (@secSong.Sections.Count)</h2>
+                <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showSectionsModal = false">✕</button>
+            </div>
+
+            @if (_playerRef is not null && _playerRef.TotalBars > 0)
+            {
+                <span class="vg-badge vg-mono">Плеер: такт @_playerRef.CurrentBarOneBased / @_playerRef.TotalBars</span>
+            }
+
+            <div class="vg-section-editor">
+                <div class="vg-form-grid">
+                    <label class="vg-field">
+                        <span>Название *</span>
+                        <input type="text" class="vg-input" placeholder="Припев или Соло" @bind="_secName" />
+                    </label>
+                    <label class="vg-field">
+                        <span>Тип</span>
+                        <select class="vg-input" @bind="_secKind">
+                            @foreach (var kind in SectionKindLabels)
+                            {
+                                <option value="@kind.Kind">@kind.Label</option>
+                            }
+                        </select>
+                    </label>
+                    <label class="vg-field">
+                        <span>Такт A</span>
+                        <input type="number" min="1" class="vg-input vg-mono" @bind="_secStartBar" />
+                    </label>
+                    <label class="vg-field">
+                        <span>Такт B</span>
+                        <input type="number" min="1" class="vg-input vg-mono" @bind="_secEndBar" />
+                    </label>
+                    <label class="vg-field">
+                        <span>Текущий BPM</span>
+                        <input type="number" min="20" max="260" class="vg-input vg-mono" @bind="_secCurrentBpm" />
+                    </label>
+                    <label class="vg-field">
+                        <span>Целевой BPM</span>
+                        <input type="number" min="20" max="260" class="vg-input vg-mono" @bind="_secTargetBpm" />
+                    </label>
+                    <label class="vg-field">
+                        <span>Освоение: @_secMasteryPercent%</span>
+                        <input type="range" min="0" max="100" step="5" @bind="_secMasteryPercent" />
+                    </label>
+                    <label class="vg-field">
+                        <span>Аккорды</span>
+                        <input type="text" class="vg-input vg-mono" placeholder="Am, F" @bind="_secChordsText" />
+                    </label>
+                </div>
+
+                <div class="vg-btn-row">
+                    @if (_playerRef is not null && _playerRef.TotalBars > 0)
+                    {
+                        <button type="button" class="vg-chip" @onclick="PickCurrentBarAsStart">A = @_playerRef.CurrentBarOneBased</button>
+                        <button type="button" class="vg-chip" @onclick="PickCurrentBarAsEnd">B = @_playerRef.CurrentBarOneBased</button>
+                    }
+                    <button type="button" class="vg-btn vg-btn-primary" disabled="@_isSaving" @onclick="SaveSectionAsync">
+                        @(_editingSectionId.HasValue ? "Обновить" : "Сохранить фрагмент")
+                    </button>
+                    @if (_editingSectionId.HasValue)
+                    {
+                        <button type="button" class="vg-btn" @onclick="ResetSectionForm">Сбросить</button>
+                    }
+                </div>
+            </div>
+
+            @if (secSong.Sections.Count == 0)
+            {
+                <p class="vg-card-muted">Пока нет сохранённых фрагментов.</p>
+            }
+            else
+            {
+                <div class="vg-list">
+                    @foreach (var sec in secSong.Sections.OrderBy(s => s.StartBar))
+                    {
+                        var isLoopActive = _activeLoopSectionId == sec.Id;
+                        var secPct = (int)Math.Round(Math.Clamp(sec.MasteryScore, 0.0, 1.0) * 100);
+                        var speedRatio = Math.Clamp((double)sec.CurrentBpm / Math.Max(1, secSong.OriginalBpm), 0.25, 1.5);
+                        var secAnalysis = AnalyzeSectionSkills(secSong, sec);
+
+                        <article class="vg-section-row @(isLoopActive ? "is-looping" : null)">
+                            <div class="vg-chip-group">
+                                <span class="vg-badge">@GetSectionKindLabel(sec.Kind)</span>
+                                <span class="vg-badge is-accent vg-mono">Такты @sec.StartBar–@sec.EndBar</span>
+                                <span class="vg-badge vg-mono">@sec.CurrentBpm/@sec.TargetBpm BPM (@($"{(int)Math.Round(speedRatio * 100)}%"))</span>
+                                <span class="vg-badge @(secPct >= 80 ? "is-success" : "is-warning") vg-mono">@secPct%</span>
+                            </div>
+                            <strong class="vg-section-name">@sec.Name</strong>
+                            @if (sec.ChordSymbols.Count > 0)
+                            {
+                                <div class="vg-card-muted vg-mono">Аккорды: @string.Join(" → ", sec.ChordSymbols)</div>
+                            }
+                            @if (secAnalysis.Recommendations.Count > 0)
+                            {
+                                <div class="vg-card-muted">
+                                    Узкое место: <a href="@secAnalysis.Recommendations[0].DeepLinkRoute">@secAnalysis.Recommendations[0].Title</a>
+                                </div>
+                            }
+                            <div class="vg-btn-row">
+                                <button type="button"
+                                        class="vg-btn @(isLoopActive ? "vg-btn-danger" : "vg-btn-primary")"
+                                        disabled="@(!HasPlayableScore(primaryFile))"
+                                        @onclick="() => TriggerSectionLoopAndCloseAsync(secSong, sec)">
+                                    @(isLoopActive ? "Стоп петля" : $"Петля {sec.StartBar}–{sec.EndBar}")
+                                </button>
+                                <button type="button" class="vg-chip" @onclick="() => StepSectionTempoAsync(sec, 5)">+5 BPM</button>
+                                <button type="button" class="vg-chip" @onclick="() => StepSectionMasteryAsync(sec, 0.15)">+15%</button>
+                                <button type="button" class="vg-chip" @onclick="() => EditSection(sec)">Изм.</button>
+                                <button type="button" class="vg-chip" @onclick="() => DeleteSectionAsync(secSong, sec)">Удал.</button>
+                            </div>
+                        </article>
+                    }
+                </div>
+            }
+        </section>
+    </div>
+}
+
+@* Song Skills & Details Modal Drawer *@
+@if (_showSkillsModal && _selectedSong is { } skillSong)
+{
+    var songProg = _progressBySongId.GetValueOrDefault(skillSong.Id);
+    <div class="vg-overlay-backdrop" @onclick="() => _showSkillsModal = false">
+        <section class="vg-dialog vg-songs-dialog" role="dialog" aria-modal="true" aria-label="Навыки песни" @onclick:stopPropagation="true">
+            <div class="vg-dialog-header">
+                <h2 class="vg-dialog-title">Навыки и детали песни</h2>
+                <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showSkillsModal = false">✕</button>
+            </div>
+
+            <div class="vg-chip-group">
+                <span class="vg-badge @GetStatusBadgeClass(skillSong.Status)">@GetStatusLabel(skillSong.Status)</span>
+                <span class="vg-badge vg-mono">@skillSong.CurrentPracticeBpm / @skillSong.OriginalBpm BPM</span>
+                <span class="vg-badge">Сложность @skillSong.Difficulty/5</span>
+                @if (skillSong.CapoFret > 0)
+                {
+                    <span class="vg-badge is-accent">Капо: @skillSong.CapoFret</span>
+                }
+            </div>
+
+            <div class="vg-list-row" style="flex-wrap: wrap;">
+                <span>Прогонов: <strong class="vg-mono">@(songProg?.PlaythroughCount ?? 0)</strong> · Лучший темп: <strong class="vg-mono">@(songProg?.BestTempoPercent ?? 0)%</strong></span>
+                <div class="vg-btn-row">
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="() => RecordSongPlaythroughAsync(skillSong, AttemptOutcome.Correct)">
+                        Чистый прогон ✓
+                    </button>
+                    <button type="button" class="vg-btn" @onclick="() => RecordSongPlaythroughAsync(skillSong, AttemptOutcome.Incorrect)">
+                        С ошибками
+                    </button>
+                </div>
+            </div>
+
+            @if (_analysisResult is not null)
+            {
+                var readinessPct = (int)Math.Round(_analysisResult.ReadinessScore * 100);
+                <div class="vg-list-row">
+                    <div>
+                        <strong>Готовность к песне: @readinessPct%</strong>
+                        <div class="vg-card-muted">@_analysisResult.SummaryMessage</div>
+                    </div>
+                </div>
+
+                @if (_analysisResult.Recommendations.Count > 0)
+                {
+                    <div class="vg-list">
+                        @foreach (var rec in _analysisResult.Recommendations)
+                        {
+                            <div class="vg-list-row vg-rec-row">
+                                <div>
+                                    <span class="vg-badge @(rec.Kind == SongRecommendationKind.UnlearnedChord ? "is-danger" : "is-warning")">
+                                        @(rec.Kind switch
+                                        {
+                                            SongRecommendationKind.UnlearnedChord => "Не изучен",
+                                            SongRecommendationKind.WeakChord => "Слабый аккорд",
+                                            _ => "Медленный переход"
+                                        })
+                                    </span>
+                                    <strong> @rec.Title</strong>
+                                    <div class="vg-card-muted">@rec.Reason</div>
+                                </div>
+                                <a class="vg-btn vg-btn-primary" href="@rec.DeepLinkRoute">Тренировать →</a>
+                            </div>
+                        }
+                    </div>
+                }
+            }
+
+            @if (skillSong.ChordSymbols.Count > 0)
+            {
+                <div class="vg-chip-group">
+                    @foreach (var chordSym in skillSong.ChordSymbols)
+                    {
+                        <a class="vg-chip" href="@($"/chords?chordId={Uri.EscapeDataString(chordSym)}")">@chordSym</a>
+                    }
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(skillSong.ExternalUrl))
+            {
+                <div class="vg-list-row">
+                    <span class="vg-mono" style="overflow: hidden; text-overflow: ellipsis;">@skillSong.ExternalUrl</span>
+                    <a class="vg-chip" href="@skillSong.ExternalUrl" target="_blank" rel="noopener noreferrer">Открыть</a>
+                </div>
+            }
+
+            <div class="vg-btn-row">
+                <button type="button" class="vg-btn" @onclick="() => { _showSkillsModal = false; OpenEditSongForm(skillSong); }">Редактировать</button>
+                <button type="button" class="vg-btn vg-btn-danger" @onclick="() => DeleteSelectedSongAsync(skillSong)">Удалить песню</button>
+            </div>
+        </section>
+    </div>
+}
+
+@code {
+    private enum SongsTab
+    {
+        Library = 0,
+        Player = 1,
+        Songsterr = 2
+    }
+
+    private const string SampleEtudeUrl = "_content/VoidGuitar.UI/samples/am-c-g-em-etude.musicxml";
+    private const string SampleChromaticUrl = "_content/VoidGuitar.UI/samples/chromatic-warmup-etude.musicxml";
+    private const string DemoEtudePrimary = "demo-etude-am-c-g-em";
+    private const string DemoEtudeChromatic = "demo-etude-chromatic";
+
+    private static readonly (SongLearningStatus Status, string Label)[] StatusMetas =
+    [
+        (SongLearningStatus.WantToLearn, "Хочу выучить"),
+        (SongLearningStatus.Learning, "Изучаю"),
+        (SongLearningStatus.CanPlaySlowly, "Медленно"),
+        (SongLearningStatus.CanPlayOriginalTempo, "В темпе"),
+        (SongLearningStatus.Mastered, "Освоено"),
+        (SongLearningStatus.NeedsReview, "Повторить")
+    ];
+
+    private static readonly (SongSectionKind Kind, string Label)[] SectionKindLabels =
+    [
+        (SongSectionKind.Problematic, "Проблемный участок"),
+        (SongSectionKind.Riff, "Рифф"),
+        (SongSectionKind.Solo, "Соло"),
+        (SongSectionKind.Intro, "Вступление"),
+        (SongSectionKind.Verse, "Куплет"),
+        (SongSectionKind.Chorus, "Припев"),
+        (SongSectionKind.Bridge, "Бридж"),
+        (SongSectionKind.Custom, "Свой фрагмент")
+    ];
+
+    [SupplyParameterFromQuery(Name = "songId")]
+    public string? QuerySongId { get; set; }
+
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private readonly SongSkillAnalyzer _skillAnalyzer = new();
+    private readonly Dictionary<Guid, byte[]> _inMemoryFileBytes = new();
+
+    private ITablatureParserService? _parser;
+    private MetronomeUiController? _metronomeController;
+    private MetronomeCoordinator? _coordinator;
+    private AlphaTabPlayer? _playerRef;
+
+    private SongsTab _activeTab = SongsTab.Library;
+    private bool _showSectionsModal;
+    private bool _showSkillsModal;
+
+    private Guid _userId;
+    private bool _isLoading = true;
+    private bool _isSaving;
+    private string? _noticeMessage;
+    private string _searchQuery = string.Empty;
+    private SongLearningStatus? _statusFilter;
+
+    private List<Song> _songs = [];
+    private IReadOnlyList<Chord> _allChords = [];
+    private IReadOnlyList<ChordSkill> _chordSkills = [];
+    private IReadOnlyList<ChordTransitionSkill> _transitionSkills = [];
+    private Dictionary<Guid, SongProgress> _progressBySongId = new();
+
+    private Song? _selectedSong;
+    private string? _lastAppliedQuerySongId;
+    private SongSkillAnalysisResult? _analysisResult;
+    private TablatureMetadata? _activeTabMetadata;
+    private bool _isPlayerPlaying;
+    private Guid? _activeLoopSectionId;
+
+    // Songsterr search & import state
+    private string _songsterrQuery = string.Empty;
+    private bool _songsterrBusy;
+    private bool _songsterrImporting;
+    private string? _songsterrError;
+    private IReadOnlyList<SongsterrSearchItem> _songsterrResults = [];
+    private SongsterrSongMeta? _songsterrSelectedMeta;
+    private HashSet<int> _selectedSongsterrTrackIndices = [];
+
+    // Add / Edit Song form state
+    private bool _showSongForm;
+    private Guid? _editingSongId;
+    private string _formTitle = string.Empty;
+    private string _formArtist = string.Empty;
+    private string _formGenre = string.Empty;
+    private int _formOriginalBpm = 120;
+    private int _formCurrentBpm = 80;
+    private string _formTuningId = "standard";
+    private int _formCapoFret;
+    private int _formDifficulty = 2;
+    private SongLearningStatus _formStatus = SongLearningStatus.Learning;
+    private string _formChordsText = string.Empty;
+    private string _formExternalUrl = string.Empty;
+    private string _formNotes = string.Empty;
+    private string? _formError;
+    private SongFile? _pendingFile;
+    private byte[]? _pendingFileBytes;
+
+    // Add / Edit SongSection form state
+    private Guid? _editingSectionId;
+    private string _secName = string.Empty;
+    private SongSectionKind _secKind = SongSectionKind.Problematic;
+    private int _secStartBar = 1;
+    private int _secEndBar = 4;
+    private int _secCurrentBpm = 70;
+    private int _secTargetBpm = 120;
+    private int _secMasteryPercent = 25;
+    private string _secChordsText = string.Empty;
+
+    private MetronomeMode EffectiveCoordinatorMode =>
+        _isPlayerPlaying
+            ? MetronomeMode.TablatureSynced
+            : (_coordinator?.Mode ?? MetronomeMode.Standalone);
+
+    private string StandaloneMetronomeTooltip =>
+        _isPlayerPlaying
+            ? "Приостановлен во время воспроизведения табулатуры (MetronomeCoordinator)"
+            : "Запустить автономный метроном";
+
+    private IReadOnlyList<Song> FilteredSongs => _songs
+        .Where(s => !_statusFilter.HasValue || s.Status == _statusFilter.Value)
+        .Where(s => string.IsNullOrWhiteSpace(_searchQuery)
+            || s.Title.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || s.Artist.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+            || (!string.IsNullOrWhiteSpace(s.Genre) && s.Genre.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase))
+            || s.ChordSymbols.Any(c => c.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)))
+        .OrderByDescending(s => s.UpdatedAtUtc)
+        .ToList();
+
+    protected override async Task OnInitializedAsync()
+    {
+        _parser = Services.GetService<ITablatureParserService>() ?? new AlphaTabParserService();
+        _metronomeController = Services.GetService<MetronomeUiController>();
+        if (_metronomeController is not null)
+        {
+            _coordinator = new MetronomeCoordinator(_metronomeController.Engine);
+            _metronomeController.StateChanged += HandleMetronomeChanged;
+        }
+
+        await LoadLibraryAsync();
+        _isLoading = false;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_isLoading || string.Equals(_lastAppliedQuerySongId, QuerySongId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        _lastAppliedQuerySongId = QuerySongId;
+        if (Guid.TryParse(QuerySongId, out var queryGuid))
+        {
+            var match = _songs.FirstOrDefault(s => s.Id == queryGuid);
+            if (match is not null && _selectedSong?.Id != match.Id)
+            {
+                await SelectSongAndOpenPlayerAsync(match);
+            }
+        }
+    }
+
+    private async Task LoadLibraryAsync(Guid? selectSongId = null)
+    {
+        _userId = await DataAccess.EnsureInitializedAsync();
+        _allChords = await DataAccess.GetChordsAsync();
+        _chordSkills = await DataAccess.GetChordSkillsAsync();
+
+        var chordRepo = Services.GetService<IChordCatalogRepository>();
+        _transitionSkills = chordRepo is not null
+            ? await chordRepo.GetTransitionSkillsAsync(_userId)
+            : [];
+
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            _songs = (await songRepo.GetSongsAsync(_userId)).ToList();
+            var progresses = await songRepo.GetProgressListAsync(_userId);
+            _progressBySongId = progresses.ToDictionary(p => p.SongId);
+        }
+
+        _lastAppliedQuerySongId = QuerySongId;
+        Guid? targetId = selectSongId;
+        if (!targetId.HasValue && Guid.TryParse(QuerySongId, out var queryGuid))
+        {
+            targetId = queryGuid;
+        }
+
+        var nextSelection = targetId.HasValue
+            ? _songs.FirstOrDefault(s => s.Id == targetId.Value) ?? _songs.FirstOrDefault()
+            : _selectedSong is not null
+                ? _songs.FirstOrDefault(s => s.Id == _selectedSong.Id) ?? _songs.FirstOrDefault()
+                : _songs.FirstOrDefault();
+
+        await SelectSongAsync(nextSelection);
+    }
+
+    private async Task SelectSongAndOpenPlayerAsync(Song song)
+    {
+        await SelectSongAsync(song);
+        _activeTab = SongsTab.Player;
+    }
+
+    private Task SelectSongAsync(Song? song)
+    {
+        _selectedSong = song;
+        _activeTabMetadata = null;
+        _activeLoopSectionId = null;
+        _isPlayerPlaying = false;
+        ResetSectionForm();
+
+        if (song is not null)
+        {
+            _secCurrentBpm = Math.Max(20, song.CurrentPracticeBpm);
+            _secTargetBpm = Math.Max(20, song.OriginalBpm);
+            _secChordsText = string.Join(", ", song.ChordSymbols);
+            RefreshSkillAnalysis();
+        }
+        else
+        {
+            _analysisResult = null;
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void RefreshSkillAnalysis()
+    {
+        if (_selectedSong is null)
+        {
+            _analysisResult = null;
+            return;
+        }
+
+        _analysisResult = _skillAnalyzer.AnalyzeSong(
+            _selectedSong,
+            _chordSkills,
+            _transitionSkills,
+            _activeTabMetadata,
+            _allChords);
+    }
+
+    private SongSkillAnalysisResult AnalyzeSectionSkills(Song song, SongSection section) =>
+        _skillAnalyzer.AnalyzeSection(song, section, _chordSkills, _transitionSkills, _allChords);
+
+    // Songsterr Search & Offline Import
+    private async Task HandleSongsterrKeyDownAsync(KeyboardEventArgs args)
+    {
+        if (args.Key == "Enter" && !_songsterrBusy && !string.IsNullOrWhiteSpace(_songsterrQuery))
+        {
+            await SearchSongsterrAsync();
+        }
+    }
+
+    private async Task SearchSongsterrAsync()
+    {
+        var songsterr = Services.GetService<ISongsterrImportService>();
+        if (songsterr is null)
+        {
+            _songsterrError = "Сервис Songsterr недоступен в текущей конфигурации.";
+            return;
+        }
+
+        var query = _songsterrQuery.Trim();
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return;
+        }
+
+        _songsterrBusy = true;
+        _songsterrError = null;
+        _songsterrSelectedMeta = null;
+        try
+        {
+            if (songsterr.TryExtractSongId(query, out var songId))
+            {
+                var meta = await songsterr.GetSongMetadataAsync(songId);
+                SetSongsterrMetadata(meta);
+            }
+            else
+            {
+                _songsterrResults = await songsterr.SearchAsync(query);
+                if (_songsterrResults.Count == 0)
+                {
+                    _songsterrError = "По вашему запросу ничего не найдено.";
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _songsterrError = ex.Message;
+        }
+        finally
+        {
+            _songsterrBusy = false;
+        }
+    }
+
+    private async Task SelectSongsterrItemAsync(SongsterrSearchItem item)
+    {
+        var songsterr = Services.GetService<ISongsterrImportService>();
+        if (songsterr is null)
+        {
+            return;
+        }
+
+        _songsterrBusy = true;
+        _songsterrError = null;
+        try
+        {
+            var meta = await songsterr.GetSongMetadataAsync(item.SongId);
+            SetSongsterrMetadata(meta);
+        }
+        catch (Exception ex)
+        {
+            _songsterrError = ex.Message;
+        }
+        finally
+        {
+            _songsterrBusy = false;
+        }
+    }
+
+    private void SetSongsterrMetadata(SongsterrSongMeta meta)
+    {
+        _songsterrSelectedMeta = meta;
+        var selected = new HashSet<int>();
+        if (meta.Tracks.Any(t => t.Index == meta.PopularTrack && !t.IsEmpty))
+        {
+            selected.Add(meta.PopularTrack);
+        }
+        else if (meta.Tracks.Any(t => t.Index == meta.DefaultTrack && !t.IsEmpty))
+        {
+            selected.Add(meta.DefaultTrack);
+        }
+        else
+        {
+            var firstGuitar = meta.Tracks.FirstOrDefault(t => !t.IsEmpty && !t.IsPercussion && !t.IsVocalTrack)
+                ?? meta.Tracks.FirstOrDefault(t => !t.IsEmpty);
+            if (firstGuitar is not null)
+            {
+                selected.Add(firstGuitar.Index);
+            }
+        }
+
+        _selectedSongsterrTrackIndices = selected;
+    }
+
+    private void ClearSongsterrSelection()
+    {
+        _songsterrSelectedMeta = null;
+        _selectedSongsterrTrackIndices.Clear();
+    }
+
+    private void ToggleSongsterrTrack(int index, ChangeEventArgs args)
+    {
+        var isChecked = args.Value is bool b && b;
+        if (isChecked)
+        {
+            _selectedSongsterrTrackIndices.Add(index);
+        }
+        else
+        {
+            _selectedSongsterrTrackIndices.Remove(index);
+        }
+    }
+
+    private async Task ImportSongsterrAsync()
+    {
+        var songsterr = Services.GetService<ISongsterrImportService>();
+        if (songsterr is null || _songsterrSelectedMeta is null)
+        {
+            return;
+        }
+
+        _songsterrImporting = true;
+        _songsterrError = null;
+        try
+        {
+            var trackIndices = _selectedSongsterrTrackIndices.OrderBy(i => i).ToList();
+            var result = await songsterr.ImportSongAsync(_songsterrSelectedMeta.SongId, trackIndices);
+
+            var fileId = Guid.NewGuid();
+            var songId = Guid.NewGuid();
+            var storagePath = PersistTabBytesLocally(fileId, ".gp", result.GpBytes);
+            _inMemoryFileBytes[fileId] = result.GpBytes;
+
+            var origBpm = Math.Clamp(result.Metadata.InitialTempoBpm > 0 ? result.Metadata.InitialTempoBpm : 120, 20, 260);
+            var pracBpm = Math.Clamp((int)Math.Round(origBpm * 0.75), 20, 260);
+
+            var songFile = new SongFile
+            {
+                Id = fileId,
+                SongId = songId,
+                FileName = result.FileName,
+                FileExtension = ".gp",
+                StoragePath = storagePath,
+                FileSizeBytes = result.GpBytes.LongLength,
+                ContentHashSha256 = Convert.ToHexStringLower(SHA256.HashData(result.GpBytes)),
+                DetectedTempoBpm = origBpm,
+                DetectedTimeSignature = result.Metadata.TimeSignature,
+                TotalBars = result.Metadata.TotalBars,
+                TrackCount = result.Metadata.Tracks.Count,
+                ImportedAtUtc = DateTimeOffset.UtcNow
+            };
+
+            var song = new Song
+            {
+                Id = songId,
+                UserId = _userId,
+                Title = result.Title,
+                Artist = result.Artist,
+                OriginalBpm = origBpm,
+                CurrentPracticeBpm = pracBpm,
+                TuningId = MatchTuningId(result.Metadata.PrimaryTuningMidiNotes),
+                CapoFret = Math.Clamp(result.Metadata.PrimaryCapoFret, 0, 12),
+                Difficulty = 2,
+                Status = SongLearningStatus.Learning,
+                ChordSymbols = result.Metadata.DetectedChords
+                    .Select(sym => DefaultChordCatalog.FindBySymbol(sym)?.Symbol ?? sym.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList(),
+                ExternalUrl = result.SourceUrl,
+                CreatedAtUtc = DateTimeOffset.UtcNow,
+                UpdatedAtUtc = DateTimeOffset.UtcNow,
+                Files = [songFile]
+            };
+
+            var songRepo = Services.GetService<ISongRepository>();
+            if (songRepo is not null)
+            {
+                var saved = await songRepo.UpsertSongAsync(song);
+                await LoadLibraryAsync(saved.Id);
+            }
+            else
+            {
+                _songs.Insert(0, song);
+                await SelectSongAsync(song);
+            }
+
+            _activeTabMetadata = result.Metadata;
+            RefreshSkillAnalysis();
+            _activeTab = SongsTab.Player;
+            _noticeMessage = $"Табулатура «{song.Title}» импортирована с Songsterr (.gp) для офлайн-игры.";
+        }
+        catch (Exception ex)
+        {
+            _songsterrError = ex.Message;
+        }
+        finally
+        {
+            _songsterrImporting = false;
+        }
+    }
+
+    private static string FormatTrackTuning(IReadOnlyList<int> tuningMidi)
+    {
+        if (tuningMidi.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(" ", tuningMidi.Select(m => NoteNameHelper.ToSymbol(NoteNameHelper.MidiToPitchClass(m))));
+    }
+
+    private void OpenNewSongForm()
+    {
+        _editingSongId = null;
+        _formTitle = string.Empty;
+        _formArtist = string.Empty;
+        _formGenre = string.Empty;
+        _formOriginalBpm = 120;
+        _formCurrentBpm = 80;
+        _formTuningId = "standard";
+        _formCapoFret = 0;
+        _formDifficulty = 2;
+        _formStatus = SongLearningStatus.Learning;
+        _formChordsText = string.Empty;
+        _formExternalUrl = string.Empty;
+        _formNotes = string.Empty;
+        _formError = null;
+        _pendingFile = null;
+        _pendingFileBytes = null;
+        _showSongForm = true;
+    }
+
+    private void OpenEditSongForm(Song song)
+    {
+        _editingSongId = song.Id;
+        _formTitle = song.Title;
+        _formArtist = song.Artist;
+        _formGenre = song.Genre ?? string.Empty;
+        _formOriginalBpm = song.OriginalBpm;
+        _formCurrentBpm = song.CurrentPracticeBpm;
+        _formTuningId = song.TuningId;
+        _formCapoFret = song.CapoFret;
+        _formDifficulty = song.Difficulty;
+        _formStatus = song.Status;
+        _formChordsText = string.Join(", ", song.ChordSymbols);
+        _formExternalUrl = song.ExternalUrl ?? string.Empty;
+        _formNotes = song.Notes ?? string.Empty;
+        _formError = null;
+        _pendingFile = song.Files.FirstOrDefault();
+        _pendingFileBytes = null;
+        _showSongForm = true;
+    }
+
+    private void CloseSongForm()
+    {
+        _showSongForm = false;
+        _formError = null;
+    }
+
+    private async Task HandleTabFileUploadAsync(InputFileChangeEventArgs args)
+    {
+        _formError = null;
+        var file = args.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            const long maxBytes = 15 * 1024 * 1024;
+            await using var stream = file.OpenReadStream(maxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            var ext = Path.GetExtension(file.Name);
+            var fileId = Guid.NewGuid();
+            var storagePath = PersistTabBytesLocally(fileId, ext, bytes);
+            _inMemoryFileBytes[fileId] = bytes;
+
+            TablatureMetadata? meta = null;
+            if (_parser is not null && _parser.IsSupportedExtension(file.Name))
+            {
+                meta = await _parser.ParseAsync(bytes, file.Name);
+            }
+
+            if (meta is not null)
+            {
+                if (string.IsNullOrWhiteSpace(_formTitle))
+                {
+                    _formTitle = meta.Title;
+                }
+
+                if (string.IsNullOrWhiteSpace(_formArtist) && !string.IsNullOrWhiteSpace(meta.Artist))
+                {
+                    _formArtist = meta.Artist;
+                }
+
+                _formOriginalBpm = Math.Clamp(meta.InitialTempoBpm, 20, 260);
+                _formCurrentBpm = Math.Clamp((int)Math.Round(_formOriginalBpm * 0.75), 20, 260);
+                _formCapoFret = Math.Clamp(meta.PrimaryCapoFret, 0, 12);
+                _formTuningId = MatchTuningId(meta.PrimaryTuningMidiNotes);
+
+                if (meta.DetectedChords.Count > 0)
+                {
+                    var normalizedChords = meta.DetectedChords
+                        .Select(sym => DefaultChordCatalog.FindBySymbol(sym)?.Symbol ?? sym.Trim())
+                        .Distinct(StringComparer.OrdinalIgnoreCase);
+                    _formChordsText = string.Join(", ", normalizedChords);
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(_formTitle))
+            {
+                _formTitle = Path.GetFileNameWithoutExtension(file.Name);
+            }
+
+            _pendingFile = new SongFile
+            {
+                Id = fileId,
+                FileName = file.Name,
+                FileExtension = ext,
+                StoragePath = storagePath,
+                FileSizeBytes = bytes.LongLength,
+                ContentHashSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                DetectedTempoBpm = meta?.InitialTempoBpm,
+                DetectedTimeSignature = meta?.TimeSignature,
+                TotalBars = meta?.TotalBars ?? 0,
+                TrackCount = meta?.Tracks.Count ?? 0,
+                ImportedAtUtc = DateTimeOffset.UtcNow
+            };
+            _pendingFileBytes = bytes;
+            _activeTabMetadata = meta;
+        }
+        catch (Exception ex)
+        {
+            _formError = $"Не удалось прочитать файл табулатуры: {ex.Message}";
+        }
+    }
+
+    private async Task AttachTabToSelectedSongAsync(InputFileChangeEventArgs args)
+    {
+        if (_selectedSong is null)
+        {
+            return;
+        }
+
+        _noticeMessage = null;
+        var file = args.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            const long maxBytes = 15 * 1024 * 1024;
+            await using var stream = file.OpenReadStream(maxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            var ext = Path.GetExtension(file.Name);
+            var fileId = Guid.NewGuid();
+            var storagePath = PersistTabBytesLocally(fileId, ext, bytes);
+            _inMemoryFileBytes[fileId] = bytes;
+
+            TablatureMetadata? meta = null;
+            if (_parser is not null && _parser.IsSupportedExtension(file.Name))
+            {
+                meta = await _parser.ParseAsync(bytes, file.Name);
+            }
+
+            var songFile = new SongFile
+            {
+                Id = fileId,
+                SongId = _selectedSong.Id,
+                FileName = file.Name,
+                FileExtension = ext,
+                StoragePath = storagePath,
+                FileSizeBytes = bytes.LongLength,
+                ContentHashSha256 = Convert.ToHexStringLower(SHA256.HashData(bytes)),
+                DetectedTempoBpm = meta?.InitialTempoBpm,
+                DetectedTimeSignature = meta?.TimeSignature,
+                TotalBars = meta?.TotalBars ?? 0,
+                TrackCount = meta?.Tracks.Count ?? 0,
+                ImportedAtUtc = DateTimeOffset.UtcNow
+            };
+
+            _selectedSong.Files.Add(songFile);
+            if (_selectedSong.ChordSymbols.Count == 0 && meta is { DetectedChords.Count: > 0 })
+            {
+                _selectedSong.ChordSymbols = meta.DetectedChords.ToList();
+            }
+
+            var songRepo = Services.GetService<ISongRepository>();
+            if (songRepo is not null)
+            {
+                await songRepo.UpsertSongAsync(_selectedSong);
+                await LoadLibraryAsync(_selectedSong.Id);
+            }
+            else
+            {
+                _activeTabMetadata = meta;
+                RefreshSkillAnalysis();
+            }
+
+            _noticeMessage = $"Табулатура «{file.Name}» прикреплена к песне.";
+        }
+        catch (Exception ex)
+        {
+            _noticeMessage = $"Ошибка импорта: {ex.Message}";
+        }
+    }
+
+    private async Task SaveSongFormAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_formTitle))
+        {
+            _formError = "Введите название песни.";
+            return;
+        }
+
+        _isSaving = true;
+        _formError = null;
+        try
+        {
+            var existing = _editingSongId.HasValue
+                ? _songs.FirstOrDefault(s => s.Id == _editingSongId.Value)
+                : null;
+
+            var song = existing is not null
+                ? new Song
+                {
+                    Id = existing.Id,
+                    UserId = existing.UserId,
+                    Title = _formTitle.Trim(),
+                    Artist = _formArtist.Trim(),
+                    Genre = string.IsNullOrWhiteSpace(_formGenre) ? null : _formGenre.Trim(),
+                    OriginalBpm = Math.Clamp(_formOriginalBpm, 20, 260),
+                    CurrentPracticeBpm = Math.Clamp(_formCurrentBpm, 20, 260),
+                    TuningId = string.IsNullOrWhiteSpace(_formTuningId) ? "standard" : _formTuningId,
+                    CapoFret = Math.Clamp(_formCapoFret, 0, 12),
+                    Difficulty = Math.Clamp(_formDifficulty, 1, 5),
+                    Status = _formStatus,
+                    ChordSymbols = ParseChordList(_formChordsText),
+                    ExternalUrl = string.IsNullOrWhiteSpace(_formExternalUrl) ? null : _formExternalUrl.Trim(),
+                    Notes = string.IsNullOrWhiteSpace(_formNotes) ? null : _formNotes.Trim(),
+                    IsBuiltInDemo = existing.IsBuiltInDemo,
+                    CreatedAtUtc = existing.CreatedAtUtc,
+                    UpdatedAtUtc = DateTimeOffset.UtcNow,
+                    Files = [.. existing.Files],
+                    Sections = [.. existing.Sections]
+                }
+                : new Song
+                {
+                    Id = Guid.NewGuid(),
+                    UserId = _userId,
+                    Title = _formTitle.Trim(),
+                    Artist = _formArtist.Trim(),
+                    Genre = string.IsNullOrWhiteSpace(_formGenre) ? null : _formGenre.Trim(),
+                    OriginalBpm = Math.Clamp(_formOriginalBpm, 20, 260),
+                    CurrentPracticeBpm = Math.Clamp(_formCurrentBpm, 20, 260),
+                    TuningId = string.IsNullOrWhiteSpace(_formTuningId) ? "standard" : _formTuningId,
+                    CapoFret = Math.Clamp(_formCapoFret, 0, 12),
+                    Difficulty = Math.Clamp(_formDifficulty, 1, 5),
+                    Status = _formStatus,
+                    ChordSymbols = ParseChordList(_formChordsText),
+                    ExternalUrl = string.IsNullOrWhiteSpace(_formExternalUrl) ? null : _formExternalUrl.Trim(),
+                    Notes = string.IsNullOrWhiteSpace(_formNotes) ? null : _formNotes.Trim(),
+                    CreatedAtUtc = DateTimeOffset.UtcNow,
+                    UpdatedAtUtc = DateTimeOffset.UtcNow
+                };
+
+            if (_pendingFile is not null && !song.Files.Any(f => f.Id == _pendingFile.Id))
+            {
+                _pendingFile.SongId = song.Id;
+                song.Files.Insert(0, _pendingFile);
+            }
+
+            var songRepo = Services.GetService<ISongRepository>();
+            if (songRepo is not null)
+            {
+                var saved = await songRepo.UpsertSongAsync(song);
+                _showSongForm = false;
+                await LoadLibraryAsync(saved.Id);
+            }
+            else
+            {
+                _songs.RemoveAll(s => s.Id == song.Id);
+                _songs.Insert(0, song);
+                _showSongForm = false;
+                await SelectSongAsync(song);
+            }
+
+            _activeTab = SongsTab.Player;
+            _noticeMessage = $"Песня «{song.Title}» сохранена.";
+        }
+        catch (Exception ex)
+        {
+            _formError = $"Не удалось сохранить песню: {ex.Message}";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task LoadBuiltInDemoSongAsync(string demoKey)
+    {
+        var isPrimary = demoKey == DemoEtudePrimary;
+        var sampleUrl = isPrimary ? SampleEtudeUrl : SampleChromaticUrl;
+
+        var existingDemo = _songs.FirstOrDefault(s =>
+            s.IsBuiltInDemo && s.Files.Any(f => string.Equals(f.StoragePath, sampleUrl, StringComparison.OrdinalIgnoreCase)));
+
+        if (existingDemo is not null)
+        {
+            await SelectSongAndOpenPlayerAsync(existingDemo);
+            _noticeMessage = $"Открыт встроенный этюд «{existingDemo.Title}».";
+            return;
+        }
+
+        var songId = Guid.NewGuid();
+        var song = isPrimary
+            ? new Song
+            {
+                Id = songId,
+                UserId = _userId,
+                Title = "Учебный этюд: Am – C – G – Em",
+                Artist = "VoidGuitar Demo",
+                Genre = "Учебный этюд",
+                OriginalBpm = 80,
+                CurrentPracticeBpm = 60,
+                TuningId = "standard",
+                Difficulty = 1,
+                Status = SongLearningStatus.Learning,
+                ChordSymbols = ["Am", "C", "G", "Em"],
+                Notes = "Базовая последовательность открытых аккордов для отработки ровных переходов.",
+                IsBuiltInDemo = true,
+                Files =
+                [
+                    new SongFile
+                    {
+                        Id = Guid.NewGuid(),
+                        SongId = songId,
+                        FileName = "am-c-g-em-etude.musicxml",
+                        FileExtension = ".musicxml",
+                        StoragePath = SampleEtudeUrl,
+                        DetectedTempoBpm = 80,
+                        DetectedTimeSignature = "4/4",
+                        TotalBars = 4,
+                        TrackCount = 1
+                    }
+                ],
+                Sections =
+                [
+                    new SongSection
+                    {
+                        Id = Guid.NewGuid(),
+                        SongId = songId,
+                        Name = "Связка Am → C",
+                        Kind = SongSectionKind.Problematic,
+                        StartBar = 1,
+                        EndBar = 2,
+                        CurrentBpm = 60,
+                        TargetBpm = 80,
+                        MasteryScore = 0.4,
+                        ChordSymbols = ["Am", "C"]
+                    },
+                    new SongSection
+                    {
+                        Id = Guid.NewGuid(),
+                        SongId = songId,
+                        Name = "Связка G → Em",
+                        Kind = SongSectionKind.Verse,
+                        StartBar = 3,
+                        EndBar = 4,
+                        CurrentBpm = 70,
+                        TargetBpm = 80,
+                        MasteryScore = 0.6,
+                        ChordSymbols = ["G", "Em"]
+                    }
+                ]
+            }
+            : new Song
+            {
+                Id = songId,
+                UserId = _userId,
+                Title = "Разминка 1–2–3–4 (Хроматика)",
+                Artist = "VoidGuitar Demo",
+                Genre = "Техника",
+                OriginalBpm = 90,
+                CurrentPracticeBpm = 68,
+                TuningId = "standard",
+                Difficulty = 1,
+                Status = SongLearningStatus.Learning,
+                Notes = "Четыре такта по 4 ноты для независимости пальцев и координации.",
+                IsBuiltInDemo = true,
+                Files =
+                [
+                    new SongFile
+                    {
+                        Id = Guid.NewGuid(),
+                        SongId = songId,
+                        FileName = "chromatic-warmup-etude.musicxml",
+                        FileExtension = ".musicxml",
+                        StoragePath = SampleChromaticUrl,
+                        DetectedTempoBpm = 90,
+                        DetectedTimeSignature = "4/4",
+                        TotalBars = 4,
+                        TrackCount = 1
+                    }
+                ],
+                Sections =
+                [
+                    new SongSection
+                    {
+                        Id = Guid.NewGuid(),
+                        SongId = songId,
+                        Name = "Струны 6–5 (такты 1–2)",
+                        Kind = SongSectionKind.Riff,
+                        StartBar = 1,
+                        EndBar = 2,
+                        CurrentBpm = 68,
+                        TargetBpm = 90,
+                        MasteryScore = 0.5
+                    }
+                ]
+            };
+
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            var saved = await songRepo.UpsertSongAsync(song);
+            await LoadLibraryAsync(saved.Id);
+        }
+        else
+        {
+            _songs.Insert(0, song);
+            await SelectSongAsync(song);
+        }
+
+        _activeTab = SongsTab.Player;
+        _noticeMessage = $"Демо-этюд «{song.Title}» добавлен и загружен в плеер.";
+    }
+
+    private async Task UpdateSongStatusAsync(Song song, ChangeEventArgs args)
+    {
+        if (!Enum.TryParse<SongLearningStatus>(args.Value?.ToString(), out var nextStatus))
+        {
+            return;
+        }
+
+        song.Status = nextStatus;
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            await songRepo.UpdateStatusAsync(song.Id, nextStatus);
+        }
+
+        _noticeMessage = $"Статус «{song.Title}» изменён на «{GetStatusLabel(nextStatus)}».";
+    }
+
+    private async Task DeleteSelectedSongAsync(Song song)
+    {
+        _showSkillsModal = false;
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            await songRepo.DeleteSongAsync(song.Id);
+            await LoadLibraryAsync();
+        }
+        else
+        {
+            _songs.RemoveAll(s => s.Id == song.Id);
+            await SelectSongAsync(_songs.FirstOrDefault());
+        }
+
+        _activeTab = SongsTab.Library;
+        _noticeMessage = $"Песня «{song.Title}» удалена.";
+    }
+
+    private async Task RecordSongPlaythroughAsync(Song song, AttemptOutcome outcome)
+    {
+        var pct = Math.Clamp((int)Math.Round(song.CurrentPracticeBpm * 100.0 / Math.Max(1, song.OriginalBpm)), 25, 150);
+        var attempt = new PracticeAttempt
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            ModuleType = PracticeModuleType.Songs,
+            SongId = song.Id,
+            SongSectionId = _activeLoopSectionId,
+            Bpm = song.CurrentPracticeBpm,
+            ResponseTimeMs = 15000,
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { tempoPercent = pct }),
+            Outcome = outcome,
+            VerificationMethod = VerificationMethod.ManualConfirmation,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        await DataAccess.RecordAttemptAsync(attempt);
+
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            var progresses = await songRepo.GetProgressListAsync(_userId);
+            _progressBySongId = progresses.ToDictionary(p => p.SongId);
+        }
+
+        _noticeMessage = outcome == AttemptOutcome.Correct
+            ? $"Прогон песни «{song.Title}» записан ({pct}% темпа)."
+            : $"Прогон с ошибками записан ({pct}% темпа).";
+    }
+
+    // SongSection CRUD & A-B Loop
+    private void PickCurrentBarAsStart()
+    {
+        if (_playerRef is null)
+        {
+            return;
+        }
+
+        _secStartBar = Math.Max(1, _playerRef.CurrentBarOneBased);
+        if (_secEndBar < _secStartBar)
+        {
+            _secEndBar = _secStartBar;
+        }
+    }
+
+    private void PickCurrentBarAsEnd()
+    {
+        if (_playerRef is null)
+        {
+            return;
+        }
+
+        _secEndBar = Math.Max(_secStartBar, _playerRef.CurrentBarOneBased);
+    }
+
+    private void EditSection(SongSection section)
+    {
+        _editingSectionId = section.Id;
+        _secName = section.Name;
+        _secKind = section.Kind;
+        _secStartBar = section.StartBar;
+        _secEndBar = section.EndBar;
+        _secCurrentBpm = section.CurrentBpm;
+        _secTargetBpm = section.TargetBpm;
+        _secMasteryPercent = (int)Math.Round(Math.Clamp(section.MasteryScore, 0.0, 1.0) * 100);
+        _secChordsText = string.Join(", ", section.ChordSymbols);
+    }
+
+    private void ResetSectionForm()
+    {
+        _editingSectionId = null;
+        _secName = string.Empty;
+        _secKind = SongSectionKind.Problematic;
+        _secStartBar = 1;
+        _secEndBar = Math.Max(2, _playerRef?.TotalBars > 0 ? Math.Min(4, _playerRef.TotalBars) : 4);
+        _secCurrentBpm = _selectedSong?.CurrentPracticeBpm ?? 70;
+        _secTargetBpm = _selectedSong?.OriginalBpm ?? 120;
+        _secMasteryPercent = 25;
+        _secChordsText = _selectedSong is not null ? string.Join(", ", _selectedSong.ChordSymbols) : string.Empty;
+    }
+
+    private async Task SaveSectionAsync()
+    {
+        if (_selectedSong is null)
+        {
+            return;
+        }
+
+        var name = string.IsNullOrWhiteSpace(_secName)
+            ? $"Такты {_secStartBar}–{Math.Max(_secStartBar, _secEndBar)}"
+            : _secName.Trim();
+
+        var startBar = Math.Max(1, _secStartBar);
+        var endBar = Math.Max(startBar, _secEndBar);
+
+        var section = new SongSection
+        {
+            Id = _editingSectionId ?? Guid.NewGuid(),
+            SongId = _selectedSong.Id,
+            Name = name,
+            Kind = _secKind,
+            StartBar = startBar,
+            EndBar = endBar,
+            CurrentBpm = Math.Clamp(_secCurrentBpm, 20, 260),
+            TargetBpm = Math.Clamp(_secTargetBpm, 20, 260),
+            MasteryScore = Math.Clamp(_secMasteryPercent / 100.0, 0.0, 1.0),
+            ChordSymbols = ParseChordList(_secChordsText),
+            LastPracticedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        _isSaving = true;
+        try
+        {
+            var songRepo = Services.GetService<ISongRepository>();
+            if (songRepo is not null)
+            {
+                await songRepo.UpsertSectionAsync(section);
+                await LoadLibraryAsync(_selectedSong.Id);
+            }
+            else
+            {
+                _selectedSong.Sections.RemoveAll(s => s.Id == section.Id);
+                _selectedSong.Sections.Add(section);
+            }
+
+            ResetSectionForm();
+            _noticeMessage = $"Фрагмент «{section.Name}» (такты {startBar}–{endBar}) сохранён.";
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task StepSectionTempoAsync(SongSection section, int deltaBpm)
+    {
+        section.CurrentBpm = Math.Clamp(section.CurrentBpm + deltaBpm, 20, Math.Max(260, section.TargetBpm));
+        section.LastPracticedAtUtc = DateTimeOffset.UtcNow;
+
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            await songRepo.UpsertSectionAsync(section);
+        }
+
+        if (_activeLoopSectionId == section.Id && _playerRef is not null && _selectedSong is not null)
+        {
+            var speed = Math.Clamp((double)section.CurrentBpm / Math.Max(1, _selectedSong.OriginalBpm), 0.25, 1.5);
+            await _playerRef.SetPlaybackSpeedAsync(speed);
+        }
+    }
+
+    private async Task StepSectionMasteryAsync(SongSection section, double delta)
+    {
+        section.MasteryScore = Math.Clamp(section.MasteryScore + delta, 0.0, 1.0);
+        section.LastPracticedAtUtc = DateTimeOffset.UtcNow;
+
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            await songRepo.UpsertSectionAsync(section);
+        }
+    }
+
+    private async Task DeleteSectionAsync(Song song, SongSection section)
+    {
+        if (_activeLoopSectionId == section.Id)
+        {
+            _activeLoopSectionId = null;
+            if (_playerRef is not null)
+            {
+                await _playerRef.SetLoopRangeAsync(1, Math.Max(1, _playerRef.TotalBars), enabled: false);
+            }
+        }
+
+        var songRepo = Services.GetService<ISongRepository>();
+        if (songRepo is not null)
+        {
+            await songRepo.DeleteSectionAsync(section.Id);
+            await LoadLibraryAsync(song.Id);
+        }
+        else
+        {
+            song.Sections.RemoveAll(s => s.Id == section.Id);
+        }
+
+        _noticeMessage = $"Фрагмент «{section.Name}» удалён.";
+    }
+
+    private async Task TriggerSectionLoopAndCloseAsync(Song song, SongSection section)
+    {
+        _showSectionsModal = false;
+        await TriggerSectionLoopAsync(song, section);
+    }
+
+    private async Task TriggerSectionLoopAsync(Song song, SongSection section)
+    {
+        if (_playerRef is null)
+        {
+            return;
+        }
+
+        if (_activeLoopSectionId == section.Id)
+        {
+            _activeLoopSectionId = null;
+            await _playerRef.SetLoopRangeAsync(section.StartBar, section.EndBar, enabled: false);
+            await _playerRef.PauseAsync();
+            _noticeMessage = $"Петля A–B для «{section.Name}» выключена.";
+            return;
+        }
+
+        _activeLoopSectionId = section.Id;
+        var speed = Math.Clamp((double)section.CurrentBpm / Math.Max(1, song.OriginalBpm), 0.25, 1.5);
+        await _playerRef.SetPlaybackSpeedAsync(speed);
+        await _playerRef.SetLoopRangeAsync(section.StartBar, section.EndBar, enabled: true);
+        await _playerRef.PlayAsync();
+
+        _noticeMessage = $"Петля A–B: такты {section.StartBar}–{section.EndBar} на скорости {(int)Math.Round(speed * 100)}% ({section.CurrentBpm} BPM).";
+    }
+
+    private async Task HandleScoreMetadataLoadedAsync(AlphaTabJsScoreDto score)
+    {
+        if (_selectedSong is not null)
+        {
+            if (score.Tempo > 0)
+            {
+                _coordinator?.SyncTempoFromTablature(Math.Clamp(score.Tempo, 20, 260));
+            }
+
+            if (_playerRef is not null)
+            {
+                await _playerRef.SetPlaybackSpeedAsync(ResolveInitialSpeed(_selectedSong));
+            }
+        }
+    }
+
+    private void HandlePlayerPlaybackChanged(bool isPlaying)
+    {
+        _isPlayerPlaying = isPlaying;
+        if (isPlaying)
+        {
+            _coordinator?.NotifyTablaturePlaybackStarted(_playerRef?.IsMetronomeEnabled ?? false);
+        }
+        else
+        {
+            _coordinator?.NotifyTablaturePlaybackStopped();
+        }
+    }
+
+    private async Task ToggleStandaloneMetronomeAsync()
+    {
+        if (_metronomeController is null || _isPlayerPlaying)
+        {
+            return;
+        }
+
+        if (_selectedSong is not null)
+        {
+            _metronomeController.SetBpm(Math.Clamp(_selectedSong.CurrentPracticeBpm, 20, 260));
+        }
+
+        if (_metronomeController.IsPlaying)
+        {
+            _coordinator?.StopStandalone();
+            _metronomeController.Stop();
+            return;
+        }
+
+        if (_coordinator is null || _coordinator.TryStartStandalone())
+        {
+            await _metronomeController.StartAsync();
+        }
+    }
+
+    private void HandleMetronomeChanged() => InvokeAsync(StateHasChanged);
+
+    private bool HasPlayableScore(SongFile? file) =>
+        file is not null && (!string.IsNullOrWhiteSpace(ResolvePlayerUrl(file)) || ResolvePlayerBytes(file) is not null);
+
+    private static string? ResolvePlayerUrl(SongFile? file)
+    {
+        if (file is null || string.IsNullOrWhiteSpace(file.StoragePath))
+        {
+            return null;
+        }
+
+        return file.StoragePath.StartsWith("_content/", StringComparison.OrdinalIgnoreCase)
+            || file.StoragePath.StartsWith("http", StringComparison.OrdinalIgnoreCase)
+            ? file.StoragePath
+            : null;
+    }
+
+    private byte[]? ResolvePlayerBytes(SongFile? file)
+    {
+        if (file is null)
+        {
+            return null;
+        }
+
+        if (_inMemoryFileBytes.TryGetValue(file.Id, out var cached))
+        {
+            return cached;
+        }
+
+        if (!string.IsNullOrWhiteSpace(file.StoragePath)
+            && !file.StoragePath.StartsWith("_content/", StringComparison.OrdinalIgnoreCase)
+            && File.Exists(file.StoragePath))
+        {
+            try
+            {
+                var bytes = File.ReadAllBytes(file.StoragePath);
+                _inMemoryFileBytes[file.Id] = bytes;
+                return bytes;
+            }
+            catch
+            {
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    private static double ResolveInitialSpeed(Song song) =>
+        Math.Clamp((double)song.CurrentPracticeBpm / Math.Max(1, song.OriginalBpm), 0.25, 1.5);
+
+    private static string PersistTabBytesLocally(Guid fileId, string extension, byte[] bytes)
+    {
+        try
+        {
+            var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(baseDir))
+            {
+                return $"mem://{fileId:N}{extension}";
+            }
+
+            var tabsDir = Path.Combine(baseDir, "VoidGuitar", "tabs");
+            Directory.CreateDirectory(tabsDir);
+            var fullPath = Path.Combine(tabsDir, $"{fileId:N}{extension}");
+            File.WriteAllBytes(fullPath, bytes);
+            return fullPath;
+        }
+        catch
+        {
+            return $"mem://{fileId:N}{extension}";
+        }
+    }
+
+    private static string MatchTuningId(IReadOnlyList<int> midiNotes)
+    {
+        if (midiNotes.Count == 0)
+        {
+            return "standard";
+        }
+
+        return Tuning.AllBuiltIn
+            .FirstOrDefault(t => t.OpenStringMidiNotes.SequenceEqual(midiNotes))?.Id
+            ?? "standard";
+    }
+
+    private static List<string> ParseChordList(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return [];
+        }
+
+        return text
+            .Split([',', ';', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(sym => DefaultChordCatalog.FindBySymbol(sym)?.Symbol ?? sym)
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    private static string GetStatusLabel(SongLearningStatus status) =>
+        StatusMetas.FirstOrDefault(s => s.Status == status).Label ?? status.ToString();
+
+    private static string GetStatusBadgeClass(SongLearningStatus status) => status switch
+    {
+        SongLearningStatus.Mastered => "is-success",
+        SongLearningStatus.CanPlayOriginalTempo => "is-success",
+        SongLearningStatus.CanPlaySlowly => "is-accent",
+        SongLearningStatus.Learning => "is-accent",
+        SongLearningStatus.NeedsReview => "is-warning",
+        _ => string.Empty
+    };
+
+    private static string GetSectionKindLabel(SongSectionKind kind) =>
+        SectionKindLabels.FirstOrDefault(k => k.Kind == kind).Label ?? kind.ToString();
+
+    public ValueTask DisposeAsync()
+    {
+        if (_metronomeController is not null)
+        {
+            _metronomeController.StateChanged -= HandleMetronomeChanged;
+        }
+
+        _coordinator?.NotifyTablaturePlaybackStopped();
+        return ValueTask.CompletedTask;
+    }
+}

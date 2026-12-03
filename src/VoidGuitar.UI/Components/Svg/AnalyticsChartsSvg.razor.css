@@ -1,0 +1,215 @@
+.vg-analytics-charts {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+}
+
+.vg-charts-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.55rem;
+}
+
+.vg-legend-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.3rem 0.7rem;
+    border-radius: 999px;
+    border: 1px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    font-size: 0.85rem;
+    font-weight: 700;
+}
+
+.vg-legend-swatch {
+    display: inline-block;
+    width: 20px;
+    height: 4px;
+    border-radius: 2px;
+}
+
+.vg-legend-swatch.is-audio {
+    background-color: var(--vg-success);
+}
+
+.vg-legend-swatch.is-manual {
+    background: repeating-linear-gradient(
+        90deg,
+        var(--vg-accent) 0 6px,
+        transparent 6px 10px
+    );
+}
+
+.vg-charts-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.9rem;
+}
+
+@media (min-width: 768px) {
+    .vg-charts-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.vg-chart-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    padding: 0.95rem 1rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface);
+}
+
+.vg-chart-head {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.vg-chart-title {
+    font-size: 1.04rem;
+    font-weight: 800;
+    color: var(--vg-text);
+}
+
+.vg-chart-sub {
+    font-size: 0.84rem;
+    color: var(--vg-text-muted);
+    margin-top: 0.15rem;
+}
+
+.vg-chart-empty {
+    padding: 1.5rem 0.75rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1px dashed var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    color: var(--vg-text-muted);
+    font-size: 0.92rem;
+    text-align: center;
+}
+
+.vg-chart-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    user-select: none;
+}
+
+.vg-radar-svg {
+    max-width: 310px;
+    margin: 0 auto;
+}
+
+.vg-chart-gridline {
+    stroke: var(--vg-border);
+    stroke-width: 1;
+    stroke-dasharray: 3 3;
+}
+
+.vg-chart-axis {
+    stroke: var(--vg-border-strong);
+    stroke-width: 1.5;
+}
+
+.vg-analytics-charts ::deep .vg-chart-axis-text {
+    fill: var(--vg-text-muted);
+    font-size: 10.5px;
+    font-weight: 700;
+    font-family: var(--vg-font-mono);
+}
+
+.vg-line-audio {
+    fill: none;
+    stroke: var(--vg-success);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vg-pt-audio {
+    fill: var(--vg-success);
+    stroke: var(--vg-surface);
+    stroke-width: 1.5;
+}
+
+.vg-line-manual {
+    fill: none;
+    stroke: var(--vg-accent);
+    stroke-width: 2.4;
+    stroke-dasharray: 6 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vg-pt-manual {
+    fill: var(--vg-surface);
+    stroke: var(--vg-accent);
+    stroke-width: 2.2;
+}
+
+.vg-line-accent {
+    fill: none;
+    stroke: var(--vg-accent);
+    stroke-width: 2.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vg-area-accent {
+    fill: var(--vg-accent-soft);
+}
+
+.vg-pt-accent {
+    fill: var(--vg-accent);
+    stroke: var(--vg-surface);
+    stroke-width: 1.5;
+}
+
+.vg-bar-accent {
+    fill: var(--vg-accent);
+}
+
+.vg-bar-success {
+    fill: var(--vg-success);
+}
+
+.vg-chart-footer {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.vg-radar-ring {
+    fill: none;
+    stroke: var(--vg-border);
+    stroke-width: 1.2;
+}
+
+.vg-radar-axis {
+    stroke: var(--vg-border-strong);
+    stroke-width: 1.2;
+}
+
+.vg-radar-fill {
+    fill: var(--vg-accent-soft);
+    stroke: var(--vg-accent);
+    stroke-width: 2.4;
+    stroke-linejoin: round;
+}
+
+.vg-radar-dot {
+    fill: var(--vg-accent);
+    stroke: var(--vg-surface);
+    stroke-width: 1.5;
+}
+
+.vg-analytics-charts ::deep .vg-radar-label {
+    fill: var(--vg-text);
+    font-size: 10.5px;
+    font-weight: 800;
+    font-family: var(--vg-font-sans);
+}

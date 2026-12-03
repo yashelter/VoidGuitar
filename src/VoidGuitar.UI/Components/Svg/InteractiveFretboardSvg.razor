@@ -1,0 +1,321 @@
+@using VoidGuitar.Core.Music
+@using static VoidGuitar.UI.Components.Svg.SvgNotationHelper
+
+<div class="vg-fretboard-wrap">
+    <div class="vg-fretboard-scroll" role="group" aria-label="@EffectiveAriaLabel">
+        @{
+            var start = Math.Clamp(StartFret, 0, 24);
+            var end = Math.Clamp(EndFret, start, 24);
+            var fretCount = (end - start) + 1;
+            var stringCount = Math.Max(4, ActiveTuning.StringCount);
+
+            const double leftLabelWidth = 46;
+            const double cellWidth = 54;
+            const double openCellWidth = 48;
+            const double topHeaderHeight = 30;
+            const double stringSpacing = 34;
+            const double bottomPad = 14;
+
+            var boardWidth = leftLabelWidth + (start == 0 ? openCellWidth + ((fretCount - 1) * cellWidth) : fretCount * cellWidth) + 14;
+            var boardHeight = topHeaderHeight + ((stringCount - 1) * stringSpacing) + 26 + bottomPad;
+
+            double GetFretWidth(int fret) => fret == 0 ? openCellWidth : cellWidth;
+
+            double GetFretLeft(int fret)
+            {
+                var x = leftLabelWidth;
+                for (var f = start; f < fret; f++)
+                {
+                    x += GetFretWidth(f);
+                }
+                return x;
+            }
+
+            double GetFretCenter(int fret) => GetFretLeft(fret) + (GetFretWidth(fret) * 0.5);
+            double GetStringY(int stringNumber) => topHeaderHeight + 13 + ((stringNumber - 1) * stringSpacing);
+            var firstFretX = GetFretLeft(start);
+            var lastFretRight = GetFretLeft(end) + GetFretWidth(end);
+            var topStringY = GetStringY(1);
+            var bottomStringY = GetStringY(stringCount);
+        }
+
+        <svg class="vg-fretboard-svg"
+             style="min-width: @($"{Math.Max(320, (int)Math.Ceiling(boardWidth))}px");"
+             viewBox="0 0 @Inv(boardWidth) @Inv(boardHeight)"
+             preserveAspectRatio="xMinYMid meet">
+
+            @* Fretboard Fingerboard Background *@
+            <rect x="@Inv(start == 0 ? GetFretLeft(1) : firstFretX)"
+                  y="@Inv(topStringY - 12)"
+                  width="@Inv(lastFretRight - (start == 0 ? GetFretLeft(1) : firstFretX))"
+                  height="@Inv((bottomStringY - topStringY) + 24)"
+                  rx="6"
+                  class="vg-fb-board" />
+
+            @if (start == 0)
+            {
+                <rect x="@Inv(firstFretX)"
+                      y="@Inv(topStringY - 12)"
+                      width="@Inv(openCellWidth)"
+                      height="@Inv((bottomStringY - topStringY) + 24)"
+                      rx="4"
+                      class="vg-fb-open-zone" />
+            }
+
+            @* Fret Numbers & Fret Wires & Standard Inlay Dots *@
+            @for (var f = start; f <= end; f++)
+            {
+                var fretLeft = GetFretLeft(f);
+                var fretCenter = GetFretCenter(f);
+                var fretRight = fretLeft + GetFretWidth(f);
+                var isMarkerFret = f is 3 or 5 or 7 or 9 or 12 or 15 or 17 or 19 or 21 or 24;
+
+                <SvgText X="@Inv(fretCenter)"
+                         Y="19"
+                         TextAnchor="middle"
+                         Class="@($"vg-fb-fret-num {(isMarkerFret ? "is-marker" : string.Empty)}")">@(f == 0 ? "0" : f.ToString())</SvgText>
+
+                @if (f > 0)
+                {
+                    <line x1="@Inv(fretRight)"
+                          y1="@Inv(topStringY - 12)"
+                          x2="@Inv(fretRight)"
+                          y2="@Inv(bottomStringY + 12)"
+                          class="vg-fb-fret-wire" />
+                }
+
+                @if (f is 3 or 5 or 7 or 9 or 15 or 17 or 19 or 21)
+                {
+                    var midY = (topStringY + bottomStringY) * 0.5;
+                    <circle cx="@Inv(fretCenter)" cy="@Inv(midY)" r="6" class="vg-fb-inlay" />
+                }
+                else if (f is 12 or 24 && stringCount >= 6)
+                {
+                    var yUpper = (GetStringY(2) + GetStringY(3)) * 0.5;
+                    var yLower = (GetStringY(4) + GetStringY(5)) * 0.5;
+                    <circle cx="@Inv(fretCenter)" cy="@Inv(yUpper)" r="6" class="vg-fb-inlay" />
+                    <circle cx="@Inv(fretCenter)" cy="@Inv(yLower)" r="6" class="vg-fb-inlay" />
+                }
+            }
+
+            @* Nut Line after Fret 0 *@
+            @if (start == 0)
+            {
+                var nutX = GetFretLeft(0) + openCellWidth;
+                <line x1="@Inv(nutX)"
+                      y1="@Inv(topStringY - 13)"
+                      x2="@Inv(nutX)"
+                      y2="@Inv(bottomStringY + 13)"
+                      class="vg-fb-nut" />
+            }
+
+            @* Guitar Strings & Left String Labels (1E top .. 6E bottom) *@
+            @for (var s = 1; s <= stringCount; s++)
+            {
+                var sy = GetStringY(s);
+                var thickness = 1.3 + ((s - 1) * 0.32);
+                var isDimmed = RestrictedStringNumber.HasValue && RestrictedStringNumber.Value != s;
+                var openNote = NoteNameHelper.ToSymbol(ActiveTuning.GetPitchClass(s, 0, CapoFret), PreferFlats);
+
+                <SvgText X="@Inv(leftLabelWidth - 8)"
+                         Y="@Inv(sy + 4.5)"
+                         TextAnchor="end"
+                         Class="@($"vg-fb-string-label {(isDimmed ? "is-dimmed" : string.Empty)}")">@($"{s}{openNote}")</SvgText>
+
+                <line x1="@Inv(firstFretX)"
+                      y1="@Inv(sy)"
+                      x2="@Inv(lastFretRight)"
+                      y2="@Inv(sy)"
+                      stroke-width="@Inv(thickness)"
+                      class="vg-fb-string @(isDimmed ? "is-dimmed" : null)" />
+            }
+
+            @* Interactive Clickable Cells & Note Markers *@
+            @for (var s = 1; s <= stringCount; s++)
+            {
+                var sy = GetStringY(s);
+                var isRestrictedOut = RestrictedStringNumber.HasValue && RestrictedStringNumber.Value != s;
+
+                @for (var f = start; f <= end; f++)
+                {
+                    var stringNum = s;
+                    var fretNum = f;
+                    var cellLeft = GetFretLeft(fretNum);
+                    var cellWidthPx = GetFretWidth(fretNum);
+                    var cellCenter = GetFretCenter(fretNum);
+                    var midi = ActiveTuning.GetMidiNote(stringNum, fretNum, CapoFret);
+                    var pc = NoteNameHelper.MidiToPitchClass(midi);
+                    var noteText = FormatNoteLabel(pc);
+
+                    var markerState = ResolveCellState(stringNum, fretNum, out var customLabel);
+                    var isPlayed = PlayedPosition is not null && PlayedPosition.StringNumber == stringNum && PlayedPosition.Fret == fretNum;
+                    var canClick = Interactive && (!DisableNonRestrictedStrings || !isRestrictedOut);
+
+                    <g class="vg-fb-cell @(canClick ? "is-clickable" : null) @(isRestrictedOut ? "is-dimmed" : null)"
+                       role="@(canClick ? "button" : null)"
+                       tabindex="@(canClick ? 0 : null)"
+                       aria-label="@($"Струна {stringNum}, лад {fretNum}, нота {noteText}")"
+                       @onclick="() => HandleCellActivated(stringNum, fretNum, midi, pc, noteText, canClick)"
+                       @onkeydown="args => HandleCellKeyDown(args, stringNum, fretNum, midi, pc, noteText, canClick)">
+
+                        <rect x="@Inv(cellLeft + 1)"
+                              y="@Inv(sy - (stringSpacing * 0.46))"
+                              width="@Inv(cellWidthPx - 2)"
+                              height="@Inv(stringSpacing * 0.92)"
+                              rx="6"
+                              class="vg-fb-hitbox" />
+
+                        @if (markerState != FretboardMarkerState.Neutral)
+                        {
+                            var labelToShow = customLabel ?? noteText;
+                            var dotTextClass = $"vg-fb-dot-text {GetMarkerCssClass(markerState)} {(labelToShow.Length > 3 ? "is-compact" : string.Empty)}";
+                            <circle cx="@Inv(cellCenter)"
+                                    cy="@Inv(sy)"
+                                    r="13.5"
+                                    class="vg-fb-dot @GetMarkerCssClass(markerState)" />
+                            <SvgText X="@Inv(cellCenter)"
+                                     Y="@Inv(sy + 4.5)"
+                                     TextAnchor="middle"
+                                     Class="@dotTextClass">@labelToShow</SvgText>
+                        }
+                        else if (ShowAllNoteLabels)
+                        {
+                            var subtleTextClass = $"vg-fb-dot-text is-subtle {(noteText.Length > 3 ? "is-compact" : string.Empty)}";
+                            <circle cx="@Inv(cellCenter)"
+                                    cy="@Inv(sy)"
+                                    r="11.5"
+                                    class="vg-fb-dot is-subtle" />
+                            <SvgText X="@Inv(cellCenter)"
+                                     Y="@Inv(sy + 4)"
+                                     TextAnchor="middle"
+                                     Class="@subtleTextClass">@noteText</SvgText>
+                        }
+
+                        @if (isPlayed)
+                        {
+                            <circle cx="@Inv(cellCenter)"
+                                    cy="@Inv(sy)"
+                                    r="16"
+                                    class="vg-fb-played-ring" />
+                        }
+                    </g>
+                }
+            }
+        </svg>
+    </div>
+</div>
+
+@code {
+    [Parameter] public int StartFret { get; set; } = 0;
+    [Parameter] public int EndFret { get; set; } = 12;
+    [Parameter] public Tuning? Tuning { get; set; }
+    [Parameter] public int CapoFret { get; set; }
+    [Parameter] public bool PreferFlats { get; set; }
+    [Parameter] public bool UseRussianNoteLabels { get; set; }
+    [Parameter] public bool ShowAllNoteLabels { get; set; }
+    [Parameter] public bool Interactive { get; set; } = true;
+    [Parameter] public int? RestrictedStringNumber { get; set; }
+    [Parameter] public bool DisableNonRestrictedStrings { get; set; }
+    [Parameter] public FretboardPosition? SelectedPosition { get; set; }
+    [Parameter] public FretboardPosition? PlayedPosition { get; set; }
+    [Parameter] public IReadOnlyList<FretboardPosition>? HighlightedPositions { get; set; }
+    [Parameter] public IReadOnlyList<FretboardMarker>? Markers { get; set; }
+    [Parameter] public EventCallback<FretboardPosition> OnPositionSelected { get; set; }
+    [Parameter] public string? AriaLabel { get; set; }
+
+    private Tuning ActiveTuning => Tuning ?? Tuning.Standard;
+
+    private string EffectiveAriaLabel =>
+        AriaLabel ?? $"Интерактивный гриф гитары, лады {StartFret}–{EndFret}";
+
+    private string FormatNoteLabel(PitchClass pc) =>
+        UseRussianNoteLabels
+            ? NoteNameHelper.ToRussianName(pc, PreferFlats)
+            : NoteNameHelper.ToSymbol(pc, PreferFlats);
+
+    private FretboardMarkerState ResolveCellState(int stringNumber, int fret, out string? customLabel)
+    {
+        customLabel = null;
+
+        if (Markers is not null)
+        {
+            foreach (var marker in Markers)
+            {
+                if (marker.StringNumber == stringNumber && marker.Fret == fret)
+                {
+                    customLabel = marker.CustomLabel;
+                    return marker.State;
+                }
+            }
+        }
+
+        if (SelectedPosition is not null && SelectedPosition.StringNumber == stringNumber && SelectedPosition.Fret == fret)
+        {
+            customLabel = SelectedPosition.Label;
+            return FretboardMarkerState.Target;
+        }
+
+        if (HighlightedPositions is not null)
+        {
+            foreach (var pos in HighlightedPositions)
+            {
+                if (pos.StringNumber == stringNumber && pos.Fret == fret)
+                {
+                    customLabel = pos.Label;
+                    return FretboardMarkerState.Target;
+                }
+            }
+        }
+
+        if (PlayedPosition is not null && PlayedPosition.StringNumber == stringNumber && PlayedPosition.Fret == fret)
+        {
+            customLabel = PlayedPosition.Label;
+            return FretboardMarkerState.Played;
+        }
+
+        return FretboardMarkerState.Neutral;
+    }
+
+    private static string GetMarkerCssClass(FretboardMarkerState state) => state switch
+    {
+        FretboardMarkerState.Correct => "is-correct",
+        FretboardMarkerState.Wrong => "is-wrong",
+        FretboardMarkerState.Played => "is-played",
+        FretboardMarkerState.Root => "is-root",
+        FretboardMarkerState.Target => "is-target",
+        _ => "is-subtle"
+    };
+
+    private Task HandleCellActivated(
+        int stringNumber,
+        int fret,
+        int midi,
+        PitchClass pitchClass,
+        string label,
+        bool canClick)
+    {
+        if (!canClick || !OnPositionSelected.HasDelegate)
+        {
+            return Task.CompletedTask;
+        }
+
+        return OnPositionSelected.InvokeAsync(new FretboardPosition(stringNumber, fret, midi, pitchClass, label));
+    }
+
+    private Task HandleCellKeyDown(
+        KeyboardEventArgs args,
+        int stringNumber,
+        int fret,
+        int midi,
+        PitchClass pitchClass,
+        string label,
+        bool canClick)
+    {
+        if (args.Key is "Enter" or " ")
+        {
+            return HandleCellActivated(stringNumber, fret, midi, pitchClass, label, canClick);
+        }
+
+        return Task.CompletedTask;
+    }
+}

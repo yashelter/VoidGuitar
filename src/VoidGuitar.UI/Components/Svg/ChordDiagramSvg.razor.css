@@ -1,0 +1,239 @@
+.vg-chord-diagram {
+    display: inline-flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 0.45rem;
+    width: 100%;
+    max-width: 260px;
+}
+
+.vg-chord-diagram.is-horizontal {
+    max-width: 340px;
+}
+
+.vg-chord-header {
+    display: flex;
+    align-items: baseline;
+    gap: 0.45rem;
+    flex-wrap: wrap;
+    justify-content: center;
+}
+
+.vg-chord-symbol {
+    font-size: 1.35rem;
+    font-weight: 900;
+    color: var(--vg-text);
+}
+
+.vg-chord-name {
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--vg-text-muted);
+}
+
+.vg-chord-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    user-select: none;
+}
+
+.vg-cd-nut {
+    stroke: var(--vg-text);
+    stroke-width: 6;
+    stroke-linecap: round;
+}
+
+.vg-cd-fret {
+    stroke: var(--vg-border-strong);
+    stroke-width: 2;
+}
+
+.vg-cd-string {
+    stroke: var(--vg-text-muted);
+}
+
+.vg-cd-string.is-clean {
+    stroke: var(--vg-success);
+    stroke-width: 3.2;
+}
+
+.vg-cd-string.is-muted-wrong {
+    stroke: #f97316;
+    stroke-width: 3.2;
+}
+
+.vg-chord-diagram ::deep .vg-cd-roman {
+    fill: var(--vg-text);
+    font-size: 14px;
+    font-weight: 800;
+    font-family: Georgia, "Times New Roman", serif;
+}
+
+.vg-chord-diagram ::deep .vg-cd-string-label {
+    fill: var(--vg-text-muted);
+    font-size: 11px;
+    font-weight: 700;
+    font-family: var(--vg-font-mono);
+}
+
+.vg-cd-open {
+    fill: none;
+    stroke: var(--vg-text);
+    stroke-width: 2.4;
+}
+
+.vg-cd-open.is-root {
+    stroke: var(--vg-accent);
+    stroke-width: 3;
+}
+
+.vg-cd-open.is-clean {
+    stroke: var(--vg-success);
+    stroke-width: 3;
+}
+
+.vg-cd-open.is-muted-wrong {
+    stroke: #f97316;
+    stroke-width: 3;
+}
+
+.vg-cd-muted line {
+    stroke: var(--vg-text-muted);
+    stroke-width: 2.5;
+    stroke-linecap: round;
+}
+
+.vg-cd-muted.is-muted-wrong line {
+    stroke: #f97316;
+    stroke-width: 3;
+}
+
+.vg-cd-barre-bar {
+    fill: var(--vg-text);
+}
+
+.vg-cd-barre-arc {
+    fill: none;
+    stroke: var(--vg-text-muted);
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+.vg-cd-dot {
+    fill: var(--vg-text);
+}
+
+.vg-cd-dot.is-root {
+    fill: var(--vg-accent);
+}
+
+.vg-cd-dot.is-clean {
+    fill: var(--vg-success);
+}
+
+.vg-cd-dot.is-muted-wrong {
+    fill: #f97316;
+}
+
+.vg-cd-anchor-ring {
+    fill: none;
+    stroke: var(--vg-warning);
+    stroke-width: 3.2;
+}
+
+.vg-cd-guide-ring {
+    fill: none;
+    stroke: var(--vg-accent);
+    stroke-width: 2.8;
+    stroke-dasharray: 4 2.5;
+}
+
+.vg-chord-diagram ::deep .vg-cd-dot-text {
+    fill: var(--vg-bg);
+    font-size: 12.5px;
+    font-weight: 900;
+    font-family: var(--vg-font-sans);
+    pointer-events: none;
+}
+
+.vg-chord-diagram ::deep .vg-cd-dot-text.is-root {
+    fill: var(--vg-accent-contrast);
+}
+
+.vg-chord-diagram ::deep .vg-cd-dot-text.is-muted-wrong {
+    fill: #0b1220;
+}
+
+.vg-chord-diagram ::deep .vg-cd-dot-text.is-compact {
+    font-size: 10px;
+}
+
+.vg-chord-hidden-box {
+    width: 100%;
+    min-height: 220px;
+    padding: 1.25rem;
+    border-radius: var(--vg-radius-md);
+    border: 2px dashed var(--vg-border-strong);
+    background-color: var(--vg-surface-subtle);
+    color: var(--vg-text);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    text-align: center;
+}
+
+.vg-chord-hidden-box.is-interactive:hover {
+    background-color: var(--vg-surface-hover);
+    border-color: var(--vg-accent);
+}
+
+.vg-chord-hidden-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 52px;
+    height: 52px;
+    border-radius: 50%;
+    background-color: var(--vg-accent-soft);
+    border: 2px solid var(--vg-accent);
+    color: var(--vg-accent);
+    font-size: 1.6rem;
+    font-weight: 900;
+}
+
+.vg-chord-hidden-text {
+    font-size: 0.98rem;
+    font-weight: 700;
+    color: var(--vg-text);
+    max-width: 20ch;
+}
+
+.vg-chord-legend {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.45rem;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.vg-chord-legend-item {
+    padding: 0.15rem 0.5rem;
+    border-radius: 999px;
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    color: var(--vg-text);
+}
+
+.vg-chord-legend-item.is-anchor {
+    border-color: var(--vg-warning);
+    color: var(--vg-warning);
+}
+
+.vg-chord-legend-item.is-guide {
+    border-color: var(--vg-accent);
+    color: var(--vg-accent);
+}

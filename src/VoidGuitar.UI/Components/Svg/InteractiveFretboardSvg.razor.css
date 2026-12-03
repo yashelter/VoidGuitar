@@ -1,0 +1,153 @@
+.vg-fretboard-wrap {
+    width: 100%;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface);
+    padding: 0.5rem;
+}
+
+.vg-fretboard-scroll {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.vg-fretboard-svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    user-select: none;
+}
+
+.vg-fb-board {
+    fill: var(--vg-surface-subtle);
+    stroke: var(--vg-border);
+    stroke-width: 1.5;
+}
+
+.vg-fb-open-zone {
+    fill: var(--vg-bg-elevated);
+    stroke: var(--vg-border);
+    stroke-width: 1;
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-fret-num {
+    fill: var(--vg-text-muted);
+    font-size: 12px;
+    font-weight: 700;
+    font-family: var(--vg-font-mono);
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-fret-num.is-marker {
+    fill: var(--vg-text);
+    font-weight: 900;
+}
+
+.vg-fb-fret-wire {
+    stroke: var(--vg-border-strong);
+    stroke-width: 2;
+}
+
+.vg-fb-nut {
+    stroke: var(--vg-text);
+    stroke-width: 6;
+    stroke-linecap: round;
+}
+
+.vg-fb-inlay {
+    fill: var(--vg-border);
+    opacity: 0.7;
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-string-label {
+    fill: var(--vg-text);
+    font-size: 12px;
+    font-weight: 800;
+    font-family: var(--vg-font-mono);
+}
+
+.vg-fb-string {
+    stroke: var(--vg-text-muted);
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-string-label.is-dimmed,
+.vg-fb-string.is-dimmed,
+.vg-fb-cell.is-dimmed {
+    opacity: 0.42;
+}
+
+.vg-fb-cell.is-clickable {
+    cursor: pointer;
+}
+
+.vg-fb-hitbox {
+    fill: transparent;
+}
+
+.vg-fb-cell.is-clickable:hover .vg-fb-hitbox {
+    fill: var(--vg-accent-soft);
+}
+
+.vg-fb-cell.is-clickable:focus-visible {
+    outline: none;
+}
+
+.vg-fb-cell.is-clickable:focus-visible .vg-fb-hitbox {
+    stroke: var(--vg-accent);
+    stroke-width: 2;
+    fill: var(--vg-accent-soft);
+}
+
+.vg-fb-dot.is-target,
+.vg-fb-dot.is-root {
+    fill: var(--vg-accent);
+}
+
+.vg-fb-dot.is-correct {
+    fill: var(--vg-success);
+}
+
+.vg-fb-dot.is-wrong {
+    fill: var(--vg-danger);
+}
+
+.vg-fb-dot.is-played {
+    fill: var(--vg-warning);
+}
+
+.vg-fb-dot.is-subtle {
+    fill: var(--vg-bg-elevated);
+    stroke: var(--vg-border-strong);
+    stroke-width: 1.5;
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-dot-text {
+    fill: var(--vg-accent-contrast);
+    font-size: 11.5px;
+    font-weight: 900;
+    font-family: var(--vg-font-sans);
+    pointer-events: none;
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-dot-text.is-correct,
+.vg-fretboard-wrap ::deep .vg-fb-dot-text.is-wrong,
+.vg-fretboard-wrap ::deep .vg-fb-dot-text.is-played {
+    fill: var(--vg-bg);
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-dot-text.is-subtle {
+    fill: var(--vg-text);
+    font-size: 10.5px;
+    font-weight: 800;
+}
+
+.vg-fretboard-wrap ::deep .vg-fb-dot-text.is-compact {
+    font-size: 9px;
+}
+
+.vg-fb-played-ring {
+    fill: none;
+    stroke: var(--vg-warning);
+    stroke-width: 3;
+    pointer-events: none;
+}

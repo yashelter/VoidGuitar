@@ -1,0 +1,1304 @@
+@page "/transitions"
+@using System.Diagnostics
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Audio.Abstractions
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components.Svg
+@using AudioVerificationMode = VoidGuitar.Audio.ChordVerificationMode
+@using CoreVerificationMode = VoidGuitar.Core.Enums.ChordVerificationMode
+@implements IAsyncDisposable
+
+<div class="vg-page vg-transitions-page">
+    <div class="vg-compact-bar">
+        <div class="vg-badge-group" style="flex-wrap: nowrap; overflow-x: auto; align-items: center;">
+            <button type="button"
+                    class="vg-btn vg-btn-compact @(_showConfigPanel ? "vg-btn-primary" : null)"
+                    @onclick="() => _showConfigPanel = !_showConfigPanel">
+                Настроить @(_engine is not null ? $"· {GetModeLabel(_engine.Mode)}" : string.Empty)
+            </button>
+            @if (_engine is not null)
+            {
+                <span class="vg-badge vg-mono">Успешно: @_engine.Session.SuccessfulAttempts / @_engine.Session.TotalAttempts</span>
+            }
+        </div>
+        <button type="button"
+                class="vg-help-btn"
+                title="Справка"
+                aria-label="Справка по переходам"
+                @onclick="() => _showHelpModal = true">?</button>
+    </div>
+
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Загрузка каталога аккордов, истории переходов и параметров устройства...</p>
+        </section>
+    }
+    else
+    {
+        <div class="vg-overlay-backdrop @(_showConfigPanel ? null : "vg-hidden")" @onclick="() => _showConfigPanel = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Параметры тренировки переходов" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">Режим и параметры</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showConfigPanel = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+
+                <div class="vg-chip-group" role="tablist" aria-label="Режим переходов">
+                    @foreach (var mode in s_modes)
+                    {
+                        <button type="button"
+                                role="tab"
+                                class="vg-chip @(_selectedMode == mode.Mode ? "is-selected" : null)"
+                                aria-selected="@(_selectedMode == mode.Mode)"
+                                @onclick="() => SelectModeAsync(mode.Mode)">
+                            @mode.Label
+                        </button>
+                    }
+                </div>
+
+                @if (_selectedMode == TransitionTrainerMode.SpecificPair)
+                {
+                    <div class="vg-pair-config-grid">
+                        <label class="vg-field">
+                            <span class="vg-field-label">Аккорд A</span>
+                            <select class="vg-input" @bind="_pairChordAId">
+                                @foreach (var chord in _allChords)
+                                {
+                                    <option value="@chord.Id">@chord.Symbol — @chord.RussianName</option>
+                                }
+                            </select>
+                        </label>
+
+                        <label class="vg-field">
+                            <span class="vg-field-label">Направление</span>
+                            <select class="vg-input" @bind="_pairDirection">
+                                <option value="@PairDirectionMode.Alternating">A &harr; B (в обе стороны)</option>
+                                <option value="@PairDirectionMode.ForwardOnly">Только A &rarr; B</option>
+                                <option value="@PairDirectionMode.ReverseOnly">Только B &rarr; A</option>
+                            </select>
+                        </label>
+
+                        <label class="vg-field">
+                            <span class="vg-field-label">Аккорд B</span>
+                            <select class="vg-input" @bind="_pairChordBId">
+                                @foreach (var chord in _allChords)
+                                {
+                                    <option value="@chord.Id">@chord.Symbol — @chord.RussianName</option>
+                                }
+                            </select>
+                        </label>
+                    </div>
+                }
+                else if (_selectedMode == TransitionTrainerMode.Sequence || _selectedMode == TransitionTrainerMode.MetronomePaced)
+                {
+                    <div class="vg-field">
+                        <span class="vg-field-label">Готовая прогрессия или свой набор аккордов (выбрано @_sequenceChordIds.Count):</span>
+                        <div class="vg-chip-group">
+                            @foreach (var preset in s_sequencePresets)
+                            {
+                                <button type="button"
+                                        class="vg-chip"
+                                        @onclick="() => ApplySequencePreset(preset.ChordIds)">
+                                    @preset.Title
+                                </button>
+                            }
+                        </div>
+                        <div class="vg-chip-group" style="margin-top: 0.45rem;">
+                            @foreach (var chord in _allChords)
+                            {
+                                var inSeq = _sequenceChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
+                                <button type="button"
+                                        class="vg-chip @(inSeq ? "is-selected" : null)"
+                                        @onclick="() => ToggleSequenceChord(chord.Id)">
+                                    @chord.Symbol
+                                </button>
+                            }
+                        </div>
+                    </div>
+                }
+
+                @if (_selectedMode == TransitionTrainerMode.MetronomePaced)
+                {
+                    <div class="vg-metronome-config-row">
+                        <div class="vg-field">
+                            <span class="vg-field-label">Начальный темп (BPM)</span>
+                            <div class="vg-btn-row">
+                                <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(-5)">-5</button>
+                                <strong class="vg-mono vg-bpm-badge">@_configuredBpm BPM</strong>
+                                <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(5)">+5</button>
+                            </div>
+                        </div>
+
+                        <div class="vg-field">
+                            <span class="vg-field-label">Ударов на аккорд</span>
+                            <div class="vg-chip-group">
+                                @foreach (var beats in s_beatsOptions)
+                                {
+                                    <button type="button"
+                                            class="vg-chip @(_beatsPerChord == beats ? "is-selected" : null)"
+                                            @onclick="() => _beatsPerChord = beats">
+                                        @beats
+                                    </button>
+                                }
+                            </div>
+                        </div>
+
+                        <label class="vg-toggle-pill">
+                            <input type="checkbox" @bind="_autoAdjustBpm" />
+                            <span>Предлагать смену BPM (&plusmn;5)</span>
+                        </label>
+                    </div>
+                }
+
+                <div class="vg-verification-row">
+                    <div class="vg-field">
+                        <span class="vg-field-label">Режим распознавания аккорда</span>
+                        <div class="vg-chip-group">
+                            <button type="button"
+                                    class="vg-chip @(_verificationMode == CoreVerificationMode.Fast ? "is-selected" : null)"
+                                    @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Fast)">
+                                Fast (быстрая)
+                            </button>
+                            <button type="button"
+                                    class="vg-chip @(_verificationMode == CoreVerificationMode.Strict ? "is-selected" : null)"
+                                    @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Strict)">
+                                Strict (строгая)
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="vg-toggles-column">
+                        <label class="vg-toggle-pill">
+                            <input type="checkbox"
+                                   checked="@_arpeggioCheckEnabled"
+                                   @onchange="ToggleArpeggioModeAsync" />
+                            <span>Проверка перебором (6&rarr;1)</span>
+                        </label>
+
+                        @if (AudioBridge.HasAudioInput && !_isManualOnlyInputMode)
+                        {
+                            <button type="button"
+                                    class="vg-btn @(_isAudioListening ? "vg-btn-primary" : null)"
+                                    @onclick="ToggleAudioListeningAsync">
+                                <UiIcon Name="@(_isAudioListening ? "pause" : "play")" Size="18" />
+                                <span>@(_isAudioListening ? "Микрофон активен" : "Авто-прослушивание")</span>
+                            </button>
+                        }
+                        else
+                        {
+                            <span class="vg-badge">@(_isManualOnlyInputMode ? "Ручной режим" : "Нет микрофона — вручную")</span>
+                        }
+                    </div>
+                </div>
+
+                <button type="button" class="vg-btn vg-btn-primary" @onclick="async () => { _showConfigPanel = false; await StartOrResetEngineAsync(); }">
+                    <UiIcon Name="play" Size="18" />
+                    <span>Применить и начать</span>
+                </button>
+            </section>
+        </div>
+
+        @if (_sessionSummary is not null)
+        {
+            <section class="vg-card vg-summary-card vg-scroll-y" aria-label="Итоги тренировки">
+                <div class="vg-transitions-config-head">
+                    <h2 class="vg-card-title">Тренировка переходов завершена</h2>
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="StartOrResetEngineAsync">
+                        Новая сессия
+                    </button>
+                </div>
+
+                <div class="vg-summary-grid">
+                    <div class="vg-stat-pill">
+                        <span class="vg-stat-label">Попыток</span>
+                        <strong class="vg-stat-value vg-mono">@_sessionSummary.TotalAttempts</strong>
+                    </div>
+                    <div class="vg-stat-pill">
+                        <span class="vg-stat-label">Чистых переходов</span>
+                        <strong class="vg-stat-value vg-mono">@_sessionSummary.SuccessfulTransitions</strong>
+                    </div>
+                    <div class="vg-stat-pill">
+                        <span class="vg-stat-label">Среднее время</span>
+                        <strong class="vg-stat-value vg-mono">@_sessionSummary.AverageMs.ToString("F0", CultureInfo.InvariantCulture) мс</strong>
+                    </div>
+                    <div class="vg-stat-pill">
+                        <span class="vg-stat-label">Длительность</span>
+                        <strong class="vg-stat-value vg-mono">@_sessionSummary.DurationSeconds с</strong>
+                    </div>
+                </div>
+            </section>
+        }
+        else if (_engine is not null && _prompt is not null)
+        {
+            var prev = _prompt.PreviousChord;
+            var current = _prompt.CurrentChord;
+            var next = _prompt.NextChord;
+            var pairAvg = prev is not null ? _engine.GetPairAverageTransitionTimeMs(prev.Id, current.Id) : 0.0;
+
+            <section class="vg-card vg-transitions-stage-card vg-scroll-y">
+                <div class="vg-status-strip">
+                    <div class="vg-badge-group">
+                        @if (_engine.Mode == TransitionTrainerMode.MetronomePaced)
+                        {
+                            <span class="vg-badge vg-mono">@_engine.CurrentBpm BPM &middot; @_prompt.BeatsPerChord уд.</span>
+                        }
+                        @if (prev is not null)
+                        {
+                            <span class="vg-badge vg-mono">
+                                @prev.Symbol &rarr; @current.Symbol@(pairAvg > 0 ? $" (~{pairAvg:F0}мс)" : string.Empty)
+                            </span>
+                        }
+                        <span class="vg-badge @(_isAudioListening ? "is-success" : null)">
+                            @(_isAudioListening ? $"Аудио ({_verificationMode})" : "Ручной")
+                        </span>
+                    </div>
+                </div>
+
+                <div class="vg-stage-grid">
+                    <aside class="vg-stage-side vg-stage-prev">
+                        <span class="vg-stage-caption">Предыдущий</span>
+                        @if (prev is not null)
+                        {
+                            <strong class="vg-stage-side-symbol">@prev.Symbol</strong>
+                            <span class="vg-card-muted">@prev.RussianName</span>
+                        }
+                        else
+                        {
+                            <strong class="vg-stage-side-symbol">&mdash;</strong>
+                            <span class="vg-card-muted">Старт</span>
+                        }
+                    </aside>
+
+                    <div class="vg-stage-current">
+                        @* Mobile compact flanking Prev / Current / Next row *@
+                        <div class="vg-mobile-flank-row">
+                            <div class="vg-mobile-flank-pill">
+                                <span class="vg-flank-cap">Пред</span>
+                                <strong>@(prev?.Symbol ?? "—")</strong>
+                            </div>
+
+                            <div class="vg-mobile-flank-center">
+                                <div class="vg-hero-token vg-transition-hero">@current.Symbol</div>
+                                <div class="vg-transition-subname">@current.RussianName</div>
+                            </div>
+
+                            <div class="vg-mobile-flank-pill">
+                                <span class="vg-flank-cap">След</span>
+                                <strong>@(next?.Symbol ?? "—")</strong>
+                            </div>
+                        </div>
+
+                        <div class="vg-diagram-center">
+                            <ChordDiagramSvg Chord="@current"
+                                             Shape="@_prompt.CurrentShape"
+                                             AnchorToShape="@prev?.PrimaryShape"
+                                             Orientation="@_diagramOrientation"
+                                             DotLabelMode="@_dotLabelMode"
+                                             StringFeedback="@_stringFeedback"
+                                             Tuning="@_activeTuning"
+                                             CapoFret="@_capoFret"
+                                             ShowTitle="false" />
+                        </div>
+
+                        @if (_prompt.AnchorFingers.Count > 0 || _prompt.GuideFingers.Count > 0)
+                        {
+                            <div class="vg-anchor-summary">
+                                @if (_prompt.AnchorFingers.Count > 0)
+                                {
+                                    <span class="vg-badge is-success">
+                                        Якорные пальцы: @FormatFingerPositions(_prompt.AnchorFingers)
+                                    </span>
+                                }
+                                @if (_prompt.GuideFingers.Count > 0)
+                                {
+                                    <span class="vg-badge is-accent">
+                                        Скользящие пальцы: @FormatFingerPositions(_prompt.GuideFingers)
+                                    </span>
+                                }
+                            </div>
+                        }
+
+                        @if (_arpeggioCheckEnabled)
+                        {
+                            <div class="vg-arpeggio-strip">
+                                <span class="vg-card-muted">Проверка перебором (6&rarr;1):</span>
+                                @if (_arpeggioState is not null)
+                                {
+                                    <div class="vg-badge-group">
+                                        @foreach (var str in _arpeggioState.StringsLowToHigh)
+                                        {
+                                            var css = str.Status switch
+                                            {
+                                                ArpeggioStringStatus.Clean => "is-success",
+                                                ArpeggioStringStatus.WrongNote or ArpeggioStringStatus.MutedOrMissing => "is-danger",
+                                                _ => str.StringNumber == _arpeggioState.CurrentActiveStringNumber ? "is-accent" : null
+                                            };
+                                            <span class="vg-badge vg-mono @css">
+                                                @str.StringNumber: @(str.Status == ArpeggioStringStatus.NotExpected ? "X" : str.ExpectedNoteName)
+                                            </span>
+                                        }
+                                    </div>
+                                }
+                                else
+                                {
+                                    <span class="vg-card-muted">Сыграйте струны сверху вниз от баса к первой.</span>
+                                }
+                            </div>
+                        }
+
+                        @if (_showShapeHint)
+                        {
+                            <div class="vg-hint-banner">
+                                <div>Ноты: @current.FormatNotes() &middot; Формула: @current.FormatFormula()</div>
+                                <div class="vg-card-muted">
+                                    Аппликатура: @_prompt.CurrentShape.Name &middot;
+                                    Сложность @_prompt.CurrentShape.Difficulty/5
+                                    @(_prompt.CurrentShape.IsBarre ? " · Баррэ" : string.Empty)
+                                    @if (_prompt.CurrentShape.StartingFret > 1)
+                                    {
+                                        @($" · с {_prompt.CurrentShape.StartingFret}-го лада")
+                                    }
+                                </div>
+                                @if (AudioBridge.HasAudioOutput)
+                                {
+                                    <div>
+                                        <button type="button" class="vg-chip" @onclick="PreviewCurrentChordAsync">
+                                            Прослушать эталон @current.Symbol
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                        }
+                    </div>
+
+                    <aside class="vg-stage-side vg-stage-next">
+                        <span class="vg-stage-caption">Следующий</span>
+                        @if (next is not null)
+                        {
+                            <strong class="vg-stage-side-symbol">@next.Symbol</strong>
+                            <span class="vg-card-muted">@next.RussianName</span>
+                        }
+
+                        @if (_engine.Mode == TransitionTrainerMode.Free)
+                        {
+                            <div class="vg-free-picker">
+                                <span class="vg-card-muted">Выбрать следующий:</span>
+                                <div class="vg-chip-group">
+                                    @foreach (var chord in _allChords.Take(10))
+                                    {
+                                        var isQueued = next is not null && string.Equals(next.Id, chord.Id, StringComparison.OrdinalIgnoreCase);
+                                        <button type="button"
+                                                class="vg-chip @(isQueued ? "is-selected" : null)"
+                                                @onclick="() => QueueFreeNextChord(chord.Id)">
+                                            @chord.Symbol
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </aside>
+                </div>
+
+                @if (!string.IsNullOrWhiteSpace(_feedbackMessage))
+                {
+                    <div class="vg-feedback-banner @_feedbackCssClass" role="status">
+                        <strong>@_feedbackTitle</strong>
+                        <span>@_feedbackMessage</span>
+                    </div>
+                }
+
+                @if (_pendingBpmSuggestionDirection != BpmAdjustmentDirection.None)
+                {
+                    <div class="vg-bpm-suggest-banner">
+                        <div>
+                            <strong>
+                                @(_pendingBpmSuggestionDirection == BpmAdjustmentDirection.Increase
+                                    ? $"Стабильная серия! Предлагаем повысить темп до {_pendingSuggestedBpm} BPM (+5)"
+                                    : $"Темп высоковат — снизить до {_pendingSuggestedBpm} BPM (-5)?")
+                            </strong>
+                        </div>
+                        <div class="vg-btn-row">
+                            <button type="button" class="vg-btn vg-btn-primary" @onclick="AcceptSuggestedBpmAsync">
+                                Принять @_pendingSuggestedBpm BPM
+                            </button>
+                            <button type="button" class="vg-btn" @onclick="DismissBpmSuggestion">
+                                Оставить @_engine.CurrentBpm BPM
+                            </button>
+                        </div>
+                    </div>
+                }
+
+                <div class="vg-manual-actions">
+                    <button type="button"
+                            class="vg-btn vg-manual-ok"
+                            disabled="@(_isPaused || _isProcessingAttempt)"
+                            @onclick="() => SubmitManualAttemptAsync(TransitionDetectionStatus.Confirmed)">
+                        Сыграл чисто &check;
+                    </button>
+
+                    <button type="button"
+                            class="vg-btn vg-manual-wrong"
+                            disabled="@(_isPaused || _isProcessingAttempt)"
+                            @onclick="() => SubmitManualAttemptAsync(TransitionDetectionStatus.WrongChord)">
+                        Ошибка / Запутался &times;
+                    </button>
+
+                    <button type="button"
+                            class="vg-btn"
+                            disabled="@(_isPaused || _isProcessingAttempt)"
+                            @onclick="() => SubmitManualAttemptAsync(TransitionDetectionStatus.LowConfidence)">
+                        Не распознало (без штрафа)
+                    </button>
+                </div>
+            </section>
+
+            <PracticeActionBar IsPaused="@_isPaused"
+                               HintLabel="@(_showShapeHint ? "Скрыть" : "Подсказка")"
+                               OnPause="TogglePauseAsync"
+                               OnRepeat="RepeatCurrentChord"
+                               OnSkip="SkipCurrentChordAsync"
+                               OnHint="ToggleHint"
+                               OnFinish="FinishTrainingAsync" />
+        }
+    }
+
+    @if (_showHelpModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showHelpModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Справка по переходам" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">О тренажёре переходов</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showHelpModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <p class="vg-card-muted">
+                    Отработка чистой и быстрой смены аккордов в 5 режимах с анализом якорных пальцев, аудио-контролем (DSP комп. -@_dspCompensationMs.ToString("F0", CultureInfo.InvariantCulture) мс) и адаптацией темпа.
+                </p>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private sealed record ModeOption(TransitionTrainerMode Mode, string Label);
+    private sealed record SequencePreset(string Title, string[] ChordIds);
+    private sealed record SessionSummaryView(int TotalAttempts, int SuccessfulTransitions, double AverageMs, int DurationSeconds);
+
+    private static readonly ModeOption[] s_modes =
+    [
+        new(TransitionTrainerMode.Sequence, "Цепочка"),
+        new(TransitionTrainerMode.SpecificPair, "Пара A / B"),
+        new(TransitionTrainerMode.MetronomePaced, "Под метроном"),
+        new(TransitionTrainerMode.Adaptive, "Адаптивный"),
+        new(TransitionTrainerMode.Free, "Свободный")
+    ];
+
+    private static readonly SequencePreset[] s_sequencePresets =
+    [
+        new("Am – C – G – D – Em", ["Am", "C", "G", "D", "Em"]),
+        new("C – G – Am – F", ["C", "G", "Am", "F"]),
+        new("Em – Am – D – G", ["Em", "Am", "D", "G"]),
+        new("A – D – E", ["A", "D", "E"])
+    ];
+
+    private static readonly int[] s_beatsOptions = [2, 4, 8];
+
+    [SupplyParameterFromQuery(Name = "from")]
+    public string? QueryFromChordId { get; set; }
+
+    [SupplyParameterFromQuery(Name = "to")]
+    public string? QueryToChordId { get; set; }
+
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private TrainingAudioSessionBridge AudioBridge { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private IChordCatalogRepository? _chordRepo;
+    private ISettingsRepository? _settingsRepo;
+    private MetronomeUiController? _metronomeController;
+    private LiveAudioAnalysisSession? _liveSession;
+
+    private Guid _activeUserId;
+    private IReadOnlyList<Chord> _allChords = [];
+    private IReadOnlyList<ChordTransitionSkill> _transitionSkills = [];
+    private IReadOnlyCollection<string> _activeSongChordIds = [];
+    private Tuning _activeTuning = Tuning.Standard;
+    private int _capoFret;
+    private ChordDiagramOrientation _diagramOrientation = ChordDiagramOrientation.Vertical;
+    private ChordDotLabelMode _dotLabelMode = ChordDotLabelMode.Fingers;
+    private DeviceSettings _deviceSettings = new();
+    private double _dspCompensationMs = 46.0;
+    private double _confidenceThreshold = 0.65;
+    private bool _isManualOnlyInputMode;
+    private string? _lastAppliedQueryFrom;
+    private string? _lastAppliedQueryTo;
+
+    private TransitionTrainerMode _selectedMode = TransitionTrainerMode.Sequence;
+    private string _pairChordAId = "Am";
+    private string _pairChordBId = "C";
+    private PairDirectionMode _pairDirection = PairDirectionMode.Alternating;
+    private readonly List<string> _sequenceChordIds = ["Am", "C", "G", "D", "Em"];
+    private int _configuredBpm = 60;
+    private int _beatsPerChord = 4;
+    private bool _autoAdjustBpm = true;
+    private CoreVerificationMode _verificationMode = CoreVerificationMode.Fast;
+    private bool _arpeggioCheckEnabled;
+
+    private ChordTransitionTrainerEngine? _engine;
+    private TransitionPromptState? _prompt;
+    private ArpeggioCheckState? _arpeggioState;
+    private IReadOnlyDictionary<int, StringFeedbackStatus>? _stringFeedback;
+    private SessionSummaryView? _sessionSummary;
+
+    private BpmAdjustmentDirection _pendingBpmSuggestionDirection = BpmAdjustmentDirection.None;
+    private int _pendingSuggestedBpm;
+
+    private bool _isLoading = true;
+    private bool _showConfigPanel;
+    private bool _showHelpModal;
+    private bool _isPaused;
+    private bool _showShapeHint;
+    private bool _isAudioListening;
+    private bool _isProcessingAttempt;
+    private bool _isDisposed;
+    private bool _startedMetronomeHere;
+
+    private string _feedbackTitle = string.Empty;
+    private string _feedbackMessage = string.Empty;
+    private string _feedbackCssClass = string.Empty;
+
+    private long _promptStartedTimestamp;
+    private long _lastAudioActionTimestamp;
+    private readonly List<double> _recordedTransitionTimesMs = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        _chordRepo = Services.GetService<IChordCatalogRepository>();
+        _settingsRepo = Services.GetService<ISettingsRepository>();
+        _metronomeController = Services.GetService<MetronomeUiController>();
+
+        _activeUserId = await DataAccess.EnsureInitializedAsync();
+        _allChords = (await DataAccess.GetChordsAsync()).Where(c => c.Shapes.Count > 0).ToArray();
+        _activeSongChordIds = await DataAccess.GetActiveSongChordIdsAsync();
+
+        var userSettings = await DataAccess.GetUserSettingsAsync();
+        _activeTuning = Tuning.FindById(userSettings.ActiveTuningId);
+        _capoFret = userSettings.CapoFret;
+        _diagramOrientation = userSettings.DiagramOrientation;
+        _dotLabelMode = userSettings.ShowNoteNamesInDiagrams ? ChordDotLabelMode.Notes : ChordDotLabelMode.Fingers;
+        _verificationMode = userSettings.DefaultVerificationMode;
+        _autoAdjustBpm = userSettings.AutoAdjustBpmInTransitions;
+
+        if (_settingsRepo is not null)
+        {
+            ApplyDeviceSettings(await _settingsRepo.GetDeviceSettingsAsync(_activeUserId));
+        }
+
+        if (_settingsRepo is not null)
+        {
+            ApplyDeviceSettings(await _settingsRepo.GetDeviceSettingsAsync(_activeUserId));
+        }
+
+        if (_chordRepo is not null)
+        {
+            _transitionSkills = await _chordRepo.GetTransitionSkillsAsync(_activeUserId);
+        }
+
+        if (_allChords.Count >= 2)
+        {
+            _pairChordAId = _allChords.FirstOrDefault(c => string.Equals(c.Id, "Am", StringComparison.OrdinalIgnoreCase))?.Id ?? _allChords[0].Id;
+            _pairChordBId = _allChords.FirstOrDefault(c => string.Equals(c.Id, "C", StringComparison.OrdinalIgnoreCase))?.Id ?? _allChords[1].Id;
+        }
+
+        ApplyQueryPairIfMatched();
+
+        await StartOrResetEngineAsync();
+        _isLoading = false;
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (_isLoading)
+        {
+            return;
+        }
+
+        if (string.Equals(_lastAppliedQueryFrom, QueryFromChordId, StringComparison.Ordinal)
+            && string.Equals(_lastAppliedQueryTo, QueryToChordId, StringComparison.Ordinal))
+        {
+            return;
+        }
+
+        if (ApplyQueryPairIfMatched())
+        {
+            await StartOrResetEngineAsync();
+        }
+    }
+
+    private void ApplyDeviceSettings(DeviceSettings deviceSettings)
+    {
+        _deviceSettings = deviceSettings;
+        _dspCompensationMs = Math.Clamp(deviceSettings.DspWindowCompensationMs, 0.0, 250.0);
+        _confidenceThreshold = Math.Clamp(deviceSettings.ConfidenceThreshold, 0.35, 0.95);
+        _isManualOnlyInputMode = deviceSettings.InputMode == AudioSourceMode.ManualOnly;
+        if (_isManualOnlyInputMode)
+        {
+            _isAudioListening = false;
+        }
+    }
+
+    private bool ApplyQueryPairIfMatched()
+    {
+        _lastAppliedQueryFrom = QueryFromChordId;
+        _lastAppliedQueryTo = QueryToChordId;
+
+        var fromMatch = FindChordByIdOrSymbol(QueryFromChordId);
+        var toMatch = FindChordByIdOrSymbol(QueryToChordId);
+
+        if (fromMatch is null && toMatch is null)
+        {
+            return false;
+        }
+
+        if (fromMatch is not null)
+        {
+            _pairChordAId = fromMatch.Id;
+        }
+
+        if (toMatch is not null)
+        {
+            _pairChordBId = toMatch.Id;
+        }
+
+        _selectedMode = TransitionTrainerMode.SpecificPair;
+        _pairDirection = PairDirectionMode.ForwardOnly;
+        return true;
+    }
+
+    private Chord? FindChordByIdOrSymbol(string? query)
+    {
+        if (string.IsNullOrWhiteSpace(query))
+        {
+            return null;
+        }
+
+        var trimmed = query.Trim();
+        return _allChords.FirstOrDefault(c => string.Equals(c.Id, trimmed, StringComparison.OrdinalIgnoreCase))
+            ?? _allChords.FirstOrDefault(c => string.Equals(c.Symbol, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private async Task SelectModeAsync(TransitionTrainerMode mode)
+    {
+        _selectedMode = mode;
+        await StartOrResetEngineAsync();
+    }
+
+    private void ApplySequencePreset(string[] chordIds)
+    {
+        _sequenceChordIds.Clear();
+        foreach (var id in chordIds)
+        {
+            var match = _allChords.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+            if (match is not null)
+            {
+                _sequenceChordIds.Add(match.Id);
+            }
+        }
+    }
+
+    private void ToggleSequenceChord(string chordId)
+    {
+        var idx = _sequenceChordIds.FindIndex(id => string.Equals(id, chordId, StringComparison.OrdinalIgnoreCase));
+        if (idx >= 0)
+        {
+            if (_sequenceChordIds.Count > 2)
+            {
+                _sequenceChordIds.RemoveAt(idx);
+            }
+        }
+        else
+        {
+            _sequenceChordIds.Add(chordId);
+        }
+    }
+
+    private void AdjustConfiguredBpm(int delta)
+    {
+        _configuredBpm = Math.Clamp(_configuredBpm + delta, 30, 220);
+        if (_engine is not null && _engine.Mode == TransitionTrainerMode.MetronomePaced)
+        {
+            _engine.SetBpm(_configuredBpm);
+            _metronomeController?.SetBpm(_configuredBpm);
+            _prompt = _engine.GetPromptState();
+        }
+    }
+
+    private async Task StartOrResetEngineAsync()
+    {
+        await StopAudioSessionAsync();
+        if (_engine is not null)
+        {
+            await PersistSessionEndAsync(_engine.FinishSession());
+        }
+
+        _sessionSummary = null;
+        _recordedTransitionTimesMs.Clear();
+        _pendingBpmSuggestionDirection = BpmAdjustmentDirection.None;
+        _feedbackTitle = string.Empty;
+        _feedbackMessage = string.Empty;
+        _feedbackCssClass = string.Empty;
+        _showShapeHint = false;
+        _isPaused = false;
+        _arpeggioState = null;
+        _stringFeedback = null;
+
+        var safeSequence = _sequenceChordIds.Count >= 2
+            ? _sequenceChordIds.ToArray()
+            : _allChords.Take(Math.Min(4, _allChords.Count)).Select(c => c.Id).ToArray();
+
+        if (_settingsRepo is not null)
+        {
+            ApplyDeviceSettings(await _settingsRepo.GetDeviceSettingsAsync(_activeUserId));
+        }
+
+        if (_chordRepo is not null)
+        {
+            _transitionSkills = await _chordRepo.GetTransitionSkillsAsync(_activeUserId);
+        }
+
+        var options = new ChordTransitionTrainerOptions
+        {
+            UserId = _activeUserId,
+            Mode = _selectedMode,
+            SequenceChordIds = safeSequence,
+            PairChordAId = _pairChordAId,
+            PairChordBId = _pairChordBId,
+            PairDirection = _pairDirection,
+            BeatsPerChord = _beatsPerChord,
+            InitialBpm = _configuredBpm,
+            AutoAdjustBpm = _autoAdjustBpm,
+            AutoApplySuggestedBpm = false,
+            DspWindowCompensationMs = _dspCompensationMs,
+            VerificationMode = _verificationMode,
+            AvailableChords = _allChords,
+            ActiveSongChordIds = _activeSongChordIds
+        };
+
+        _engine = new ChordTransitionTrainerEngine(options, _transitionSkills);
+        _prompt = _engine.GetPromptState();
+        _promptStartedTimestamp = Stopwatch.GetTimestamp();
+
+        await DataAccess.StartSessionAsync(_engine.Session);
+
+        if (_selectedMode == TransitionTrainerMode.MetronomePaced && _metronomeController is not null)
+        {
+            _metronomeController.SetBpm(_configuredBpm);
+            if (!_metronomeController.IsPlaying)
+            {
+                await _metronomeController.StartAsync();
+                _startedMetronomeHere = true;
+            }
+        }
+        else if (_startedMetronomeHere && _metronomeController is not null)
+        {
+            _metronomeController.Stop();
+            _startedMetronomeHere = false;
+        }
+
+        if (_isAudioListening && AudioBridge.HasAudioInput && !_isManualOnlyInputMode)
+        {
+            await ConfigureAndStartLiveAudioAsync();
+        }
+    }
+
+    private async Task SetVerificationModeAsync(CoreVerificationMode mode)
+    {
+        _verificationMode = mode;
+        if (_liveSession is not null)
+        {
+            _liveSession.VerificationMode = MapAudioVerificationMode(mode);
+        }
+
+        if (_engine is not null)
+        {
+            await StartOrResetEngineAsync();
+        }
+    }
+
+    private async Task ToggleArpeggioModeAsync(ChangeEventArgs args)
+    {
+        _arpeggioCheckEnabled = args.Value is bool b && b;
+        _arpeggioState = null;
+        _stringFeedback = null;
+
+        if (_isAudioListening && AudioBridge.HasAudioInput && !_isManualOnlyInputMode)
+        {
+            await ConfigureAndStartLiveAudioAsync();
+        }
+    }
+
+    private async Task ToggleAudioListeningAsync()
+    {
+        if (_isAudioListening)
+        {
+            await StopAudioSessionAsync();
+            _isAudioListening = false;
+            return;
+        }
+
+        if (_isManualOnlyInputMode || !AudioBridge.HasAudioInput)
+        {
+            return;
+        }
+
+        _isAudioListening = true;
+        await ConfigureAndStartLiveAudioAsync();
+    }
+
+    private async Task ConfigureAndStartLiveAudioAsync()
+    {
+        if (!AudioBridge.HasAudioInput || _isManualOnlyInputMode || _prompt is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var mode = _arpeggioCheckEnabled
+                ? AudioAnalysisMode.ArpeggioCheck
+                : AudioAnalysisMode.ChordVerification;
+
+            var target = TrainingAudioSessionBridge.BuildChordTarget(
+                _prompt.CurrentChord,
+                _prompt.CurrentShape,
+                _activeTuning,
+                _capoFret);
+
+            var arpeggioChecker = _arpeggioCheckEnabled
+                ? AudioBridge.CreateArpeggioChecker(_prompt.CurrentChord, _prompt.CurrentShape, _activeTuning, _capoFret)
+                : null;
+
+            _liveSession = await AudioBridge.StartSessionAsync(
+                mode,
+                target,
+                MapAudioVerificationMode(_verificationMode),
+                arpeggioChecker);
+
+            if (_liveSession is not null)
+            {
+                _liveSession.ChordEvaluated -= OnChordEvaluated;
+                _liveSession.ArpeggioUpdated -= OnArpeggioUpdated;
+                _liveSession.ChordEvaluated += OnChordEvaluated;
+                _liveSession.ArpeggioUpdated += OnArpeggioUpdated;
+            }
+        }
+        catch (Exception ex)
+        {
+            _isAudioListening = false;
+            _feedbackTitle = "Микрофон недоступен";
+            _feedbackMessage = $"{ex.Message}. Используйте ручное подтверждение ниже.";
+            _feedbackCssClass = "is-neutral";
+        }
+    }
+
+    private async Task StopAudioSessionAsync()
+    {
+        if (_liveSession is not null)
+        {
+            _liveSession.ChordEvaluated -= OnChordEvaluated;
+            _liveSession.ArpeggioUpdated -= OnArpeggioUpdated;
+            await AudioBridge.StopSessionAsync();
+        }
+    }
+
+    private void OnChordEvaluated(LiveChordVerificationResult result)
+    {
+        if (_isDisposed || _isPaused || _arpeggioCheckEnabled)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() => HandleLiveChordResultAsync(result));
+    }
+
+    private void OnArpeggioUpdated(ArpeggioCheckState state)
+    {
+        if (_isDisposed || _isPaused || !_arpeggioCheckEnabled)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(() => HandleArpeggioStateAsync(state));
+    }
+
+    private async Task HandleLiveChordResultAsync(LiveChordVerificationResult liveResult)
+    {
+        if (_isDisposed || _isPaused || _isProcessingAttempt || _engine is null || _prompt is null)
+        {
+            return;
+        }
+
+        var rec = liveResult.Recognition;
+        if (rec.Status == ChordRecognitionStatus.NoSignal)
+        {
+            return;
+        }
+
+        if (rec.Status == ChordRecognitionStatus.Confirmed && !rec.IsFreshConfirmation)
+        {
+            return;
+        }
+
+        var cooldownMs = rec.Status == ChordRecognitionStatus.Confirmed ? 450.0 : 1200.0;
+        if (_lastAudioActionTimestamp != 0 && Stopwatch.GetElapsedTime(_lastAudioActionTimestamp).TotalMilliseconds < cooldownMs)
+        {
+            return;
+        }
+
+        _lastAudioActionTimestamp = Stopwatch.GetTimestamp();
+
+        var status = rec.Status switch
+        {
+            ChordRecognitionStatus.Confirmed when rec.Confidence >= _confidenceThreshold => TransitionDetectionStatus.Confirmed,
+            ChordRecognitionStatus.Confirmed => TransitionDetectionStatus.LowConfidence,
+            ChordRecognitionStatus.WrongChord => TransitionDetectionStatus.WrongChord,
+            _ => TransitionDetectionStatus.LowConfidence
+        };
+
+        await ApplyDetectionAsync(
+            status,
+            VerificationMethod.AudioVerified,
+            rec.Confidence,
+            rec.RecognizedChordName);
+    }
+
+    private async Task HandleArpeggioStateAsync(ArpeggioCheckState state)
+    {
+        if (_isDisposed || _isPaused || _isProcessingAttempt || _engine is null || _prompt is null)
+        {
+            return;
+        }
+
+        _arpeggioState = state;
+        _stringFeedback = state.StringsLowToHigh.ToDictionary(
+            s => s.StringNumber,
+            s => s.Status switch
+            {
+                ArpeggioStringStatus.Clean => StringFeedbackStatus.Clean,
+                ArpeggioStringStatus.WrongNote or ArpeggioStringStatus.MutedOrMissing => StringFeedbackStatus.MutedOrWrong,
+                _ => StringFeedbackStatus.Neutral
+            });
+
+        if (state.IsComplete)
+        {
+            var avgConf = state.StringsLowToHigh.Where(s => s.Confidence > 0).Select(s => (double)s.Confidence).DefaultIfEmpty(0.8).Average();
+            await ApplyDetectionAsync(
+                state.IsSuccess ? TransitionDetectionStatus.Confirmed : TransitionDetectionStatus.WrongChord,
+                VerificationMethod.AudioVerified,
+                avgConf,
+                null);
+
+            if (!state.IsSuccess && _liveSession?.ArpeggioChecker is not null)
+            {
+                _liveSession.ArpeggioChecker.Reset();
+            }
+        }
+    }
+
+    private Task SubmitManualAttemptAsync(TransitionDetectionStatus status) =>
+        ApplyDetectionAsync(status, VerificationMethod.ManualConfirmation, audioConfidence: null, recognizedName: null);
+
+    private async Task ApplyDetectionAsync(
+        TransitionDetectionStatus status,
+        VerificationMethod method,
+        double? audioConfidence,
+        string? recognizedName)
+    {
+        if (_engine is null || _prompt is null || _isProcessingAttempt)
+        {
+            return;
+        }
+
+        _isProcessingAttempt = true;
+        try
+        {
+            var elapsedMs = Math.Max(0.0, Stopwatch.GetElapsedTime(_promptStartedTimestamp).TotalMilliseconds);
+            int? rhythmOffset = null;
+            if (_engine.Mode == TransitionTrainerMode.MetronomePaced && _prompt.IsMeasuredTransition)
+            {
+                var expectedMs = _prompt.BeatsPerChord * (60000.0 / Math.Max(30, _engine.CurrentBpm));
+                rhythmOffset = (int)Math.Round(elapsedMs - expectedMs);
+            }
+
+            var result = _engine.ProcessDetection(
+                status,
+                elapsedMs,
+                method,
+                rhythmOffset,
+                audioConfidence);
+
+            _prompt = result.PromptState;
+
+            if (result.DetectionStatus == TransitionDetectionStatus.Confirmed)
+            {
+                if (result.RecordedAsTransition)
+                {
+                    _recordedTransitionTimesMs.Add(result.CompensatedTransitionTimeMs);
+                }
+
+                _feedbackTitle = "Переход засчитан";
+                _feedbackMessage = result.Message;
+                _feedbackCssClass = "is-correct";
+                _showShapeHint = false;
+                _arpeggioState = null;
+                _stringFeedback = null;
+                _promptStartedTimestamp = Stopwatch.GetTimestamp();
+
+                if (_isAudioListening && AudioBridge.HasAudioInput)
+                {
+                    await ConfigureAndStartLiveAudioAsync();
+                }
+            }
+            else if (result.DetectionStatus == TransitionDetectionStatus.WrongChord)
+            {
+                _feedbackTitle = "Нужно поправить аккорд";
+                _feedbackMessage = !string.IsNullOrWhiteSpace(recognizedName)
+                    ? $"{result.Message} (распознан: {recognizedName})"
+                    : result.Message;
+                _feedbackCssClass = "is-wrong";
+                if (result.ShouldOfferShapeHint)
+                {
+                    _showShapeHint = true;
+                }
+            }
+            else
+            {
+                _feedbackTitle = "Без штрафа";
+                _feedbackMessage = result.Message;
+                _feedbackCssClass = "is-neutral";
+            }
+
+            if (result.BpmSuggestionDirection != BpmAdjustmentDirection.None)
+            {
+                _pendingBpmSuggestionDirection = result.BpmSuggestionDirection;
+                _pendingSuggestedBpm = result.SuggestedBpm;
+            }
+
+            if (result.Attempt is not null)
+            {
+                await DataAccess.RecordAttemptAsync(result.Attempt);
+            }
+
+            if (result.UpdatedPairSkill is not null && _chordRepo is not null && _engine.Mode == TransitionTrainerMode.MetronomePaced)
+            {
+                var persistedPair = await _chordRepo.GetTransitionSkillAsync(
+                    _activeUserId,
+                    result.UpdatedPairSkill.FromChordId,
+                    result.UpdatedPairSkill.ToChordId);
+                if (persistedPair is not null && persistedPair.CurrentWorkingBpm != _engine.CurrentBpm)
+                {
+                    persistedPair.CurrentWorkingBpm = _engine.CurrentBpm;
+                    persistedPair.MaxCleanBpm = Math.Max(persistedPair.MaxCleanBpm, result.UpdatedPairSkill.MaxCleanBpm);
+                    await _chordRepo.UpsertTransitionSkillAsync(persistedPair);
+                }
+            }
+        }
+        finally
+        {
+            _isProcessingAttempt = false;
+        }
+    }
+
+    private void QueueFreeNextChord(string chordId)
+    {
+        if (_engine is null)
+        {
+            return;
+        }
+
+        _engine.QueueNextChordInFreeMode(chordId);
+        _prompt = _engine.GetPromptState();
+    }
+
+    private async Task AcceptSuggestedBpmAsync()
+    {
+        if (_engine is null || _pendingBpmSuggestionDirection == BpmAdjustmentDirection.None)
+        {
+            return;
+        }
+
+        _engine.SetBpm(_pendingSuggestedBpm);
+        _configuredBpm = _engine.CurrentBpm;
+        _metronomeController?.SetBpm(_configuredBpm);
+        _prompt = _engine.GetPromptState();
+        _pendingBpmSuggestionDirection = BpmAdjustmentDirection.None;
+        _feedbackTitle = "Темп обновлён";
+        _feedbackMessage = $"Новый темп переходов: {_configuredBpm} BPM.";
+        _feedbackCssClass = "is-correct";
+        await Task.CompletedTask;
+    }
+
+    private void DismissBpmSuggestion() =>
+        _pendingBpmSuggestionDirection = BpmAdjustmentDirection.None;
+
+    private async Task PreviewCurrentChordAsync()
+    {
+        if (_prompt is not null)
+        {
+            await AudioBridge.PreviewChordShapeAsync(_prompt.CurrentChord, _prompt.CurrentShape, _activeTuning, _capoFret);
+        }
+    }
+
+    private async Task TogglePauseAsync()
+    {
+        _isPaused = !_isPaused;
+        if (_isPaused)
+        {
+            await StopAudioSessionAsync();
+            if (_startedMetronomeHere && _metronomeController?.IsPlaying == true)
+            {
+                _metronomeController.Stop();
+            }
+        }
+        else
+        {
+            _promptStartedTimestamp = Stopwatch.GetTimestamp();
+            if (_isAudioListening && AudioBridge.HasAudioInput)
+            {
+                await ConfigureAndStartLiveAudioAsync();
+            }
+            if (_selectedMode == TransitionTrainerMode.MetronomePaced && _metronomeController is not null && !_metronomeController.IsPlaying)
+            {
+                await _metronomeController.StartAsync();
+                _startedMetronomeHere = true;
+            }
+        }
+    }
+
+    private void RepeatCurrentChord()
+    {
+        _promptStartedTimestamp = Stopwatch.GetTimestamp();
+        _arpeggioState = null;
+        _stringFeedback = null;
+        _liveSession?.ArpeggioChecker?.Reset();
+        _feedbackTitle = "Повтор текущего аккорда";
+        _feedbackMessage = "Таймер перехода сброшен.";
+        _feedbackCssClass = "is-neutral";
+    }
+
+    private async Task SkipCurrentChordAsync()
+    {
+        if (_engine is null)
+        {
+            return;
+        }
+
+        if (_engine.Mode == TransitionTrainerMode.Free && _allChords.Count >= 2 && _prompt is not null)
+        {
+            var nextChoice = _allChords.FirstOrDefault(c => !string.Equals(c.Id, _prompt.CurrentChord.Id, StringComparison.OrdinalIgnoreCase));
+            if (nextChoice is not null)
+            {
+                _engine.QueueNextChordInFreeMode(nextChoice.Id);
+            }
+        }
+        else if (_sequenceChordIds.Count >= 2)
+        {
+            var first = _sequenceChordIds[0];
+            _sequenceChordIds.RemoveAt(0);
+            _sequenceChordIds.Add(first);
+        }
+
+        await StartOrResetEngineAsync();
+    }
+
+    private void ToggleHint() => _showShapeHint = !_showShapeHint;
+
+    private async Task FinishTrainingAsync()
+    {
+        await StopAudioSessionAsync();
+        _isAudioListening = false;
+
+        if (_startedMetronomeHere && _metronomeController is not null)
+        {
+            _metronomeController.Stop();
+            _startedMetronomeHere = false;
+        }
+
+        if (_engine is null)
+        {
+            return;
+        }
+
+        var session = _engine.FinishSession();
+        await PersistSessionEndAsync(session);
+
+        var avgMs = _recordedTransitionTimesMs.Count > 0 ? _recordedTransitionTimesMs.Average() : 0.0;
+        _sessionSummary = new SessionSummaryView(
+            session.TotalAttempts,
+            session.SuccessfulAttempts,
+            avgMs,
+            session.ActiveDurationSeconds);
+        _engine = null;
+        _prompt = null;
+    }
+
+    private async Task PersistSessionEndAsync(PracticeSession session)
+    {
+        try
+        {
+            await DataAccess.UpdateSessionAsync(session);
+        }
+        catch
+        {
+            // Ignore teardown write issues
+        }
+    }
+
+    private static AudioVerificationMode MapAudioVerificationMode(CoreVerificationMode mode) => mode switch
+    {
+        CoreVerificationMode.Strict => AudioVerificationMode.Strict,
+        _ => AudioVerificationMode.Fast
+    };
+
+    private static string GetModeLabel(TransitionTrainerMode mode) => mode switch
+    {
+        TransitionTrainerMode.Free => "Свободный",
+        TransitionTrainerMode.SpecificPair => "Пара A / B",
+        TransitionTrainerMode.Sequence => "Цепочка",
+        TransitionTrainerMode.MetronomePaced => "Под метроном",
+        TransitionTrainerMode.Adaptive => "Адаптивный",
+        _ => mode.ToString()
+    };
+
+    private static string FormatFingerPositions(IReadOnlyList<StringFretFinger> positions) =>
+        string.Join(", ", positions.Select(p => $"стр.{p.StringNumber} л.{p.Fret} ({p.FingerDisplay})"));
+
+    public async ValueTask DisposeAsync()
+    {
+        _isDisposed = true;
+        await StopAudioSessionAsync();
+
+        if (_startedMetronomeHere && _metronomeController is not null)
+        {
+            _metronomeController.Stop();
+            _startedMetronomeHere = false;
+        }
+
+        if (_engine is not null)
+        {
+            await PersistSessionEndAsync(_engine.FinishSession());
+            _engine = null;
+        }
+    }
+}

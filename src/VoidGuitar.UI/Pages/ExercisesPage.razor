@@ -1,0 +1,972 @@
+@page "/exercises"
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Core.Training
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components.Svg
+@implements IAsyncDisposable
+
+<div class="vg-page vg-exercises-page">
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Загрузка каталога упражнений и статистики темпа...</p>
+        </section>
+    }
+    else if (_activeExercise is null)
+    {
+        <section class="vg-exercises-top-bar">
+            <div class="vg-compact-bar">
+                <div class="vg-chip-group vg-ex-cats-scroll" role="tablist" aria-label="Категории упражнений">
+                    <button type="button"
+                            role="tab"
+                            class="vg-chip vg-chip-sm @(_selectedCategory is null ? "is-selected" : null)"
+                            aria-selected="@(_selectedCategory is null)"
+                            @onclick="() => SelectCategory(null)">
+                        Все (@_allExercises.Count)
+                    </button>
+                    @foreach (var cat in s_categories)
+                    {
+                        var count = _allExercises.Count(e => e.Category == cat);
+                        <button type="button"
+                                role="tab"
+                                class="vg-chip vg-chip-sm @(_selectedCategory == cat ? "is-selected" : null)"
+                                aria-selected="@(_selectedCategory == cat)"
+                                @onclick="() => SelectCategory(cat)">
+                            @GetCategoryLabel(cat) (@count)
+                        </button>
+                    }
+                </div>
+                <button type="button"
+                        class="vg-help-btn"
+                        title="Справка"
+                        aria-label="Справка по упражнениям"
+                        @onclick="() => _showHelpModal = true">?</button>
+            </div>
+
+            <label class="vg-search-box">
+                <span class="vg-sr-only">Поиск упражнения</span>
+                <input type="search"
+                       class="vg-input vg-input-compact"
+                       placeholder="Поиск упражнения..."
+                       @bind="_searchQuery"
+                       @bind:event="oninput" />
+            </label>
+        </section>
+
+        @if (FilteredExercises.Count == 0)
+        {
+            <section class="vg-card">
+                <p class="vg-card-muted">Нет упражнений, подходящих под выбранный фильтр.</p>
+            </section>
+        }
+        else
+        {
+            <div class="vg-exercises-grid vg-scroll-y">
+                @foreach (var exercise in FilteredExercises)
+                {
+                    var progress = GetOrCreateLocalProgress(exercise);
+                    var streak = progress.ConsecutiveCleanRuns;
+                    var targetReached = progress.BestCleanBpm >= exercise.TargetBpm;
+
+                    <article class="vg-card vg-exercise-card">
+                        <div class="vg-exercise-card-top">
+                            <span class="vg-exercise-cat-label">@GetCategoryLabel(exercise.Category)</span>
+                            <span class="vg-exercise-bpm-meta vg-mono">@progress.CurrentWorkingBpm/@exercise.TargetBpm BPM · @streak/@ExerciseProgressionService.DefaultRequiredCleanStreak</span>
+                        </div>
+
+                        <div>
+                            <h2 class="vg-card-title" style="font-size: 1.02rem;">@exercise.Title</h2>
+                            <p class="vg-card-muted" style="font-size: 0.86rem;">@exercise.Description</p>
+                        </div>
+
+                        <div class="vg-exercise-card-footer">
+                            <div class="vg-exercise-meta-badges">
+                                <span class="vg-exercise-sig vg-mono">@exercise.TimeSignature</span>
+                                @if (targetReached)
+                                {
+                                    <span class="vg-badge is-success">Цель</span>
+                                }
+                                else if (streak >= ExerciseProgressionService.DefaultRequiredCleanStreak)
+                                {
+                                    <span class="vg-badge is-accent">+5 BPM</span>
+                                }
+                            </div>
+
+                            <button type="button"
+                                    class="vg-btn vg-btn-primary vg-btn-compact"
+                                    @onclick="() => OpenExerciseAsync(exercise)">
+                                <UiIcon Name="play" Size="16" />
+                                <span>Тренировать</span>
+                            </button>
+                        </div>
+                    </article>
+                }
+            </div>
+        }
+    }
+    else
+    {
+        var active = _activeExercise;
+        var progress = _activeProgress ?? GetOrCreateLocalProgress(active);
+        var durationRatio = active.RecommendedDurationSeconds > 0
+            ? Math.Clamp((double)_elapsedSeconds / active.RecommendedDurationSeconds * 100.0, 0.0, 100.0)
+            : 0.0;
+        var chordSymbols = ExtractChordSymbols(active);
+        var fretboardMarkers = BuildFretboardMarkers(active);
+        var hasFretboardSteps = active.Steps.Any(s => s.StringNumber is >= 1 and <= 6 && s.Fret >= 0 && !s.IsMuted);
+        var (startFret, endFret) = ComputeFretWindow(active);
+
+        @* 52px HUD Strip *@
+        <section class="vg-exercise-hud-strip" aria-label="Параметры упражнения">
+            <button type="button" class="vg-chip vg-chip-sm" @onclick="CloseExerciseAsync" aria-label="К списку">
+                ←
+            </button>
+            <strong class="vg-hud-title">@active.Title</strong>
+            <div class="vg-hud-bpm">
+                <button type="button" class="vg-chip vg-chip-sm" @onclick="() => AdjustWorkingBpmAsync(-5)">-5</button>
+                <span class="vg-badge is-accent vg-mono">@_workingBpm BPM</span>
+                <button type="button" class="vg-chip vg-chip-sm" @onclick="() => AdjustWorkingBpmAsync(5)">+5</button>
+            </div>
+            <span class="vg-badge vg-mono">@FormatSeconds(_elapsedSeconds)</span>
+            <span class="vg-badge vg-mono">Серия: @progress.ConsecutiveCleanRuns/@ExerciseProgressionService.DefaultRequiredCleanStreak</span>
+            <button type="button"
+                    class="vg-help-btn"
+                    title="Справка"
+                    aria-label="Справка по упражнению"
+                    @onclick="() => _showHelpModal = true">?</button>
+        </section>
+
+        <div class="vg-timer-bar" role="progressbar"
+             aria-valuenow="@_elapsedSeconds"
+             aria-valuemin="0"
+             aria-valuemax="@active.RecommendedDurationSeconds">
+            <div class="vg-timer-bar-fill"
+                 style="width: @durationRatio.ToString("0.#", CultureInfo.InvariantCulture)%;"></div>
+        </div>
+
+        <div class="vg-exercise-player-body vg-scroll-y">
+            @if (!string.IsNullOrWhiteSpace(active.PatternNotation))
+            {
+                <div class="vg-pattern-box">
+                    <span class="vg-pattern-label">Паттерн:</span>
+                    <code class="vg-mono vg-pattern-code">@active.PatternNotation</code>
+                    @if (AudioBridge.HasAudioOutput)
+                    {
+                        <button type="button" class="vg-chip vg-chip-sm" @onclick="PreviewActivePatternAsync">
+                            ▶ Звук
+                        </button>
+                    }
+                    <button type="button"
+                            class="vg-chip vg-chip-sm @(_metronomeController?.IsPlaying == true ? "is-selected" : null)"
+                            @onclick="ToggleSyncedMetronomeAsync">
+                        @(_metronomeController?.IsPlaying == true ? "Стоп метр" : "Метр")
+                    </button>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_statusMessage))
+            {
+                <div class="vg-hint-banner" role="status">
+                    <span>@_statusMessage</span>
+                </div>
+            }
+
+            @if (_showHint)
+            {
+                <section class="vg-card vg-hint-card" aria-label="Подсказка и критерии чистоты">
+                    <div class="vg-exercise-card-top">
+                        <h3 class="vg-card-title" style="font-size: 0.95rem;">Критерии и подсказка</h3>
+                        <button type="button" class="vg-chip vg-chip-sm" @onclick="() => _showHint = false">Скрыть</button>
+                    </div>
+                    <p style="font-size: 0.9rem;">@active.VerificationCriteria</p>
+                </section>
+            }
+
+            <section class="vg-card" style="padding: 0.65rem; gap: 0.45rem;">
+                @if (chordSymbols.Count > 0)
+                {
+                    <div class="vg-exercise-chords-row">
+                        @foreach (var symbol in chordSymbols)
+                        {
+                            var chord = DefaultChordCatalog.FindBySymbol(symbol);
+                            if (chord is not null)
+                            {
+                                <div class="vg-exercise-chord-box">
+                                    <ChordDiagramSvg Chord="chord" ShowTitle="true" />
+                                </div>
+                            }
+                            else
+                            {
+                                <span class="vg-badge is-accent">@symbol</span>
+                            }
+                        }
+                    </div>
+                }
+
+                @if (hasFretboardSteps)
+                {
+                    <InteractiveFretboardSvg StartFret="@startFret"
+                                           EndFret="@endFret"
+                                           Interactive="false"
+                                           Markers="@fretboardMarkers" />
+                }
+
+                @if (active.Steps.Count > 0)
+                {
+                    <div class="vg-steps-strip" role="list" aria-label="Шаги упражнения">
+                        @for (var idx = 0; idx < active.Steps.Count; idx++)
+                        {
+                            var stepIndex = idx;
+                            var step = active.Steps[idx];
+                            var isSelected = _selectedStepIndex == stepIndex;
+                            <button type="button"
+                                    role="listitem"
+                                    class="vg-step-chip @(isSelected ? "is-selected" : null) @(step.IsAccent ? "is-accent" : null)"
+                                    @onclick="() => SelectAndPreviewStepAsync(stepIndex)">
+                                <span class="vg-step-num">#@step.StepIndex</span>
+                                @if (!string.IsNullOrWhiteSpace(step.ChordSymbol))
+                                {
+                                    <strong class="vg-step-main">@step.ChordSymbol</strong>
+                                }
+                                else if (step.IsMuted)
+                                {
+                                    <strong class="vg-step-main vg-mono">@step.StringNumber:X</strong>
+                                }
+                                else
+                                {
+                                    <strong class="vg-step-main vg-mono">@step.StringNumber:@step.Fret</strong>
+                                }
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="vg-card @(_highlightAssessment ? "vg-assessment-highlighted" : null)" style="padding: 0.6rem; gap: 0.4rem;">
+                <div class="vg-assessment-grid">
+                    <button type="button"
+                            class="vg-btn vg-assess-btn is-clean"
+                            disabled="@_isSaving"
+                            @onclick="() => RecordAssessmentAsync(ExerciseSelfAssessment.CleanAndEasy)">
+                        <strong>Чисто и легко</strong>
+                    </button>
+
+                    <button type="button"
+                            class="vg-btn vg-assess-btn is-mistakes"
+                            disabled="@_isSaving"
+                            @onclick="() => RecordAssessmentAsync(ExerciseSelfAssessment.WithMistakes)">
+                        <strong>С ошибками</strong>
+                    </button>
+
+                    <button type="button"
+                            class="vg-btn vg-assess-btn is-toofast"
+                            disabled="@_isSaving"
+                            @onclick="() => RecordAssessmentAsync(ExerciseSelfAssessment.TooFast)">
+                        <strong>Слишком быстро</strong>
+                    </button>
+                </div>
+
+                @if (_lastEvaluation is not null)
+                {
+                    <div class="vg-eval-banner @(_lastEvaluation.ShouldSuggestBpmIncrease ? "is-up" : _lastEvaluation.ShouldSuggestBpmDecrease ? "is-down" : "is-info")">
+                        <p><strong>@_lastEvaluation.RecommendationMessage</strong></p>
+
+                        @if (_lastEvaluation.ShouldSuggestBpmIncrease)
+                        {
+                            <button type="button"
+                                    class="vg-btn vg-btn-primary vg-btn-compact"
+                                    disabled="@_isSaving"
+                                    @onclick="() => ApplyRecommendedBpmAsync(_lastEvaluation.SuggestedBpm)">
+                                Принять @_lastEvaluation.SuggestedBpm BPM (+5)
+                            </button>
+                        }
+                        else if (_lastEvaluation.ShouldSuggestBpmDecrease)
+                        {
+                            <button type="button"
+                                    class="vg-btn vg-btn-danger vg-btn-compact"
+                                    disabled="@_isSaving"
+                                    @onclick="() => ApplyRecommendedBpmAsync(_lastEvaluation.SuggestedBpm)">
+                                Снизить до @_lastEvaluation.SuggestedBpm BPM (-5)
+                            </button>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+
+        <PracticeActionBar IsPaused="@_isPaused"
+                           HintLabel="@(_showHint ? "Скрыть" : "Подсказка")"
+                           OnPause="TogglePause"
+                           OnRepeat="RepeatApproach"
+                           OnSkip="SkipToNextExerciseAsync"
+                           OnHint="ToggleHint"
+                           OnFinish="HandleFinishActionAsync" />
+    }
+
+    @if (_showHelpModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showHelpModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Справка по упражнениям" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">Об упражнениях</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showHelpModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <p class="vg-card-muted">
+                    Отработка техники по 5 категориям с таймером, метрономом и безопасным шагом темпа (серия &ge; 3 чистых проходов для +5 BPM).
+                </p>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly ExerciseCategory[] s_categories =
+    [
+        ExerciseCategory.FingerDexterity,
+        ExerciseCategory.RightHandTechnique,
+        ExerciseCategory.HandSynchronization,
+        ExerciseCategory.Rhythm,
+        ExerciseCategory.ChordTechnique
+    ];
+
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private TrainingAudioSessionBridge AudioBridge { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private readonly ExerciseProgressionService _progressionService = new();
+    private readonly Dictionary<string, ExerciseProgress> _progressByExerciseId = new(StringComparer.OrdinalIgnoreCase);
+
+    private MetronomeUiController? _metronomeController;
+    private Guid _activeUserId;
+    private IReadOnlyList<Exercise> _allExercises = [];
+    private ExerciseCategory? _selectedCategory;
+    private string _searchQuery = string.Empty;
+
+    private Exercise? _activeExercise;
+    private ExerciseProgress? _activeProgress;
+    private ExerciseRunEvaluation? _lastEvaluation;
+    private PracticeSession? _activeSession;
+
+    private int _workingBpm = 60;
+    private int _elapsedSeconds;
+    private int _selectedStepIndex;
+    private bool _isLoading = true;
+    private bool _showHelpModal;
+    private bool _isPaused;
+    private bool _showHint;
+    private bool _highlightAssessment;
+    private bool _isSaving;
+    private string? _statusMessage;
+
+    private CancellationTokenSource? _timerCts;
+    private Task? _timerLoopTask;
+
+    private IReadOnlyList<Exercise> FilteredExercises => _allExercises
+        .Where(e => _selectedCategory is null || e.Category == _selectedCategory.Value)
+        .Where(e => string.IsNullOrWhiteSpace(_searchQuery)
+                    || e.Title.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || e.Description.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
+                    || GetCategoryLabel(e.Category).Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase))
+        .OrderBy(e => e.Category)
+        .ThenBy(e => e.SortOrder)
+        .ThenBy(e => e.Difficulty)
+        .ToArray();
+
+    private ExerciseStep? SelectedStep =>
+        _activeExercise is not null && _selectedStepIndex >= 0 && _selectedStepIndex < _activeExercise.Steps.Count
+            ? _activeExercise.Steps[_selectedStepIndex]
+            : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _metronomeController = Services.GetService<MetronomeUiController>();
+        if (_metronomeController is not null)
+        {
+            _metronomeController.StateChanged += HandleMetronomeStateChanged;
+        }
+
+        _activeUserId = await DataAccess.EnsureInitializedAsync();
+        _allExercises = await DataAccess.GetExercisesAsync();
+        await ReloadProgressMapAsync();
+        _isLoading = false;
+    }
+
+    private async Task ReloadProgressMapAsync()
+    {
+        _progressByExerciseId.Clear();
+        var progressList = await DataAccess.GetExerciseProgressListAsync();
+        foreach (var item in progressList)
+        {
+            _progressByExerciseId[item.ExerciseId] = item;
+        }
+    }
+
+    private ExerciseProgress GetOrCreateLocalProgress(Exercise exercise)
+    {
+        if (_progressByExerciseId.TryGetValue(exercise.Id, out var existing))
+        {
+            return existing;
+        }
+
+        var created = new ExerciseProgress
+        {
+            Id = Guid.NewGuid(),
+            UserId = _activeUserId,
+            ExerciseId = exercise.Id,
+            CurrentWorkingBpm = Math.Max(30, exercise.RecommendedStartBpm)
+        };
+        _progressByExerciseId[exercise.Id] = created;
+        return created;
+    }
+
+    private void SelectCategory(ExerciseCategory? category) => _selectedCategory = category;
+
+    private async Task OpenExerciseAsync(Exercise exercise)
+    {
+        await StopTimerLoopAsync();
+        await FinalizeSessionAsync();
+
+        _activeExercise = exercise;
+        _activeProgress = GetOrCreateLocalProgress(exercise);
+        _workingBpm = _activeProgress.CurrentWorkingBpm > 0
+            ? _activeProgress.CurrentWorkingBpm
+            : Math.Max(30, exercise.RecommendedStartBpm);
+        _activeProgress.CurrentWorkingBpm = _workingBpm;
+
+        _elapsedSeconds = 0;
+        _selectedStepIndex = 0;
+        _isPaused = false;
+        _showHint = false;
+        _highlightAssessment = false;
+        _lastEvaluation = null;
+        _statusMessage = null;
+
+        SyncMetronomeToExercise(exercise, _workingBpm);
+
+        _activeSession = new PracticeSession
+        {
+            Id = Guid.NewGuid(),
+            UserId = _activeUserId,
+            ModuleType = PracticeModuleType.Exercises,
+            ModeName = exercise.Id,
+            StartedAtUtc = DateTimeOffset.UtcNow
+        };
+        await DataAccess.StartSessionAsync(_activeSession);
+
+        StartTimerLoop();
+    }
+
+    private async Task CloseExerciseAsync()
+    {
+        await StopTimerLoopAsync();
+        _metronomeController?.Stop();
+        await FinalizeSessionAsync();
+
+        _activeExercise = null;
+        _activeProgress = null;
+        _lastEvaluation = null;
+        _highlightAssessment = false;
+        _statusMessage = null;
+    }
+
+    private void SyncMetronomeToExercise(Exercise exercise, int bpm)
+    {
+        if (_metronomeController is null)
+        {
+            return;
+        }
+
+        var sig = ParseTimeSignature(exercise.TimeSignature);
+        _metronomeController.UpdateOptions(opts => opts with
+        {
+            TimeSignature = sig,
+            Bpm = Math.Clamp(bpm, MetronomeEngine.MinBpm, MetronomeEngine.MaxBpm)
+        });
+    }
+
+    private async Task AdjustWorkingBpmAsync(int delta)
+    {
+        if (_activeExercise is null || _activeProgress is null)
+        {
+            return;
+        }
+
+        _workingBpm = Math.Clamp(_workingBpm + delta, 30, 260);
+        _activeProgress.CurrentWorkingBpm = _workingBpm;
+        _metronomeController?.SetBpm(_workingBpm);
+
+        if (DataAccess.HasStorage)
+        {
+            await PersistWorkingBpmIfExistingAsync(_activeExercise.Id, _workingBpm);
+        }
+    }
+
+    private async Task PersistWorkingBpmIfExistingAsync(string exerciseId, int bpm)
+    {
+        var list = await DataAccess.GetExerciseProgressListAsync();
+        var persisted = list.FirstOrDefault(p => string.Equals(p.ExerciseId, exerciseId, StringComparison.OrdinalIgnoreCase));
+        if (persisted is not null)
+        {
+            persisted.CurrentWorkingBpm = bpm;
+            await DataAccess.UpsertExerciseProgressAsync(persisted);
+            _progressByExerciseId[exerciseId] = persisted;
+            _activeProgress = persisted;
+        }
+    }
+
+    private async Task ToggleSyncedMetronomeAsync()
+    {
+        if (_metronomeController is null || _activeExercise is null)
+        {
+            return;
+        }
+
+        if (!_metronomeController.IsPlaying)
+        {
+            SyncMetronomeToExercise(_activeExercise, _workingBpm);
+        }
+
+        await _metronomeController.TogglePlaybackAsync();
+    }
+
+    private async Task PreviewActivePatternAsync()
+    {
+        if (_activeExercise is null || !AudioBridge.HasAudioOutput)
+        {
+            return;
+        }
+
+        var freqs = BuildPreviewFrequencies(_activeExercise);
+        if (freqs.Count == 0)
+        {
+            _statusMessage = "Для этого упражнения нет мелодической табулатуры — используйте метроном и схему аккорда.";
+            return;
+        }
+
+        var beatSec = 60.0 / Math.Clamp(_workingBpm, 30, 260);
+        var interval = Math.Clamp(beatSec * 0.5, 0.16, 0.65);
+        await AudioBridge.PreviewFrequenciesSequenceAsync(freqs, interval);
+    }
+
+    private async Task PreviewSingleChordAsync(Chord chord)
+    {
+        if (chord.PrimaryShape is not null)
+        {
+            await AudioBridge.PreviewChordShapeAsync(chord, chord.PrimaryShape);
+        }
+    }
+
+    private async Task SelectAndPreviewStepAsync(int stepIndex)
+    {
+        _selectedStepIndex = stepIndex;
+        if (_activeExercise is null || !AudioBridge.HasAudioOutput)
+        {
+            return;
+        }
+
+        var step = SelectedStep;
+        if (step is null)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(step.ChordSymbol))
+        {
+            var chord = DefaultChordCatalog.FindBySymbol(step.ChordSymbol);
+            if (chord?.PrimaryShape is not null)
+            {
+                await AudioBridge.PreviewChordShapeAsync(chord, chord.PrimaryShape);
+            }
+
+            return;
+        }
+
+        if (!step.IsMuted && step.StringNumber is >= 1 and <= 6 && step.Fret >= 0)
+        {
+            var hz = Tuning.Standard.GetFrequencyHz(step.StringNumber, step.Fret);
+            await AudioBridge.PreviewNoteHzAsync(hz);
+        }
+    }
+
+    private void MoveSelectedStep(int delta)
+    {
+        if (_activeExercise is null || _activeExercise.Steps.Count == 0)
+        {
+            return;
+        }
+
+        var count = _activeExercise.Steps.Count;
+        _selectedStepIndex = ((_selectedStepIndex + delta) % count + count) % count;
+    }
+
+    private async Task RecordAssessmentAsync(ExerciseSelfAssessment assessment)
+    {
+        if (_activeExercise is null || _activeProgress is null || _isSaving)
+        {
+            return;
+        }
+
+        _isSaving = true;
+        _highlightAssessment = false;
+        _statusMessage = null;
+
+        try
+        {
+            var duration = Math.Max(1, _elapsedSeconds);
+            var evaluation = _progressionService.EvaluateRun(
+                _activeUserId,
+                _activeExercise,
+                _activeProgress,
+                assessment,
+                _workingBpm,
+                duration,
+                VerificationMethod.ManualConfirmation,
+                _activeSession?.Id);
+
+            _lastEvaluation = evaluation;
+            _activeProgress = evaluation.UpdatedProgress;
+            _progressByExerciseId[_activeExercise.Id] = _activeProgress;
+
+            if (_activeSession is not null)
+            {
+                _activeSession.TotalAttempts++;
+                if (assessment == ExerciseSelfAssessment.CleanAndEasy)
+                {
+                    _activeSession.SuccessfulAttempts++;
+                }
+            }
+
+            await DataAccess.RecordAttemptAsync(evaluation.Attempt);
+
+            if (DataAccess.HasStorage)
+            {
+                var list = await DataAccess.GetExerciseProgressListAsync();
+                var dbRow = list.FirstOrDefault(p => string.Equals(p.ExerciseId, _activeExercise.Id, StringComparison.OrdinalIgnoreCase));
+                if (dbRow is not null)
+                {
+                    dbRow.CurrentWorkingBpm = _workingBpm;
+                    dbRow.BestCleanBpm = Math.Max(dbRow.BestCleanBpm, evaluation.UpdatedProgress.BestCleanBpm);
+                    dbRow.ConsecutiveCleanRuns = evaluation.UpdatedProgress.ConsecutiveCleanRuns;
+                    dbRow.LastAssessment = evaluation.UpdatedProgress.LastAssessment;
+                    dbRow.LastPracticedAtUtc = evaluation.UpdatedProgress.LastPracticedAtUtc;
+                    await DataAccess.UpsertExerciseProgressAsync(dbRow);
+                    _activeProgress = dbRow;
+                    _progressByExerciseId[_activeExercise.Id] = dbRow;
+                }
+            }
+
+            _elapsedSeconds = 0;
+            _isPaused = true;
+            _metronomeController?.Stop();
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private async Task ApplyRecommendedBpmAsync(int newBpm)
+    {
+        if (_activeExercise is null || _activeProgress is null || _isSaving)
+        {
+            return;
+        }
+
+        _isSaving = true;
+        try
+        {
+            _progressionService.ApplySuggestedBpm(_activeProgress, newBpm);
+            _workingBpm = _activeProgress.CurrentWorkingBpm;
+            _metronomeController?.SetBpm(_workingBpm);
+            await DataAccess.UpsertExerciseProgressAsync(_activeProgress);
+
+            _lastEvaluation = null;
+            _statusMessage = $"Рабочий темп обновлён: {_workingBpm} BPM. Можно начинать следующий подход.";
+            _isPaused = false;
+        }
+        finally
+        {
+            _isSaving = false;
+        }
+    }
+
+    private void TogglePause() => _isPaused = !_isPaused;
+
+    private void RepeatApproach()
+    {
+        _elapsedSeconds = 0;
+        _isPaused = false;
+        _highlightAssessment = false;
+        _lastEvaluation = null;
+        _statusMessage = "Таймер подхода сброшен — начните новый чистый проход.";
+    }
+
+    private async Task SkipToNextExerciseAsync()
+    {
+        var pool = FilteredExercises;
+        if (pool.Count == 0)
+        {
+            return;
+        }
+
+        if (_activeExercise is null)
+        {
+            await OpenExerciseAsync(pool[0]);
+            return;
+        }
+
+        var currentIdx = -1;
+        for (var i = 0; i < pool.Count; i++)
+        {
+            if (string.Equals(pool[i].Id, _activeExercise.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                currentIdx = i;
+                break;
+            }
+        }
+
+        var nextIdx = (currentIdx + 1) % pool.Count;
+        await OpenExerciseAsync(pool[nextIdx]);
+    }
+
+    private void ToggleHint() => _showHint = !_showHint;
+
+    private async Task HandleFinishActionAsync()
+    {
+        _isPaused = true;
+        _metronomeController?.Stop();
+
+        if (_lastEvaluation is not null || _highlightAssessment || _elapsedSeconds == 0)
+        {
+            await CloseExerciseAsync();
+            return;
+        }
+
+        _highlightAssessment = true;
+        _statusMessage = "Подход остановлен. Выберите самооценку ниже, чтобы сохранить результат, или нажмите «Завершить» ещё раз для выхода.";
+    }
+
+    private void StartTimerLoop()
+    {
+        _timerCts = new CancellationTokenSource();
+        var token = _timerCts.Token;
+        _timerLoopTask = RunTimerLoopAsync(token);
+    }
+
+    private async Task RunTimerLoopAsync(CancellationToken token)
+    {
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                if (!_isPaused && _activeExercise is not null)
+                {
+                    _elapsedSeconds++;
+                    await InvokeAsync(StateHasChanged);
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // Normal teardown
+        }
+    }
+
+    private async Task StopTimerLoopAsync()
+    {
+        if (_timerCts is not null)
+        {
+            await _timerCts.CancelAsync();
+            _timerCts.Dispose();
+            _timerCts = null;
+        }
+
+        if (_timerLoopTask is not null)
+        {
+            try
+            {
+                await _timerLoopTask;
+            }
+            catch (OperationCanceledException)
+            {
+                // Ignored
+            }
+
+            _timerLoopTask = null;
+        }
+    }
+
+    private async Task FinalizeSessionAsync()
+    {
+        if (_activeSession is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var now = DateTimeOffset.UtcNow;
+            _activeSession.EndedAtUtc = now;
+            _activeSession.ActiveDurationSeconds = Math.Max(0, (int)(now - _activeSession.StartedAtUtc).TotalSeconds);
+            await DataAccess.UpdateSessionAsync(_activeSession);
+        }
+        catch
+        {
+            // Ignore storage teardown issues during disposal
+        }
+        finally
+        {
+            _activeSession = null;
+        }
+    }
+
+    private void HandleMetronomeStateChanged() => InvokeAsync(StateHasChanged);
+
+    private IReadOnlyList<FretboardMarker> BuildFretboardMarkers(Exercise exercise)
+    {
+        var byPosition = new Dictionary<(int StringNumber, int Fret), FretboardMarker>();
+        var selected = SelectedStep;
+
+        for (var i = 0; i < exercise.Steps.Count; i++)
+        {
+            var step = exercise.Steps[i];
+            if (step.IsMuted || step.StringNumber is < 1 or > 6 || step.Fret < 0)
+            {
+                continue;
+            }
+
+            var key = (step.StringNumber, step.Fret);
+            var isCurrent = selected is not null && i == _selectedStepIndex;
+            var label = step.Finger != FingerNumber.None
+                ? FormatFinger(step.Finger)
+                : step.StepIndex.ToString(CultureInfo.InvariantCulture);
+
+            if (!byPosition.TryGetValue(key, out var existing) || isCurrent)
+            {
+                byPosition[key] = new FretboardMarker(
+                    step.StringNumber,
+                    step.Fret,
+                    isCurrent ? FretboardMarkerState.Target : FretboardMarkerState.Played,
+                    label);
+            }
+        }
+
+        return byPosition.Values.ToArray();
+    }
+
+    private static (int StartFret, int EndFret) ComputeFretWindow(Exercise exercise)
+    {
+        var frets = exercise.Steps
+            .Where(s => !s.IsMuted && s.StringNumber is >= 1 and <= 6 && s.Fret >= 0)
+            .Select(s => s.Fret)
+            .ToArray();
+
+        if (frets.Length == 0)
+        {
+            return (0, 5);
+        }
+
+        var min = frets.Min();
+        var max = frets.Max();
+        var start = min == 0 ? 0 : Math.Max(0, min - 1);
+        var end = Math.Max(start + 5, Math.Min(24, max + 1));
+        return (start, end);
+    }
+
+    private static IReadOnlyList<string> ExtractChordSymbols(Exercise exercise) => exercise.Steps
+        .Where(s => !string.IsNullOrWhiteSpace(s.ChordSymbol))
+        .Select(s => s.ChordSymbol!)
+        .Distinct(StringComparer.OrdinalIgnoreCase)
+        .ToArray();
+
+    private static IReadOnlyList<double> BuildPreviewFrequencies(Exercise exercise)
+    {
+        var list = new List<double>();
+        foreach (var step in exercise.Steps)
+        {
+            if (step.IsMuted)
+            {
+                continue;
+            }
+
+            if (step.StringNumber is >= 1 and <= 6 && step.Fret >= 0)
+            {
+                list.Add(Tuning.Standard.GetFrequencyHz(step.StringNumber, step.Fret));
+                continue;
+            }
+
+            if (!string.IsNullOrWhiteSpace(step.ChordSymbol))
+            {
+                var chord = DefaultChordCatalog.FindBySymbol(step.ChordSymbol);
+                var shape = chord?.PrimaryShape;
+                if (shape is not null)
+                {
+                    var chordFreqs = shape.GetFrequenciesHz(Tuning.Standard);
+                    if (chordFreqs.Count > 0)
+                    {
+                        list.Add(chordFreqs[0]);
+                    }
+                }
+            }
+        }
+
+        return list;
+    }
+
+    private static MetronomeTimeSignature ParseTimeSignature(string notation) => notation?.Trim() switch
+    {
+        "2/4" => MetronomeTimeSignature.TwoFour,
+        "3/4" => MetronomeTimeSignature.ThreeFour,
+        "4/4" => MetronomeTimeSignature.FourFour,
+        "5/4" => MetronomeTimeSignature.FiveFour,
+        "6/8" => MetronomeTimeSignature.SixEight,
+        "7/8" => MetronomeTimeSignature.SevenEight,
+        _ => MetronomeTimeSignature.FourFour
+    };
+
+    private static string GetCategoryLabel(ExerciseCategory category) => category switch
+    {
+        ExerciseCategory.FingerDexterity => "Развитие пальцев",
+        ExerciseCategory.RightHandTechnique => "Правая рука",
+        ExerciseCategory.HandSynchronization => "Синхронизация рук",
+        ExerciseCategory.Rhythm => "Ритм",
+        ExerciseCategory.ChordTechnique => "Аккордовая техника",
+        _ => category.ToString()
+    };
+
+    private static string FormatFinger(FingerNumber finger) => finger switch
+    {
+        FingerNumber.Thumb => "Б",
+        FingerNumber.Index => "1",
+        FingerNumber.Middle => "2",
+        FingerNumber.Ring => "3",
+        FingerNumber.Pinky => "4",
+        _ => string.Empty
+    };
+
+    private static string FormatSeconds(int totalSeconds)
+    {
+        var clamped = Math.Max(0, totalSeconds);
+        return $"{clamped / 60:00}:{clamped % 60:00}";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_metronomeController is not null)
+        {
+            _metronomeController.StateChanged -= HandleMetronomeStateChanged;
+        }
+
+        await StopTimerLoopAsync();
+        await FinalizeSessionAsync();
+    }
+}

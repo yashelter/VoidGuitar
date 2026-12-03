@@ -1,0 +1,520 @@
+@page "/prototype"
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Audio.Abstractions
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Tablature
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components.Svg
+@using VoidGuitar.UI.Components.Tablature
+@using VoidGuitar.UI.Tablature
+@implements IAsyncDisposable
+
+<div class="vg-page">
+    <header class="vg-page-header">
+        <div>
+            <h1 class="vg-page-title">Диагностика звука, табулатур и каркаса (Этап 0 / T0.7)</h1>
+            <p class="vg-page-subtitle">
+                Живой и симулированный конвейер: микрофон / аудиоинтерфейс, уровень dBFS, калибровка шума, YIN-тюнер, Chroma-верификатор аккордов, латентность DSP и офлайн-плеер AlphaTab.
+            </p>
+        </div>
+        <span class="vg-badge is-accent">@Diagnostics.Snapshot.SourceLabel</span>
+    </header>
+
+    <div class="vg-workspace-grid">
+        @* 1. Input Source & Simulation Controls *@
+        <section class="vg-card">
+            <h2 class="vg-card-title">1. Аудиовход и симулятор гитары</h2>
+
+            <div class="vg-list-row">
+                <span>Статус драйвера: <strong class="vg-mono">@Diagnostics.ExternalStatus</strong></span>
+                <span class="vg-badge @(Diagnostics.HasExternalAudioInput ? "is-success" : null)">
+                    @(Diagnostics.HasExternalAudioInput ? "Нативный ввод подключён" : "Режим симулятора")
+                </span>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(Diagnostics.LastError))
+            {
+                <div class="vg-list-row" style="border-color: var(--vg-danger); color: var(--vg-danger);">
+                    <span>@Diagnostics.LastError</span>
+                </div>
+            }
+
+            @if (Diagnostics.AvailableDevices.Count > 0)
+            {
+                <div class="vg-chip-group">
+                    @foreach (var dev in Diagnostics.AvailableDevices)
+                    {
+                        var isSelected = Diagnostics.SelectedExternalDeviceId == dev.Id;
+                        var isAsio = dev.Kind == AudioDeviceKind.Asio;
+                        var kindBadge = isAsio
+                            ? "[ASIO]"
+                            : dev.Kind == AudioDeviceKind.Simulated
+                                ? "[SIM]"
+                                : "[WASAPI]";
+                        <button type="button"
+                                class="vg-chip @(isSelected ? "is-selected" : null)"
+                                style="display: inline-flex; align-items: center; gap: 0.4rem;"
+                                @onclick="() => Diagnostics.SelectExternalDeviceAsync(dev.Id)">
+                            <span class="vg-badge @(isAsio ? "is-accent" : null) vg-mono" style="padding: 0.1rem 0.4rem; font-size: 0.75rem;">@kindBadge</span>
+                            <span>@dev.Name</span>
+                        </button>
+                    }
+                </div>
+            }
+
+            <div class="vg-btn-row">
+                @if (Diagnostics.HasExternalAudioInput)
+                {
+                    @if (Diagnostics.ExternalStatus == AudioInputStatus.Running)
+                    {
+                        <button type="button" class="vg-btn vg-btn-danger" @onclick="() => Diagnostics.StopLiveInputAsync()">
+                            Остановить микрофон
+                        </button>
+                    }
+                    else
+                    {
+                        <button type="button" class="vg-btn vg-btn-primary" @onclick="() => Diagnostics.StartLiveInputAsync()">
+                            Запустить живой вход
+                        </button>
+                    }
+
+                    <button type="button" class="vg-btn" @onclick="() => Diagnostics.RefreshDevicesAsync()">
+                        Обновить устройства
+                    </button>
+                }
+
+                <button type="button" class="vg-btn" @onclick="() => Diagnostics.BeginNoiseFloorCalibration()">
+                    Калибровать шум (3 сек)
+                </button>
+            </div>
+
+            <div class="vg-list-row">
+                <span>Шум комнаты: <strong class="vg-mono">@($"{Diagnostics.Snapshot.NoiseFloorDb:F1} dBFS")</strong></span>
+                <span>Порог Noise Gate: <strong class="vg-mono">@($"{Diagnostics.Snapshot.NoiseGateDb:F1} dBFS")</strong></span>
+            </div>
+
+            <div>
+                <div class="vg-card-muted" style="margin-bottom: 0.35rem;">Подать тестовый сигнал в DSP:</div>
+                <div class="vg-chip-group">
+                    <button type="button" class="vg-chip" @onclick='() => Diagnostics.InjectSimulatedNoteAsync("E2", 82.41)'>Нота E2 (82.4 Hz)</button>
+                    <button type="button" class="vg-chip" @onclick='() => Diagnostics.InjectSimulatedNoteAsync("A2", 110.0)'>Нота A2 (110 Hz)</button>
+                    <button type="button" class="vg-chip" @onclick='() => Diagnostics.InjectSimulatedNoteAsync("E4", 329.63)'>Нота E4 (329.6 Hz)</button>
+                    @foreach (var chord in QuickSimChords)
+                    {
+                        <button type="button" class="vg-chip" @onclick="() => Diagnostics.InjectSimulatedChordAsync(chord)">Аккорд @chord</button>
+                    }
+                    <button type="button" class="vg-chip" @onclick="() => Diagnostics.InjectSimulatedNoiseAsync()">Шум / Слабый</button>
+                </div>
+            </div>
+        </section>
+
+        @* 2. Signal Level, YIN Pitch & DSP Latency *@
+        <section class="vg-card">
+            <h2 class="vg-card-title">2. Уровень dBFS, нота (YIN) и задержка DSP</h2>
+
+            @{
+                var snap = Diagnostics.Snapshot;
+                var rmsPct = Math.Clamp((snap.Level.RmsDb + 80.0) / 80.0 * 100.0, 0.0, 100.0);
+            }
+
+            <div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.3rem;">
+                    <span class="vg-mono">RMS: <strong>@($"{snap.Level.RmsDb:F1} dBFS")</strong></span>
+                    <span class="vg-mono">Peak: <strong>@($"{snap.Level.PeakDb:F1} dBFS")</strong></span>
+                    @if (snap.Level.Clipping)
+                    {
+                        <span class="vg-badge is-danger">ПЕРЕГРУЗ</span>
+                    }
+                </div>
+                <div class="vg-meter-track" role="progressbar" aria-valuenow="@((int)rmsPct)" aria-valuemin="0" aria-valuemax="100">
+                    <div class="vg-meter-fill @(snap.Level.Clipping ? "is-clip" : null)" style="width: @($"{rmsPct:F1}%")"></div>
+                </div>
+            </div>
+
+            <div class="vg-diag-pitch-row">
+                <div>
+                    <div class="vg-hero-token vg-mono">@(snap.Pitch.HasPitch ? snap.Pitch.NoteName : "--")</div>
+                    <div class="vg-card-muted vg-mono">
+                        @(snap.Pitch.HasPitch
+                            ? $"{snap.Pitch.FrequencyHz:F2} Hz · {snap.Pitch.CentsOffset:+0.0;-0.0;0.0} ¢"
+                            : "Одиночная нота не выделена")
+                    </div>
+                </div>
+                <div style="display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-end;">
+                    <span class="vg-badge vg-mono">Уверенность YIN: @($"{snap.Pitch.Confidence * 100f:F0}%")</span>
+                    <span class="vg-badge is-accent vg-mono">Задержка DSP: @($"{snap.ProcessingLatencyMs:F2} мс")</span>
+                    @if (snap.IsNewOnset)
+                    {
+                        <span class="vg-badge is-success">Атака (Onset)</span>
+                    }
+                    else if (snap.SuppressedByBlanking)
+                    {
+                        <span class="vg-badge is-warning">Бланкировано кликом</span>
+                    }
+                </div>
+            </div>
+
+            <div class="vg-chroma-box">
+                <div class="vg-card-muted" style="margin-bottom: 0.35rem;">12-мерный вектор Chroma (C – B):</div>
+                <div class="vg-chroma-grid">
+                    @for (var pc = 0; pc < 12; pc++)
+                    {
+                        var val = pc < snap.ChromaBins.Length ? snap.ChromaBins[pc] : 0f;
+                        var heightPct = Math.Clamp(val * 100f, 3f, 100f);
+                        <div class="vg-chroma-col">
+                            <div class="vg-chroma-bar-wrap">
+                                <div class="vg-chroma-bar" style="height: @($"{heightPct:F0}%")"></div>
+                            </div>
+                            <span class="vg-chroma-label">@ChromaLabels[pc]</span>
+                        </div>
+                    }
+                </div>
+            </div>
+        </section>
+
+        @* 3. Polyphonic Chord Recognition + SVG Chord Diagram *@
+        <section class="vg-card vg-span-full">
+            <h2 class="vg-card-title">3. Распознавание аккорда (Chroma + Верификатор)</h2>
+
+            <div class="vg-diag-chord-layout">
+                <div style="display: flex; flex-direction: column; gap: 0.75rem; flex: 1 1 320px;">
+                    <div>
+                        <div class="vg-card-muted" style="margin-bottom: 0.35rem;">Ожидаемый аккорд:</div>
+                        <div class="vg-chip-group">
+                            @foreach (var targetName in TargetChords)
+                            {
+                                var selected = string.Equals(Diagnostics.TargetChordName, targetName, StringComparison.OrdinalIgnoreCase);
+                                <button type="button"
+                                        class="vg-chip @(selected ? "is-selected" : null)"
+                                        @onclick="() => Diagnostics.SetTargetChord(targetName)">
+                                    @targetName
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="vg-btn-row">
+                        <button type="button"
+                                class="vg-chip @(Diagnostics.VerificationMode == ChordVerificationMode.Fast ? "is-selected" : null)"
+                                @onclick="() => Diagnostics.SetVerificationMode(ChordVerificationMode.Fast)">
+                            Быстрая проверка (Fast)
+                        </button>
+                        <button type="button"
+                                class="vg-chip @(Diagnostics.VerificationMode == ChordVerificationMode.Strict ? "is-selected" : null)"
+                                @onclick="() => Diagnostics.SetVerificationMode(ChordVerificationMode.Strict)">
+                            Строгая проверка (Strict)
+                        </button>
+                    </div>
+
+                    @{
+                        var res = snap.Chord;
+                        var statusBadgeClass = res.Status switch
+                        {
+                            ChordRecognitionStatus.Confirmed => "is-success",
+                            ChordRecognitionStatus.WrongChord => "is-danger",
+                            ChordRecognitionStatus.LowConfidence => "is-warning",
+                            _ => string.Empty
+                        };
+                    }
+
+                    <div class="vg-list-row" style="flex-wrap: wrap;">
+                        <div>
+                            <div class="vg-card-muted">Результат распознавания</div>
+                            <strong style="font-size: 1.25rem;" class="vg-mono">
+                                @(res.RecognizedChordName ?? "—")
+                            </strong>
+                            <span class="vg-card-muted"> (@res.Reason)</span>
+                        </div>
+                        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                            <span class="vg-badge @statusBadgeClass">@res.Status</span>
+                            <span class="vg-badge vg-mono">Confidence: @($"{res.Confidence * 100f:F0}%")</span>
+                            <span class="vg-badge vg-mono">Cosine: @($"{res.CosineSimilarity:F2}")</span>
+                        </div>
+                    </div>
+                </div>
+
+                @if (DefaultChordCatalog.FindBySymbol(Diagnostics.TargetChordName) is { } targetChordModel)
+                {
+                    <div style="flex: 0 0 auto; display: flex; justify-content: center;">
+                        <ChordDiagramSvg Chord="targetChordModel" ShowTitle="true" />
+                    </div>
+                }
+            </div>
+        </section>
+
+        @* 4. Offline AlphaTab Player + ITablatureParserService *@
+        <section class="vg-card vg-span-full">
+            <h2 class="vg-card-title">4. Офлайн-проигрыватель табулатур AlphaTab + C# парсер</h2>
+
+            <div class="vg-btn-row" style="align-items: center;">
+                <button type="button"
+                        class="vg-chip @(_activeSampleUrl == SampleEtudeUrl && _uploadedScoreBytes is null ? "is-selected" : null)"
+                        @onclick="() => SelectBuiltInSampleAsync(SampleEtudeUrl, SampleEtudeTitle)">
+                    Этюд Am–C–G–Em
+                </button>
+                <button type="button"
+                        class="vg-chip @(_activeSampleUrl == SampleChromaticUrl && _uploadedScoreBytes is null ? "is-selected" : null)"
+                        @onclick="() => SelectBuiltInSampleAsync(SampleChromaticUrl, SampleChromaticTitle)">
+                    Хроматическая разминка 1–2–3–4
+                </button>
+                <label class="vg-btn" style="cursor: pointer;">
+                    <span>Загрузить .gp / .musicxml</span>
+                    <InputFile OnChange="HandleTabFileSelectedAsync"
+                               accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex"
+                               style="display: none;" />
+                </label>
+            </div>
+
+            @if (_parsedMetadata is not null)
+            {
+                <div class="vg-list-row" style="flex-wrap: wrap;">
+                    <span><strong>@_parsedMetadata.Title</strong> (@_parsedMetadata.Artist)</span>
+                    <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                        <span class="vg-badge vg-mono">@_parsedMetadata.InitialTempoBpm BPM</span>
+                        <span class="vg-badge vg-mono">@_parsedMetadata.TimeSignature</span>
+                        <span class="vg-badge vg-mono">@_parsedMetadata.TotalBars тактов</span>
+                        <span class="vg-badge">@_parsedMetadata.Tracks.Count дорожек</span>
+                        @if (_parsedMetadata.DetectedChords.Count > 0)
+                        {
+                            <span class="vg-badge is-accent">Аккорды: @string.Join(", ", _parsedMetadata.DetectedChords)</span>
+                        }
+                    </div>
+                </div>
+            }
+
+            @if (!string.IsNullOrWhiteSpace(_tabParseError))
+            {
+                <div class="vg-list-row" style="border-color: var(--vg-danger); color: var(--vg-danger);">
+                    <span>@_tabParseError</span>
+                </div>
+            }
+
+            <AlphaTabPlayer ScoreUrl="@(_uploadedScoreBytes is null ? _activeSampleUrl : null)"
+                            ScoreData="@_uploadedScoreBytes" />
+        </section>
+
+        @* 5. T1.3 Shell & PracticeActionBar Verification *@
+        <section class="vg-card">
+            <h2 class="vg-card-title">5. Каркас, тема и сохранность состояния (T1.3)</h2>
+            <ThemeSwitcher />
+            <div class="vg-list-row">
+                <span>Аккорд: <strong>@CurrentChord</strong> · Повторов: <strong class="vg-mono">@RepCount</strong> · Подсказка: <strong>@HintLevel/5</strong></span>
+                <button type="button" class="vg-btn" @onclick="IncrementRep">+1 повтор</button>
+            </div>
+            <div class="vg-btn-row">
+                <button type="button" class="vg-btn" @onclick="() => Overlay?.OpenMetronome()">
+                    <UiIcon Name="metronome" Size="18" />
+                    <span>Открыть метроном</span>
+                </button>
+                <button type="button" class="vg-btn" @onclick="() => Overlay?.OpenTuner()">
+                    <UiIcon Name="tuner" Size="18" />
+                    <span>Открыть тюнер</span>
+                </button>
+            </div>
+        </section>
+
+        <section class="vg-card">
+            <h2 class="vg-card-title">Панель быстрых действий (Spec 14.5)</h2>
+            <PracticeActionBar IsPaused="IsPaused"
+                               HintLabel="@(HintLevel > 0 ? $"Подсказка ({HintLevel}/5)" : "Подсказка")"
+                               DisableHint="HintLevel >= 5"
+                               OnPause="HandlePause"
+                               OnRepeat="HandleRepeat"
+                               OnSkip="HandleSkip"
+                               OnHint="HandleHint"
+                               OnFinish="HandleFinish" />
+            <div class="vg-log-list" aria-live="polite">
+                @if (_actionLog.Count == 0)
+                {
+                    <div>Нажмите любую кнопку панели для проверки отклика...</div>
+                }
+                else
+                {
+                    @foreach (var entry in _actionLog)
+                    {
+                        <div>@entry</div>
+                    }
+                }
+            </div>
+        </section>
+    </div>
+</div>
+
+@code {
+    private const string SampleEtudeUrl = "_content/VoidGuitar.UI/samples/am-c-g-em-etude.musicxml";
+    private const string SampleEtudeTitle = "am-c-g-em-etude.musicxml";
+    private const string SampleChromaticUrl = "_content/VoidGuitar.UI/samples/chromatic-warmup-etude.musicxml";
+    private const string SampleChromaticTitle = "chromatic-warmup-etude.musicxml";
+
+    private static readonly string[] ChromaLabels = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    private static readonly string[] QuickSimChords = ["Am", "C", "G", "Dm", "F", "A", "Em"];
+    private static readonly string[] TargetChords = ["Am", "C", "G", "Dm", "F", "A", "E", "Em", "D", "Bm", "G7", "Am7"];
+    private static readonly string[] DemoChords = ["Am", "C", "G", "Dm", "Em"];
+
+    [CascadingParameter] private ShellOverlayState? CascadedOverlayState { get; set; }
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private AudioDiagnosticsController? _diagnostics;
+    private bool _ownsDiagnostics;
+    private ITablatureParserService? _parser;
+
+    private string _activeSampleUrl = SampleEtudeUrl;
+    private byte[]? _uploadedScoreBytes;
+    private TablatureMetadata? _parsedMetadata;
+    private string? _tabParseError;
+
+    private int _chordIndex;
+    private readonly List<string> _actionLog = [];
+    private int RepCount { get; set; }
+    private int HintLevel { get; set; }
+    private bool IsPaused { get; set; }
+    private string CurrentChord => DemoChords[_chordIndex];
+
+    private ShellOverlayState? Overlay => CascadedOverlayState ?? Services.GetService<ShellOverlayState>();
+
+    private AudioDiagnosticsController Diagnostics
+    {
+        get
+        {
+            if (_diagnostics is not null)
+            {
+                return _diagnostics;
+            }
+
+            var resolved = Services.GetService<AudioDiagnosticsController>();
+            if (resolved is not null)
+            {
+                _diagnostics = resolved;
+                _ownsDiagnostics = false;
+            }
+            else
+            {
+                _diagnostics = new AudioDiagnosticsController(Services);
+                _ownsDiagnostics = true;
+            }
+
+            _diagnostics.StateChanged += HandleDiagnosticsChanged;
+            return _diagnostics;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _parser = Services.GetService<ITablatureParserService>() ?? new AlphaTabParserService();
+        _ = Diagnostics;
+        await Diagnostics.RefreshDevicesAsync();
+    }
+
+    private Task SelectBuiltInSampleAsync(string url, string label)
+    {
+        _uploadedScoreBytes = null;
+        _activeSampleUrl = url;
+        _tabParseError = null;
+        _parsedMetadata = new TablatureMetadata
+        {
+            Title = label,
+            Artist = "VoidGuitar Demo",
+            InitialTempoBpm = url == SampleEtudeUrl ? 80 : 90,
+            TimeSignatureNumerator = 4,
+            TimeSignatureDenominator = 4,
+            TotalBars = 4,
+            DetectedChords = url == SampleEtudeUrl ? ["Am", "C", "G", "Em"] : []
+        };
+        return Task.CompletedTask;
+    }
+
+    private async Task HandleTabFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        _tabParseError = null;
+        var file = args.File;
+        if (file is null)
+        {
+            return;
+        }
+
+        try
+        {
+            const long maxBytes = 10 * 1024 * 1024;
+            await using var stream = file.OpenReadStream(maxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            if (_parser is not null && _parser.IsSupportedExtension(file.Name))
+            {
+                _parsedMetadata = await _parser.ParseAsync(bytes, file.Name);
+            }
+
+            _uploadedScoreBytes = bytes;
+        }
+        catch (Exception ex)
+        {
+            _tabParseError = $"Ошибка разбора табулатуры: {ex.Message}";
+        }
+    }
+
+    private void IncrementRep()
+    {
+        RepCount++;
+        LogAction($"Повтор #{RepCount} для {CurrentChord}");
+    }
+
+    private void HandlePause()
+    {
+        IsPaused = !IsPaused;
+        LogAction(IsPaused ? "Пауза тренировки" : "Тренировка продолжена");
+    }
+
+    private void HandleRepeat()
+    {
+        HintLevel = 0;
+        LogAction($"Повтор задания ({CurrentChord})");
+    }
+
+    private void HandleSkip()
+    {
+        _chordIndex = (_chordIndex + 1) % DemoChords.Length;
+        HintLevel = 0;
+        LogAction($"Пропуск → {CurrentChord}");
+    }
+
+    private void HandleHint()
+    {
+        if (HintLevel < 5)
+        {
+            HintLevel++;
+            LogAction($"Подсказка {HintLevel}/5 для {CurrentChord}");
+        }
+    }
+
+    private void HandleFinish()
+    {
+        IsPaused = false;
+        LogAction($"Сессия завершена (повторов: {RepCount})");
+    }
+
+    private void LogAction(string message)
+    {
+        _actionLog.Insert(0, $"[{DateTime.Now:HH:mm:ss}] {message}");
+        if (_actionLog.Count > 8)
+        {
+            _actionLog.RemoveAt(_actionLog.Count - 1);
+        }
+    }
+
+    private void HandleDiagnosticsChanged() => InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_diagnostics is not null)
+        {
+            _diagnostics.StateChanged -= HandleDiagnosticsChanged;
+            if (_ownsDiagnostics)
+            {
+                await _diagnostics.DisposeAsync();
+            }
+        }
+    }
+}

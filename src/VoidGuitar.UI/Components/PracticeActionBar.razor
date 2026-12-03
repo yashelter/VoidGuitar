@@ -1,0 +1,169 @@
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+
+<div class="vg-action-bar" role="toolbar" aria-label="Панель управления тренировкой">
+    @if (ShowPause)
+    {
+        <button type="button"
+                class="vg-action-btn @(IsPaused ? "is-active" : null)"
+                disabled="@DisablePause"
+                aria-pressed="@IsPaused"
+                data-vg-shortcut="space"
+                @onclick="HandlePauseAsync">
+            <UiIcon Name="@(IsPaused ? "play" : "pause")" Size="18" />
+            <span>@(IsPaused ? ResumeLabel : PauseLabel)</span>
+            <kbd class="vg-kbd-badge" aria-hidden="true">Space</kbd>
+        </button>
+    }
+
+    @if (ShowRepeat)
+    {
+        <button type="button"
+                class="vg-action-btn"
+                disabled="@DisableRepeat"
+                data-vg-shortcut="r"
+                @onclick="HandleRepeatAsync">
+            <UiIcon Name="repeat" Size="18" />
+            <span>Повтор</span>
+            <kbd class="vg-kbd-badge" aria-hidden="true">R</kbd>
+        </button>
+    }
+
+    @if (ShowSkip)
+    {
+        <button type="button"
+                class="vg-action-btn"
+                disabled="@DisableSkip"
+                data-vg-shortcut="s"
+                @onclick="HandleSkipAsync">
+            <UiIcon Name="skip" Size="18" />
+            <span>Пропуск</span>
+            <kbd class="vg-kbd-badge" aria-hidden="true">S</kbd>
+        </button>
+    }
+
+    @if (ShowHint)
+    {
+        <button type="button"
+                class="vg-action-btn"
+                disabled="@DisableHint"
+                data-vg-shortcut="h"
+                @onclick="HandleHintAsync">
+            <UiIcon Name="hint" Size="18" />
+            <span>@HintLabel</span>
+            <kbd class="vg-kbd-badge" aria-hidden="true">H</kbd>
+        </button>
+    }
+
+    @if (ShowMetronome)
+    {
+        <button type="button"
+                class="vg-action-btn @(EffectiveMetronomeActive ? "is-active" : null)"
+                disabled="@DisableMetronome"
+                aria-pressed="@EffectiveMetronomeActive"
+                data-vg-shortcut="m"
+                @onclick="HandleMetronomeAsync">
+            <UiIcon Name="metronome" Size="18" />
+            <span>@MetronomeLabel</span>
+            <kbd class="vg-kbd-badge" aria-hidden="true">M</kbd>
+        </button>
+    }
+
+    @if (ShowFinish)
+    {
+        <button type="button"
+                class="vg-action-btn is-finish"
+                disabled="@DisableFinish"
+                @onclick="HandleFinishAsync">
+            <UiIcon Name="finish" Size="18" />
+            <span>Стоп</span>
+        </button>
+    }
+</div>
+
+@code {
+    [CascadingParameter]
+    private ShellOverlayState? CascadedOverlayState { get; set; }
+
+    [Inject]
+    private IServiceProvider Services { get; set; } = default!;
+
+    [Parameter] public bool IsPaused { get; set; }
+    [Parameter] public bool? IsMetronomeActive { get; set; }
+
+    [Parameter] public string PauseLabel { get; set; } = "Пауза";
+    [Parameter] public string ResumeLabel { get; set; } = "Старт";
+    [Parameter] public string HintLabel { get; set; } = "Подсказка";
+    [Parameter] public string MetronomeLabel { get; set; } = "Метр";
+
+    [Parameter] public bool ShowPause { get; set; } = true;
+    [Parameter] public bool ShowRepeat { get; set; } = true;
+    [Parameter] public bool ShowSkip { get; set; } = true;
+    [Parameter] public bool ShowHint { get; set; } = true;
+    [Parameter] public bool ShowMetronome { get; set; } = true;
+    [Parameter] public bool ShowFinish { get; set; } = true;
+
+    [Parameter] public bool DisablePause { get; set; }
+    [Parameter] public bool DisableRepeat { get; set; }
+    [Parameter] public bool DisableSkip { get; set; }
+    [Parameter] public bool DisableHint { get; set; }
+    [Parameter] public bool DisableMetronome { get; set; }
+    [Parameter] public bool DisableFinish { get; set; }
+
+    [Parameter] public EventCallback OnPause { get; set; }
+    [Parameter] public EventCallback OnRepeat { get; set; }
+    [Parameter] public EventCallback OnSkip { get; set; }
+    [Parameter] public EventCallback OnHint { get; set; }
+    [Parameter] public EventCallback OnMetronome { get; set; }
+    [Parameter] public EventCallback OnFinish { get; set; }
+
+    private ShellOverlayState? _overlayState;
+
+    private bool EffectiveMetronomeActive =>
+        IsMetronomeActive ?? (_overlayState is not null && (_overlayState.IsMetronomeOpen || _overlayState.MetronomeIsActive));
+
+    protected override void OnParametersSet()
+    {
+        var resolved = CascadedOverlayState ?? Services.GetService<ShellOverlayState>();
+        if (!ReferenceEquals(_overlayState, resolved))
+        {
+            if (_overlayState is not null)
+            {
+                _overlayState.Changed -= HandleOverlayChanged;
+            }
+
+            _overlayState = resolved;
+            if (_overlayState is not null)
+            {
+                _overlayState.Changed += HandleOverlayChanged;
+            }
+        }
+    }
+
+    private Task HandlePauseAsync() => OnPause.HasDelegate ? OnPause.InvokeAsync() : Task.CompletedTask;
+    private Task HandleRepeatAsync() => OnRepeat.HasDelegate ? OnRepeat.InvokeAsync() : Task.CompletedTask;
+    private Task HandleSkipAsync() => OnSkip.HasDelegate ? OnSkip.InvokeAsync() : Task.CompletedTask;
+    private Task HandleHintAsync() => OnHint.HasDelegate ? OnHint.InvokeAsync() : Task.CompletedTask;
+    private Task HandleFinishAsync() => OnFinish.HasDelegate ? OnFinish.InvokeAsync() : Task.CompletedTask;
+
+    private async Task HandleMetronomeAsync()
+    {
+        if (OnMetronome.HasDelegate)
+        {
+            await OnMetronome.InvokeAsync();
+            return;
+        }
+
+        _overlayState?.ToggleMetronome();
+    }
+
+    private void HandleOverlayChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (_overlayState is not null)
+        {
+            _overlayState.Changed -= HandleOverlayChanged;
+        }
+    }
+}

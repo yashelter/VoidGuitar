@@ -1,0 +1,276 @@
+.vg-tabs {
+    display: inline-flex;
+    gap: 0.2rem;
+    padding: 0.2rem;
+    border-radius: var(--vg-radius-sm);
+    background-color: var(--vg-surface-subtle);
+    border: 1px solid var(--vg-border);
+    overflow-x: auto;
+}
+
+.vg-tab-btn {
+    min-height: 34px;
+    padding: 0.25rem 0.65rem;
+    border: none;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--vg-text-muted);
+    font-weight: 700;
+    font-size: 0.82rem;
+    white-space: nowrap;
+}
+
+.vg-tab-btn.is-active {
+    background-color: var(--vg-surface);
+    color: var(--vg-accent);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);
+}
+
+.vg-settings-tab-panel {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.vg-settings-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+}
+
+.vg-settings-banner {
+    padding: 0.8rem 0.95rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    font-weight: 700;
+}
+
+.vg-settings-banner.is-success {
+    border-color: var(--vg-success);
+    background-color: var(--vg-success-soft);
+}
+
+.vg-settings-banner.is-error {
+    border-color: var(--vg-danger);
+    background-color: var(--vg-danger-soft);
+}
+
+.vg-settings-banner.is-neutral {
+    border-color: var(--vg-warning);
+    background-color: var(--vg-warning-soft);
+}
+
+.vg-headphone-alert {
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-warning);
+    background-color: var(--vg-warning-soft);
+}
+
+.vg-field {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.vg-field-label {
+    font-size: 0.86rem;
+    font-weight: 700;
+    color: var(--vg-text-muted);
+}
+
+.vg-input {
+    width: 100%;
+    min-height: 46px;
+    padding: 0.5rem 0.75rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    color: var(--vg-text);
+    font-weight: 600;
+}
+
+.vg-badge-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.vg-audio-monitor-box,
+.vg-latency-box,
+.vg-chord-prefs-box,
+.vg-export-ready-box,
+.vg-import-box {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    padding: 0.85rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+}
+
+.vg-dbfs-track {
+    height: 14px;
+    border-radius: 999px;
+    overflow: hidden;
+    background-color: var(--vg-surface);
+    border: 1px solid var(--vg-border);
+}
+
+.vg-dbfs-fill {
+    height: 100%;
+    transition: width 0.08s linear;
+}
+
+.vg-dbfs-fill.is-ok {
+    background-color: var(--vg-success);
+}
+
+.vg-dbfs-fill.is-quiet {
+    background-color: var(--vg-warning);
+}
+
+.vg-dbfs-fill.is-clip {
+    background-color: var(--vg-danger);
+}
+
+.vg-sliders-grid,
+.vg-form-grid {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+}
+
+@media (min-width: 720px) {
+    .vg-sliders-grid,
+    .vg-form-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.vg-slider-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 0.7rem 0.85rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+}
+
+.vg-slider-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-weight: 700;
+}
+
+.vg-slider-card input[type="range"] {
+    width: 100%;
+    min-height: 36px;
+}
+
+.vg-toggle-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 44px;
+    padding: 0.45rem 0.75rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.vg-toggle-pill input {
+    width: 20px;
+    height: 20px;
+}
+
+.vg-chord-pref-chip.is-prioritized {
+    border-color: var(--vg-success);
+    background-color: var(--vg-success-soft);
+    color: var(--vg-success);
+}
+
+.vg-chord-pref-chip.is-excluded {
+    border-color: var(--vg-danger);
+    background-color: var(--vg-danger-soft);
+    color: var(--vg-danger);
+    opacity: 0.78;
+}
+
+.vg-danger-zone {
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    padding: 0.85rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-danger);
+    background-color: var(--vg-danger-soft);
+}
+
+.vg-asio-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    padding: 0.95rem 1rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-accent);
+    background-color: var(--vg-accent-soft);
+}
+
+.vg-asio-note {
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1px solid var(--vg-border);
+    background-color: var(--vg-surface);
+    font-size: 0.9rem;
+    color: var(--vg-text-muted);
+}
+
+.vg-live-check-strip {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.75rem;
+    padding: 0.85rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface);
+}
+
+@media (min-width: 720px) {
+    .vg-live-check-strip {
+        grid-template-columns: minmax(0, 1.5fr) minmax(210px, 0.85fr);
+        align-items: center;
+    }
+}
+
+.vg-live-note-box {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+    padding: 0.75rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+    text-align: center;
+}
+
+.vg-live-note-symbol {
+    font-size: 2.2rem;
+    font-weight: 900;
+    line-height: 1.05;
+    color: var(--vg-text);
+}

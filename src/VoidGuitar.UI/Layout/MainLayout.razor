@@ -1,0 +1,423 @@
+@using Microsoft.AspNetCore.Components.Routing
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio.Abstractions
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Storage
+@using VoidGuitar.Storage.Repositories
+@using VoidGuitar.UI.Audio
+@inherits LayoutComponentBase
+@implements IAsyncDisposable
+
+<div class="vg-shell" data-theme="@_themeState.DataThemeAttribute">
+    <aside class="vg-rail" aria-label="Основная навигация">
+        <div class="vg-rail-brand">
+            <span class="vg-brand-dot" aria-hidden="true">VG</span>
+            <div class="vg-rail-brand-title">VoidGuitar</div>
+        </div>
+
+        <nav class="vg-rail-nav">
+            @foreach (var item in NavigationCatalog.PrimarySections)
+            {
+                <NavLink class="vg-rail-link"
+                         href="@item.Href"
+                         Match="@(item.IsExactMatch ? NavLinkMatch.All : NavLinkMatch.Prefix)">
+                    <UiIcon Name="@item.IconKey" Size="20" />
+                    <span>@item.Title</span>
+                </NavLink>
+            }
+
+            <div class="vg-rail-divider" role="separator"></div>
+
+            @foreach (var item in NavigationCatalog.All.Where(i => i.IsSecondaryDiagnostic))
+            {
+                <NavLink class="vg-rail-link" href="@item.Href" Match="NavLinkMatch.Prefix">
+                    <UiIcon Name="@item.IconKey" Size="20" />
+                    <span>@item.Title</span>
+                </NavLink>
+            }
+        </nav>
+
+        <div class="vg-rail-footer">
+            <NavLink href="/settings" class="vg-audio-pill" title="Настройка аудиовхода и ASIO">
+                <div class="vg-audio-pill-top">
+                    <span class="vg-audio-dot @AudioIndicatorCss" aria-hidden="true"></span>
+                    <span class="vg-audio-pill-mode">@AudioModeLabel</span>
+                    <span class="vg-audio-pill-state">@AudioStateLabel</span>
+                </div>
+                <div class="vg-audio-pill-device">@AudioDeviceLabel</div>
+            </NavLink>
+
+            <button type="button"
+                    class="vg-btn"
+                    style="width: 100%; justify-content: space-between;"
+                    aria-label="Переключить тему оформления"
+                    @onclick="CycleThemeAsync">
+                <span style="display: inline-flex; align-items: center; gap: 0.5rem;">
+                    <UiIcon Name="@ThemeIconName" Size="18" />
+                    <span>Тема</span>
+                </span>
+                <span class="vg-badge">@_themeState.ShortLabel</span>
+            </button>
+        </div>
+    </aside>
+
+    <div class="vg-main-column">
+        <header class="vg-topbar">
+            <div class="vg-topbar-title-group">
+                <span class="vg-topbar-section">@CurrentSectionTitle</span>
+            </div>
+
+            <div class="vg-topbar-actions">
+                <button type="button"
+                        class="vg-tool-btn @(_overlayState.IsMetronomeOpen ? "is-open" : (_overlayState.MetronomeIsActive ? "is-running" : null))"
+                        aria-pressed="@_overlayState.IsMetronomeOpen"
+                        aria-label="Открыть метроном"
+                        data-vg-shortcut="m-global"
+                        @onclick="_overlayState.ToggleMetronome">
+                    <UiIcon Name="metronome" Size="18" />
+                    <span class="vg-tool-btn-short" aria-hidden="true">М</span>
+                    <span class="vg-tool-btn-label">Метроном</span>
+                    <span class="vg-tool-btn-bpm">@_overlayState.MetronomeBpm</span>
+                    <kbd class="vg-kbd-badge" aria-hidden="true">M</kbd>
+                </button>
+
+                <button type="button"
+                        class="vg-tool-btn vg-tool-btn-tuner @(_overlayState.IsTunerOpen ? "is-open" : null)"
+                        aria-pressed="@_overlayState.IsTunerOpen"
+                        aria-label="Открыть тюнер"
+                        data-vg-shortcut="t"
+                        @onclick="_overlayState.ToggleTuner">
+                    <UiIcon Name="tuner" Size="18" />
+                    <span class="vg-tool-btn-label">Тюнер</span>
+                    <kbd class="vg-kbd-badge" aria-hidden="true">T</kbd>
+                </button>
+
+                <button type="button"
+                        class="vg-theme-quick-btn"
+                        title="@($"Тема: {_themeState.DisplayName}")"
+                        aria-label="@($"Переключить тему (сейчас: {_themeState.DisplayName})")"
+                        @onclick="CycleThemeAsync">
+                    <UiIcon Name="@ThemeIconName" Size="18" />
+                </button>
+            </div>
+        </header>
+
+        <main class="vg-content">
+            <CascadingValue Value="_themeState">
+                <CascadingValue Value="_overlayState">
+                    <CascadingValue Value="_themeJs">
+                        @Body
+                    </CascadingValue>
+                </CascadingValue>
+            </CascadingValue>
+        </main>
+    </div>
+
+    <nav class="vg-bottom-nav" aria-label="Нижняя навигация">
+        @foreach (var item in NavigationCatalog.BottomBarItems)
+        {
+            <NavLink class="vg-bottom-nav-item"
+                     href="@item.Href"
+                     Match="@(item.IsExactMatch ? NavLinkMatch.All : NavLinkMatch.Prefix)"
+                     @onclick="_overlayState.CloseMoreMenu">
+                <UiIcon Name="@item.IconKey" Size="21" />
+                <span>@item.CompactTitle</span>
+            </NavLink>
+        }
+
+        <button type="button"
+                class="vg-bottom-nav-item @(IsMoreHighlighted ? "active" : null)"
+                aria-expanded="@_overlayState.IsMoreMenuOpen"
+                aria-haspopup="dialog"
+                @onclick="_overlayState.ToggleMoreMenu">
+            <UiIcon Name="more" Size="21" />
+            <span>Ещё</span>
+        </button>
+    </nav>
+
+    @if (_overlayState.IsMoreMenuOpen)
+    {
+        <div class="vg-overlay-backdrop" @onclick="_overlayState.CloseAll" @onkeydown="HandleSheetKeyDown">
+            <section class="vg-dialog"
+                     role="dialog"
+                     aria-modal="true"
+                     aria-labelledby="vg-more-sheet-title"
+                     tabindex="-1"
+                     @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 id="vg-more-sheet-title" class="vg-dialog-title">
+                        <UiIcon Name="more" Size="22" />
+                        <span>Разделы и настройки</span>
+                    </h2>
+                    <button type="button"
+                            class="vg-close-btn"
+                            aria-label="Закрыть меню"
+                            @onclick="_overlayState.CloseAll">
+                        <UiIcon Name="close" Size="22" />
+                    </button>
+                </header>
+
+                <div class="vg-sheet-list">
+                    @foreach (var item in NavigationCatalog.MoreSheetItems)
+                    {
+                        <NavLink class="vg-sheet-link"
+                                 href="@item.Href"
+                                 Match="NavLinkMatch.Prefix"
+                                 @onclick="_overlayState.CloseAll">
+                            <UiIcon Name="@item.IconKey" Size="22" />
+                            <span>@item.Title</span>
+                        </NavLink>
+                    }
+                </div>
+
+                <div>
+                    <div class="vg-card-muted" style="margin-bottom: 0.45rem;">Тема оформления</div>
+                    <CascadingValue Value="_themeState">
+                        <CascadingValue Value="_themeJs">
+                            <ThemeSwitcher />
+                        </CascadingValue>
+                    </CascadingValue>
+                </div>
+            </section>
+        </div>
+    }
+
+    @if (_overlayState.IsMetronomeOpen)
+    {
+        <CascadingValue Value="_overlayState">
+            <GlobalMetronomeDrawer />
+        </CascadingValue>
+    }
+
+    @if (_overlayState.IsTunerOpen)
+    {
+        <CascadingValue Value="_overlayState">
+            <TunerModal />
+        </CascadingValue>
+    }
+</div>
+
+@code {
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+    [Inject] private NavigationManager NavigationManager { get; set; } = default!;
+    [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+
+    private ThemeState _themeState = default!;
+    private ShellOverlayState _overlayState = default!;
+    private ThemeJsInterop _themeJs = default!;
+    private IAudioInputService? _audioInput;
+    private ISettingsRepository? _settingsRepo;
+    private AudioDiagnosticsController? _audioDiagnostics;
+    private DeviceSettings? _deviceSettings;
+    private IJSObjectReference? _uiModule;
+    private bool _ownsThemeJs;
+    private bool _jsInitialized;
+
+    private string CurrentRelativePath => NavigationManager.ToBaseRelativePath(NavigationManager.Uri);
+
+    private string CurrentSectionTitle =>
+        NavigationCatalog.FindByRelativePath(CurrentRelativePath)?.Title ?? "VoidGuitar";
+
+    private bool IsMoreHighlighted =>
+        _overlayState.IsMoreMenuOpen || NavigationCatalog.IsMoreSectionActive(CurrentRelativePath);
+
+    private string ThemeIconName => _themeState.Mode switch
+    {
+        ThemeMode.Dark => "moon",
+        ThemeMode.Light => "sun",
+        _ => "system"
+    };
+
+    private bool IsSimulatedAudio =>
+        _audioInput is null
+        || _deviceSettings?.InputMode == AudioSourceMode.ManualOnly
+        || _audioInput.SelectedDevice?.Kind == AudioDeviceKind.Simulated;
+
+    private bool IsAsioAudio =>
+        !IsSimulatedAudio
+        && (_audioInput?.SelectedDevice?.Kind == AudioDeviceKind.Asio
+            || (_deviceSettings?.PreferredInputDeviceId?.StartsWith("asio::", StringComparison.OrdinalIgnoreCase) ?? false));
+
+    private string AudioModeLabel => IsSimulatedAudio
+        ? "Симулятор"
+        : IsAsioAudio
+            ? "ASIO"
+            : "WASAPI";
+
+    private string AudioStateLabel => IsSimulatedAudio
+        ? "Без микрофона"
+        : _audioInput?.Status == AudioInputStatus.Running
+            ? "Живой сигнал"
+            : "Готов";
+
+    private string AudioIndicatorCss => IsSimulatedAudio
+        ? "is-sim"
+        : _audioInput?.Status == AudioInputStatus.Running
+            ? "is-live"
+            : "is-ready";
+
+    private string AudioDeviceLabel
+    {
+        get
+        {
+            if (IsSimulatedAudio)
+            {
+                return "Ручной / синтезатор";
+            }
+
+            if (!string.IsNullOrWhiteSpace(_audioInput?.SelectedDevice?.Name))
+            {
+                return _audioInput.SelectedDevice.Name;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_deviceSettings?.PreferredInputDeviceId))
+            {
+                return _deviceSettings.PreferredInputDeviceId;
+            }
+
+            return "Устройство по умолчанию";
+        }
+    }
+
+    protected override void OnInitialized()
+    {
+        _themeState = Services.GetService<ThemeState>() ?? new ThemeState();
+        _overlayState = Services.GetService<ShellOverlayState>() ?? new ShellOverlayState();
+        _audioInput = Services.GetService<IAudioInputService>();
+        _settingsRepo = Services.GetService<ISettingsRepository>();
+        _audioDiagnostics = Services.GetService<AudioDiagnosticsController>();
+
+        var registeredThemeJs = Services.GetService<ThemeJsInterop>();
+        if (registeredThemeJs is not null)
+        {
+            _themeJs = registeredThemeJs;
+            _ownsThemeJs = false;
+        }
+        else
+        {
+            _themeJs = new ThemeJsInterop(JsRuntime);
+            _ownsThemeJs = true;
+        }
+
+        _themeState.Changed += HandleStateChanged;
+        _overlayState.Changed += HandleStateChanged;
+        NavigationManager.LocationChanged += HandleLocationChanged;
+
+        if (_audioInput is not null)
+        {
+            _audioInput.StatusChanged += HandleAudioStatusChanged;
+        }
+
+        if (_audioDiagnostics is not null)
+        {
+            _audioDiagnostics.StateChanged += HandleStateChanged;
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await RefreshAudioDeviceSettingsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender && !_jsInitialized)
+        {
+            _jsInitialized = true;
+            await _themeJs.InitializeAsync(_themeState);
+            try
+            {
+                _uiModule = await JsRuntime.InvokeAsync<IJSObjectReference>(
+                    "import",
+                    "./_content/VoidGuitar.UI/js/voidguitar-ui.js");
+                await _uiModule.InvokeVoidAsync("registerDesktopShortcuts");
+            }
+            catch
+            {
+                // Ignore in non-interactive or prerendered hosts.
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task RefreshAudioDeviceSettingsAsync()
+    {
+        if (_settingsRepo is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _deviceSettings = await _settingsRepo.GetDeviceSettingsAsync(StorageDefaults.DefaultLocalUserId);
+        }
+        catch
+        {
+            // Keep previous snapshot if storage is unavailable.
+        }
+    }
+
+    private void HandleAudioStatusChanged(AudioInputStatus _) => InvokeAsync(StateHasChanged);
+
+    private async Task CycleThemeAsync()
+    {
+        _themeState.CycleTheme();
+        await _themeJs.ApplyThemeAsync(_themeState.Mode);
+    }
+
+    private void HandleSheetKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            _overlayState.CloseAll();
+        }
+    }
+
+    private void HandleLocationChanged(object? sender, LocationChangedEventArgs args)
+    {
+        _overlayState.CloseMoreMenu();
+        _ = InvokeAsync(async () =>
+        {
+            await RefreshAudioDeviceSettingsAsync();
+            StateHasChanged();
+        });
+    }
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        _themeState.Changed -= HandleStateChanged;
+        _overlayState.Changed -= HandleStateChanged;
+        NavigationManager.LocationChanged -= HandleLocationChanged;
+
+        if (_audioInput is not null)
+        {
+            _audioInput.StatusChanged -= HandleAudioStatusChanged;
+        }
+
+        if (_audioDiagnostics is not null)
+        {
+            _audioDiagnostics.StateChanged -= HandleStateChanged;
+        }
+
+        if (_uiModule is not null)
+        {
+            try
+            {
+                await _uiModule.InvokeVoidAsync("unregisterDesktopShortcuts");
+                await _uiModule.DisposeAsync();
+            }
+            catch
+            {
+            }
+        }
+
+        if (_ownsThemeJs)
+        {
+            await _themeJs.DisposeAsync();
+        }
+    }
+}

@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <SupportedPlatform Include="browser" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="AlphaTab" Version="1.9.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Components.Web" Version="10.0.12" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\VoidGuitar.Core\VoidGuitar.Core.csproj" />
+    <ProjectReference Include="..\VoidGuitar.Audio\VoidGuitar.Audio.csproj" />
+    <ProjectReference Include="..\VoidGuitar.Storage\VoidGuitar.Storage.csproj" />
+  </ItemGroup>
+
+</Project>

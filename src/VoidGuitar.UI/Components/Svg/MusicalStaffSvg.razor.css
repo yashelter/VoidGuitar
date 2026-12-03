@@ -1,0 +1,154 @@
+.vg-staff-wrap {
+    width: 100%;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface);
+    padding: 0.5rem 0.65rem;
+}
+
+.vg-staff-scroll {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+}
+
+.vg-staff-svg {
+    display: block;
+    width: 100%;
+    max-width: 720px;
+    height: auto;
+    margin: 0 auto;
+    user-select: none;
+}
+
+.vg-st-line {
+    stroke: var(--vg-border-strong);
+    stroke-width: 1.6;
+}
+
+.vg-st-barline {
+    stroke: var(--vg-text);
+    stroke-width: 2.2;
+}
+
+.vg-st-ledger {
+    stroke: var(--vg-text-muted);
+    stroke-width: 1.8;
+}
+
+.vg-st-clef-fill {
+    fill: var(--vg-text);
+}
+
+.vg-st-clef-stroke {
+    fill: none;
+    stroke: var(--vg-text);
+    stroke-width: 2.6;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vg-staff-wrap ::deep .vg-st-clef-8 {
+    fill: var(--vg-text-muted);
+    font-size: 13px;
+    font-weight: 800;
+    font-family: var(--vg-font-mono);
+}
+
+.vg-staff-wrap ::deep .vg-st-timesig {
+    fill: var(--vg-text);
+    font-size: 22px;
+    font-weight: 900;
+    font-family: Georgia, "Times New Roman", serif;
+}
+
+.vg-st-item {
+    color: var(--vg-text);
+}
+
+.vg-st-item.is-active {
+    color: var(--vg-accent);
+}
+
+.vg-st-item.is-correct {
+    color: var(--vg-success);
+}
+
+.vg-st-item.is-wrong {
+    color: var(--vg-danger);
+}
+
+.vg-st-item.is-clickable {
+    cursor: pointer;
+}
+
+.vg-st-fill {
+    fill: currentColor;
+}
+
+.vg-st-head.is-solid {
+    fill: currentColor;
+    stroke: currentColor;
+    stroke-width: 1.5;
+}
+
+.vg-st-head.is-hollow {
+    fill: var(--vg-surface);
+    stroke: currentColor;
+    stroke-width: 2.6;
+}
+
+.vg-st-stem {
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+}
+
+.vg-st-flag {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: round;
+}
+
+.vg-st-beam {
+    stroke: currentColor;
+    stroke-width: 4.5;
+    stroke-linecap: square;
+}
+
+.vg-st-accidental line {
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+}
+
+.vg-st-accidental-path {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vg-st-rest-stroke {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 3.2;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.vg-st-rest-thin {
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.2;
+    stroke-linecap: round;
+}
+
+.vg-staff-wrap ::deep .vg-st-label {
+    fill: var(--vg-text-muted);
+    font-size: 13px;
+    font-weight: 800;
+    font-family: var(--vg-font-mono);
+}

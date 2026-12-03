@@ -1,0 +1,758 @@
+@page "/theory"
+@using System.Diagnostics
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Audio.Abstractions
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components.Svg
+@implements IAsyncDisposable
+
+<div class="vg-page vg-theory-page">
+    <div class="vg-compact-bar vg-theory-topbar">
+        <div class="vg-tabs-compact" role="tablist" aria-label="Режим раздела теории">
+            <button type="button" role="tab"
+                    class="vg-tab-compact @(_tab == TheoryTab.Lessons ? "is-active" : null)"
+                    aria-selected="@(_tab == TheoryTab.Lessons)"
+                    @onclick="() => SwitchTabAsync(TheoryTab.Lessons)">
+                Уроки (Roadmap)
+            </button>
+            <button type="button" role="tab"
+                    class="vg-tab-compact @(_tab == TheoryTab.Topics ? "is-active" : null)"
+                    aria-selected="@(_tab == TheoryTab.Topics)"
+                    @onclick="() => SwitchTabAsync(TheoryTab.Topics)">
+                Тренажёр по темам
+            </button>
+        </div>
+    </div>
+
+    @if (_isLoading)
+    {
+        <div class="vg-card vg-theory-center-card">
+            <p class="vg-card-muted">Загрузка тем теории и прогресса...</p>
+        </div>
+    }
+    else if (_tab == TheoryTab.Lessons && _lessonView == LessonView.Roadmap)
+    {
+        <div class="vg-scroll-y vg-roadmap" aria-label="Карта уроков">
+            @foreach (var item in _progression.OrderBy(p => p.Topic.StageOrder))
+            {
+                var isDone = item.Status == TheoryTopicStatus.Completed;
+                var isCurrent = string.Equals(item.Topic.Id, _currentLessonId, StringComparison.OrdinalIgnoreCase);
+                var statusText = isDone ? "✓ Пройден" : isCurrent ? "● Текущий" : "○ Доступен";
+                var nodeClass = isDone ? "is-done" : isCurrent ? "is-current" : "is-open";
+                <div class="vg-roadmap-item @nodeClass" data-lesson="@item.Topic.Id">
+                    <div class="vg-roadmap-rail" aria-hidden="true">
+                        <span class="vg-roadmap-node">@(isDone ? "✓" : item.Topic.StageOrder.ToString())</span>
+                    </div>
+                    <div class="vg-card vg-roadmap-card">
+                        <div class="vg-chip-group">
+                            <strong>Урок @item.Topic.StageOrder</strong>
+                            <span class="vg-badge vg-mono @(isDone ? "is-success" : isCurrent ? "is-accent" : null)">@statusText</span>
+                            <span class="vg-badge vg-mono">~@item.Topic.EstimatedMinutes мин</span>
+                            @if (item.Status == TheoryTopicStatus.Skipped)
+                            {
+                                <span class="vg-badge is-warning">Пропущен</span>
+                            }
+                        </div>
+                        <h3 class="vg-roadmap-title">@item.Topic.Title</h3>
+                        <p class="vg-card-muted vg-roadmap-desc">@item.Topic.Description</p>
+                        <div class="vg-btn-row">
+                            <button type="button" class="vg-btn vg-btn-primary vg-roadmap-cta"
+                                    @onclick="() => OpenLessonAsync(item.Topic.Id)">
+                                @(isDone ? "Открыть" : item.Status == TheoryTopicStatus.InProgress ? "Продолжить" : "Начать урок")
+                            </button>
+                            @if (!isDone && item.Status != TheoryTopicStatus.Skipped)
+                            {
+                                <button type="button" class="vg-btn vg-roadmap-skip"
+                                        @onclick="() => SkipTopicAsync(item.Topic.Id)">
+                                    Пропустить
+                                </button>
+                            }
+                        </div>
+                    </div>
+                </div>
+            }
+        </div>
+    }
+    else if (_tab == TheoryTab.Lessons && _lessonStep == LessonStep.Theory)
+    {
+        var lesson = CurrentMicroLesson;
+        var slides = lesson.Slides;
+        var slideCount = slides.Count;
+        var slideIdx = Math.Clamp(_slideIndex, 0, Math.Max(0, slideCount - 1));
+        <div class="vg-theory-lessonbar">
+            <button type="button" class="vg-btn vg-compact-chip vg-back-to-map" @onclick="BackToRoadmapAsync">← К карте уроков</button>
+            <span class="vg-badge is-accent vg-mono">Урок @lesson.StageOrder · Теория</span>
+        </div>
+
+        <div class="vg-scroll-y vg-theory-lesson-body">
+            <section class="vg-card vg-theory-lesson-card">
+                <h2 class="vg-card-title">@lesson.Title</h2>
+                @if (slideCount > 0)
+                {
+                    var slide = slides[slideIdx];
+                    <div class="vg-slide">
+                        <div class="vg-slide-counter vg-mono">Слайд @(slideIdx + 1) из @slideCount</div>
+                        <h3 class="vg-slide-title">@slide.Title</h3>
+                        @foreach (var para in slide.Paragraphs)
+                        {
+                            <p class="vg-slide-para">@para</p>
+                        }
+                        @if (!string.IsNullOrWhiteSpace(slide.GuitarTip))
+                        {
+                            <div class="vg-theory-mnemonic">🎸 @slide.GuitarTip</div>
+                        }
+                        <div class="vg-btn-row vg-slide-nav">
+                            <button type="button" class="vg-btn" disabled="@(slideIdx == 0)" @onclick="PrevSlide">← Назад</button>
+                            <button type="button" class="vg-btn vg-btn-primary" disabled="@(slideIdx >= slideCount - 1)" @onclick="NextSlide">Далее →</button>
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <div class="vg-theory-takeaway">@lesson.KeyTakeaway</div>
+                    <ul class="vg-theory-rules">
+                        @foreach (var rule in lesson.Rules.Take(3))
+                        {
+                            <li>@rule</li>
+                        }
+                    </ul>
+                    @if (!string.IsNullOrWhiteSpace(lesson.Mnemonic))
+                    {
+                        <div class="vg-theory-mnemonic">@lesson.Mnemonic</div>
+                    }
+                }
+            </section>
+
+            <section class="vg-card vg-theory-playground">
+                <div class="vg-theory-playground-head">
+                    <strong>Потрогай и послушай</strong>
+                    @if (!string.IsNullOrWhiteSpace(_audioFeedbackText))
+                    {
+                        <span class="vg-badge is-accent vg-mono">@_audioFeedbackText</span>
+                    }
+                </div>
+
+                <div class="vg-chip-group">
+                    @foreach (var ex in lesson.Examples)
+                    {
+                        var isSel = _selectedExample?.Id == ex.Id;
+                        <button type="button"
+                                class="vg-chip vg-example-btn @(isSel ? "is-selected" : null)"
+                                @onclick="() => PlayLessonExampleAsync(ex)">
+                            <span>🔊 @ex.Label</span>
+                            @if (!string.IsNullOrWhiteSpace(ex.FormulaHint))
+                            {
+                                <span class="vg-example-hint">@ex.FormulaHint</span>
+                            }
+                        </button>
+                    }
+                </div>
+
+                @if (_selectedExample is { } selEx)
+                {
+                    <div class="vg-list-row vg-theory-selected-ex">
+                        <div>
+                            <strong>@selEx.RussianLabel</strong>
+                            @if (!string.IsNullOrWhiteSpace(selEx.Description))
+                            {
+                                <span class="vg-card-muted"> · @selEx.Description</span>
+                            }
+                        </div>
+                    </div>
+                }
+
+                @if (lesson.StageOrder is 3 or 4)
+                {
+                    var maxLessonFret = lesson.StageOrder == 3 ? 5 : 12;
+                    <div class="vg-theory-svg-box">
+                        <InteractiveFretboardSvg StartFret="0"
+                                                 EndFret="@maxLessonFret"
+                                                 Interactive="true"
+                                                 ShowAllNoteLabels="true"
+                                                 PlayedPosition="_lessonPlayedPos"
+                                                 OnPositionSelected="HandleLessonFretTapAsync" />
+                    </div>
+                }
+
+                <div class="vg-theory-svg-box">
+                @if ((lesson.StageOrder is 5 or 8) && _selectedExample is { } staffEx && (staffEx.StaffWrittenMidi.HasValue || staffEx.MidiNote.HasValue))
+                {
+                    var writtenMidi = staffEx.StaffWrittenMidi ?? (staffEx.MidiNote!.Value + 12);
+                    <MusicalStaffSvg SingleNote="@StaffNoteItem.FromWrittenMidi(writtenMidi, staffEx.Duration ?? RhythmDurationKind.Quarter, label: staffEx.Label)"
+                                     ShowOctaveClef8vb="true"
+                                     ShowNoteLabels="true" />
+                }
+                else if ((lesson.StageOrder is 3 or 4) && _lessonPlayedPos?.MidiNote is { } tappedMidi)
+                {
+                    <MusicalStaffSvg SingleNote="@StaffNoteItem.FromSoundingMidi(tappedMidi, RhythmDurationKind.Quarter, label: _lessonPlayedPos.Label)"
+                                     ShowOctaveClef8vb="true"
+                                     ShowNoteLabels="true" />
+                }
+                else if (lesson.StageOrder is 6 or 7 && _selectedExample is { } rhyEx)
+                {
+                    @if (rhyEx.Duration.HasValue)
+                    {
+                        <MusicalStaffSvg SingleDuration="@rhyEx.Duration.Value"
+                                         ShowOctaveClef8vb="false" />
+                    }
+                    else if (!string.IsNullOrWhiteSpace(rhyEx.TimeSignature))
+                    {
+                        <MusicalStaffSvg Notes="@BuildTimeSignaturePreviewNotes(rhyEx.TimeSignature)"
+                                         TimeSignature="@rhyEx.TimeSignature"
+                                         ShowOctaveClef8vb="false" />
+                    }
+                }
+                </div>
+            </section>
+        </div>
+
+        <div class="vg-theory-bottom-cta">
+            <button type="button" class="vg-btn vg-btn-primary vg-theory-cta-btn" @onclick="StartLessonCheckAsync">
+                Перейти к проверке урока →
+            </button>
+        </div>
+    }
+    else if (_tab == TheoryTab.Topics && !_topicDrillActive)
+    {
+        <div class="vg-scroll-y vg-topic-picker">
+            <div class="vg-list-row">
+                <strong>Выберите темы для отработки</strong>
+                <button type="button" class="vg-chip vg-select-all" @onclick="ToggleSelectAllTopics">
+                    @(_selectedTopics.Count == _progression.Count ? "Снять все" : "Выбрать все")
+                </button>
+            </div>
+            <div class="vg-topic-grid">
+                @foreach (var item in _progression.OrderBy(p => p.Topic.StageOrder))
+                {
+                    var picked = _selectedTopics.Contains(item.Topic.Id);
+                    <button type="button"
+                            class="vg-topic-card @(picked ? "is-selected" : null)"
+                            aria-pressed="@picked"
+                            @onclick="() => ToggleTopic(item.Topic.Id)">
+                        <span class="vg-topic-check">@(picked ? "✓" : "○")</span>
+                        <span class="vg-topic-text">
+                            <strong>@item.Topic.StageOrder. @item.Topic.Title</strong>
+                        </span>
+                    </button>
+                }
+            </div>
+        </div>
+        <div class="vg-theory-bottom-cta">
+            <button type="button" class="vg-btn vg-btn-primary vg-theory-cta-btn"
+                    disabled="@(_selectedTopics.Count == 0)"
+                    @onclick="StartTopicDrillAsync">
+                Начать отработку (@_selectedTopics.Count)
+            </button>
+        </div>
+    }
+    else if (_sessionCompleted)
+    {
+        <div class="vg-card vg-theory-center-card">
+            <h2 class="vg-card-title">Тренировка по теории завершена</h2>
+            <p class="vg-card-muted">
+                Выполнено заданий: <strong>@_session.TotalAttempts</strong>, верных: <strong>@_session.SuccessfulAttempts</strong>.
+            </p>
+            <div class="vg-btn-row">
+                <button type="button" class="vg-btn vg-btn-primary" @onclick="RestartTrainerAsync">Продолжить тренировку</button>
+                @if (_tab == TheoryTab.Lessons)
+                {
+                    <button type="button" class="vg-btn" @onclick="BackToRoadmapAsync">← К карте уроков</button>
+                }
+                else
+                {
+                    <button type="button" class="vg-btn" @onclick="BackToTopicPickerAsync">Выбрать темы</button>
+                }
+            </div>
+        </div>
+    }
+    else if (_lessonCompleted && _tab == TheoryTab.Lessons)
+    {
+        <div class="vg-card vg-theory-center-card vg-lesson-done">
+            <h2 class="vg-card-title">🎉 Отлично!</h2>
+            <p class="vg-card-muted">Урок @ActiveStageOrder «@CurrentMicroLesson.Title» закрыт: покрыто @CoveredCount/@RequiredCoverage.</p>
+            <div class="vg-btn-row">
+                @if (NextLessonId is not null)
+                {
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="GoToNextLessonAsync">✓ Урок пройден! Следующий урок →</button>
+                }
+                else
+                {
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="BackToRoadmapAsync">✓ Урок пройден! К карте уроков</button>
+                }
+                <button type="button" class="vg-btn" @onclick="ContinueLessonPracticeAsync">Ещё практика</button>
+            </div>
+        </div>
+    }
+    else if (_currentQuestion is { } q)
+    {
+        @if (_tab == TheoryTab.Lessons)
+        {
+            <div class="vg-theory-lessonbar">
+                <button type="button" class="vg-btn vg-compact-chip vg-back-to-map" @onclick="BackToRoadmapAsync">← К карте уроков</button>
+                <button type="button" class="vg-chip vg-compact-chip" @onclick="OpenTheoryStepAsync">📖 Теория</button>
+                <span class="vg-badge is-accent vg-mono" title="Покрыто уникальных элементов урока">Покрыто @CoveredCount/@RequiredCoverage</span>
+            </div>
+            <div class="vg-progress" role="progressbar" aria-valuemin="0" aria-valuemax="@RequiredCoverage" aria-valuenow="@CoveredCount">
+                <div class="vg-progress-fill" style="width:@(CoveragePercent)%"></div>
+            </div>
+        }
+        else
+        {
+            <div class="vg-pill-strip vg-theory-free-strip">
+                <button type="button" class="vg-chip vg-compact-chip" @onclick="BackToTopicPickerAsync">Выбрать темы</button>
+                <span class="vg-badge vg-mono">Верно: @_session.SuccessfulAttempts / @_session.TotalAttempts</span>
+            </div>
+        }
+
+        <div class="vg-scroll-y vg-theory-question-scroll">
+            <section class="vg-card vg-theory-question-card">
+                <div class="vg-theory-q-head">
+                    <span class="vg-badge is-accent">@GetExerciseShortTitle(q.ExerciseType)</span>
+                    <div class="vg-theory-q-badges">
+                        @if (_tab == TheoryTab.Lessons)
+                        {
+                            <span class="vg-badge vg-mono">@_session.SuccessfulAttempts/@_session.TotalAttempts</span>
+                        }
+                        @if (_isPaused)
+                        {
+                            <span class="vg-badge is-warning">Пауза</span>
+                        }
+                    </div>
+                </div>
+
+                <p class="vg-theory-prompt">@q.PromptText</p>
+
+                @if (_showHint && !string.IsNullOrWhiteSpace(BuildQuestionHint(q)))
+                {
+                    <div class="vg-theory-hint">
+                        <strong>Подсказка:</strong> @BuildQuestionHint(q)
+                    </div>
+                }
+
+                @switch (q.ExerciseType)
+                {
+                    case TheoryExerciseType.FindNoteOnFretboard:
+                        <InteractiveFretboardSvg StartFret="0"
+                                                 EndFret="@Math.Max(0, q.MaxFret)"
+                                                 RestrictedStringNumber="@q.RestrictedStringNumber"
+                                                 Markers="_fretboardMarkers"
+                                                 Interactive="@(!_isPaused && !_awaitingNext)"
+                                                 OnPositionSelected="SubmitFretboardClickAsync" />
+                        break;
+
+                    case TheoryExerciseType.IdentifyFretboardPosition:
+                        <InteractiveFretboardSvg StartFret="0"
+                                                 EndFret="@Math.Max(0, q.MaxFret)"
+                                                 Interactive="false"
+                                                 Markers="_fretboardMarkers" />
+                        <div class="vg-theory-choices">
+                            @foreach (var choice in q.Choices)
+                            {
+                                <button type="button"
+                                        class="vg-btn vg-theory-choice-btn"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => SubmitTextAnswerAsync(choice)">
+                                    @choice
+                                </button>
+                            }
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.ReadNoteOnStaff:
+                        <MusicalStaffSvg SingleNote="BuildStaffNote(q)"
+                                         ShowOctaveClef8vb="true"
+                                         ShowNoteLabels="@(_lastValidation is not null)" />
+                        <div class="vg-theory-choices">
+                            @foreach (var choice in q.Choices)
+                            {
+                                <button type="button"
+                                        class="vg-btn vg-theory-choice-btn"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => SubmitTextAnswerAsync(choice)">
+                                    @choice
+                                </button>
+                            }
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.TranslateRussianSymbol:
+                        <div class="vg-theory-choices">
+                            @foreach (var choice in q.Choices)
+                            {
+                                <button type="button"
+                                        class="vg-btn vg-theory-choice-btn"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => SubmitTextAnswerAsync(choice)">
+                                    @choice
+                                </button>
+                            }
+                        </div>
+                        <div class="vg-chip-group">
+                            @foreach (var pc in Enum.GetValues<PitchClass>())
+                            {
+                                var label = q.ExpectRussianAnswer
+                                    ? NoteNameHelper.ToRussianName(pc, q.PreferFlats)
+                                    : NoteNameHelper.ToSymbol(pc, q.PreferFlats);
+                                <button type="button"
+                                        class="vg-chip vg-compact-chip"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => SubmitTextAnswerAsync(label)">
+                                    @label
+                                </button>
+                            }
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.IdentifyDuration:
+                        <MusicalStaffSvg SingleDuration="@q.TargetDuration"
+                                         ShowOctaveClef8vb="false" />
+                        <div class="vg-theory-choices">
+                            @foreach (var choice in q.Choices)
+                            {
+                                <button type="button"
+                                        class="vg-btn vg-theory-choice-btn"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => SubmitTextAnswerAsync(choice)">
+                                    @choice
+                                </button>
+                            }
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.BuildRhythmBar:
+                        var builtUnits = _builtRhythmTokens.Sum(t => TheoryTrainerEngine.GetDurationDescriptor(t).SixteenthUnits);
+                        var previewNotes = _builtRhythmTokens
+                            .Select(t => new StaffNoteItem(4, t, Label: TheoryTrainerEngine.GetDurationDescriptor(t).Code))
+                            .ToList();
+
+                        <div class="vg-list-row">
+                            <span>Размер: <strong class="vg-mono">@q.TimeSignature</strong></span>
+                            <span class="vg-badge @(builtUnits == q.RequiredSixteenthUnits ? "is-success" : "is-accent") vg-mono">
+                                @builtUnits / @q.RequiredSixteenthUnits (1/16)
+                            </span>
+                        </div>
+
+                        <MusicalStaffSvg Notes="previewNotes"
+                                         TimeSignature="@q.TimeSignature"
+                                         ShowOctaveClef8vb="false"
+                                         ShowNoteLabels="true" />
+
+                        <div class="vg-chip-group">
+                            @foreach (var token in q.AvailableRhythmTokens)
+                            {
+                                <button type="button"
+                                        class="vg-chip vg-compact-chip"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => AddRhythmToken(token.Kind)">
+                                    @token.RussianName (@token.Code)
+                                </button>
+                            }
+                        </div>
+
+                        <div class="vg-btn-row">
+                            <button type="button"
+                                    class="vg-btn"
+                                    disabled="@(_builtRhythmTokens.Count == 0 || _awaitingNext)"
+                                    @onclick="RemoveLastRhythmToken">
+                                ← Удалить
+                            </button>
+                            <button type="button"
+                                    class="vg-btn"
+                                    disabled="@(_builtRhythmTokens.Count == 0 || _awaitingNext)"
+                                    @onclick="ClearRhythmTokens">
+                                Очистить
+                            </button>
+                            <button type="button"
+                                    class="vg-btn vg-btn-primary"
+                                    disabled="@(_builtRhythmTokens.Count == 0 || _isPaused || _awaitingNext)"
+                                    @onclick="SubmitRhythmBarAsync">
+                                Проверить такт
+                            </button>
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.EvaluateRhythmTap:
+                        var tapNotes = q.TargetRhythmPattern
+                            .Select(t => new StaffNoteItem(4, t))
+                            .ToList();
+
+                        <div class="vg-list-row">
+                            <span><strong class="vg-mono">@q.TargetBpm BPM</strong> · <strong class="vg-mono">@q.TimeSignature</strong></span>
+                            <span class="vg-badge vg-mono">Ударов: @_tapTimestampsMs.Count / @q.ExpectedTapTimesMs.Count</span>
+                        </div>
+
+                        <MusicalStaffSvg Notes="tapNotes"
+                                         TimeSignature="@q.TimeSignature"
+                                         ShowOctaveClef8vb="false" />
+
+                        <div class="vg-btn-row">
+                            <button type="button" class="vg-btn" @onclick="() => SyncMetronomeForTapAsync(q)">
+                                <UiIcon Name="metronome" Size="18" />
+                                <span>@(_metronome?.IsPlaying == true ? "Стоп метроном" : $"Метроном {q.TargetBpm}")</span>
+                            </button>
+                            <button type="button"
+                                    class="vg-btn"
+                                    disabled="@(_tapTimestampsMs.Count == 0 || _awaitingNext)"
+                                    @onclick="ResetRhythmTaps">
+                                Сбросить
+                            </button>
+                        </div>
+
+                        <button type="button"
+                                class="vg-tap-pad"
+                                disabled="@(_isPaused || _awaitingNext)"
+                                @onclick="() => RegisterRhythmTapAsync(q)">
+                            ТАП В РИТМ (@_tapTimestampsMs.Count / @q.ExpectedTapTimesMs.Count)
+                        </button>
+
+                        @if (_tapTimestampsMs.Count > 0 && !_awaitingNext)
+                        {
+                            <button type="button" class="vg-btn vg-btn-primary" @onclick="SubmitRhythmTapAsync">
+                                Оценить ритм
+                            </button>
+                        }
+                        break;
+
+                    case TheoryExerciseType.ReadShortMelody:
+                        <MusicalStaffSvg MelodyNotes="q.MelodyNotes"
+                                         TimeSignature="4/4"
+                                         ShowOctaveClef8vb="true"
+                                         ShowNoteLabels="@(_lastValidation is not null)" />
+
+                        @if (_showHint)
+                        {
+                            <InteractiveFretboardSvg StartFret="0"
+                                                     EndFret="5"
+                                                     Interactive="false"
+                                                     Markers="_melodyFretMarkers" />
+                        }
+
+                        <div class="vg-melody-slots">
+                            @for (var slotIdx = 0; slotIdx < q.MelodyNotes.Count; slotIdx++)
+                            {
+                                var sIdx = slotIdx;
+                                var val = sIdx < _melodyAnswers.Count ? _melodyAnswers[sIdx] : string.Empty;
+                                var isFocused = sIdx == _activeMelodySlot;
+                                <button type="button"
+                                        class="vg-btn @(isFocused ? "vg-btn-primary" : null)"
+                                        disabled="@_awaitingNext"
+                                        @onclick="() => _activeMelodySlot = sIdx">
+                                    @(sIdx + 1): <strong>@(string.IsNullOrEmpty(val) ? "?" : val)</strong>
+                                </button>
+                            }
+                        </div>
+
+                        <div class="vg-chip-group">
+                            @foreach (var pc in NaturalOrCommonPitchClasses)
+                            {
+                                var symbol = NoteNameHelper.ToSymbol(pc);
+                                <button type="button"
+                                        class="vg-chip vg-compact-chip"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => FillMelodySlot(symbol)">
+                                    @symbol
+                                </button>
+                            }
+                        </div>
+
+                        <button type="button"
+                                class="vg-btn vg-btn-primary"
+                                disabled="@(_isPaused || _awaitingNext || _melodyAnswers.Any(string.IsNullOrWhiteSpace))"
+                                @onclick="SubmitMelodyAsync">
+                            Проверить мелодию
+                        </button>
+                        break;
+
+                    case TheoryExerciseType.PlaySingleNote:
+                        <MusicalStaffSvg SingleNote="BuildStaffNote(q)" ShowOctaveClef8vb="true" />
+                        <InteractiveFretboardSvg StartFret="0"
+                                                 EndFret="@Math.Max(0, q.MaxFret)"
+                                                 Interactive="false"
+                                                 Markers="_fretboardMarkers"
+                                                 PlayedPosition="_playedNotePosition" />
+
+                        @if (_livePitchReading.HasPitch)
+                        {
+                            <div class="vg-list-row">
+                                <span>Распознано: <strong class="vg-mono">@_livePitchReading.NoteName</strong> (@($"{_livePitchReading.FrequencyHz:F1} Hz"))</span>
+                                <span class="vg-badge vg-mono">@($"{_livePitchReading.CentsOffset:+0.0;-0.0;0.0} ¢")</span>
+                            </div>
+                        }
+
+                        <div class="vg-btn-row">
+                            @if (q.TargetFrequencyHz.HasValue)
+                            {
+                                <button type="button" class="vg-btn" @onclick="() => PlayQuestionTargetAsync(q)">
+                                    <UiIcon Name="play" Size="18" />
+                                    <span>Послушать</span>
+                                </button>
+                            }
+                            @if (AudioBridge.HasAudioInput)
+                            {
+                                <button type="button"
+                                        class="vg-chip @(_singleNoteMicEnabled ? "is-selected" : null)"
+                                        @onclick="ToggleSingleNoteAudioAsync">
+                                    @(_singleNoteMicEnabled ? "Микрофон вкл." : "Микрофон")
+                                </button>
+                            }
+                            <button type="button"
+                                    class="vg-btn vg-btn-primary"
+                                    disabled="@(_isPaused || _awaitingNext)"
+                                    @onclick="() => SubmitManualPlayAsync(true)">
+                                Сыграл верно
+                            </button>
+                            <button type="button"
+                                    class="vg-btn vg-btn-danger"
+                                    disabled="@(_isPaused || _awaitingNext)"
+                                    @onclick="() => SubmitManualPlayAsync(false)">
+                                Не вышло
+                            </button>
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.IdentifyIntervalOrChordFormula:
+                        <div class="vg-theory-formula-bar">
+                            @if (!string.IsNullOrWhiteSpace(q.FormulaText))
+                            {
+                                <span class="vg-badge is-accent vg-mono">Формула: @q.FormulaText</span>
+                            }
+                            @if (q.TargetFrequenciesHz.Count > 0)
+                            {
+                                <button type="button" class="vg-chip" @onclick="() => PlayQuestionTargetAsync(q)">
+                                    🔊 Послушать
+                                </button>
+                            }
+                        </div>
+
+                        @if (q.TargetFretboardPositions.Count > 0)
+                        {
+                            <InteractiveFretboardSvg StartFret="0"
+                                                     EndFret="@Math.Max(5, q.MaxFret)"
+                                                     Interactive="false"
+                                                     Markers="_fretboardMarkers" />
+                        }
+
+                        <div class="vg-theory-choices">
+                            @foreach (var choice in q.Choices)
+                            {
+                                <button type="button"
+                                        class="vg-btn vg-theory-choice-btn"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => SubmitTextAnswerAsync(choice)">
+                                    @choice
+                                </button>
+                            }
+                        </div>
+                        break;
+
+                    case TheoryExerciseType.BuildChordFormula:
+                        <div class="vg-theory-formula-bar">
+                            @if (!string.IsNullOrWhiteSpace(q.TargetChordOrIntervalName))
+                            {
+                                <span class="vg-badge is-accent vg-mono">@q.TargetChordOrIntervalName</span>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(q.FormulaText))
+                            {
+                                <span class="vg-badge vg-mono">@q.FormulaText</span>
+                            }
+                            @if (q.TargetFrequenciesHz.Count > 0)
+                            {
+                                <button type="button" class="vg-chip" @onclick="() => PlayQuestionTargetAsync(q)">
+                                    🔊 Послушать
+                                </button>
+                            }
+                        </div>
+
+                        <div class="vg-list-row">
+                            <span>Собрано: <strong class="vg-mono">@(_selectedNoteTokens.Count > 0 ? string.Join(" – ", _selectedNoteTokens) : "—")</strong></span>
+                            <span class="vg-badge vg-mono">@_selectedNoteTokens.Count / @Math.Max(2, q.ExpectedNoteTokens.Count)</span>
+                        </div>
+
+                        @if (q.TargetFretboardPositions.Count > 0 && _lastValidation is not null)
+                        {
+                            <InteractiveFretboardSvg StartFret="0"
+                                                     EndFret="@Math.Max(5, q.MaxFret)"
+                                                     Interactive="false"
+                                                     Markers="_fretboardMarkers" />
+                        }
+
+                        <div class="vg-chip-group">
+                            @foreach (var token in q.AvailableNoteTokens)
+                            {
+                                var isPicked = _selectedNoteTokens.Contains(token, StringComparer.OrdinalIgnoreCase);
+                                <button type="button"
+                                        class="vg-chip @(isPicked ? "is-selected" : null)"
+                                        disabled="@(_isPaused || _awaitingNext)"
+                                        @onclick="() => ToggleChordNoteToken(token)">
+                                    @token
+                                </button>
+                            }
+                        </div>
+
+                        <div class="vg-btn-row">
+                            <button type="button"
+                                    class="vg-btn"
+                                    disabled="@(_selectedNoteTokens.Count == 0 || _awaitingNext)"
+                                    @onclick="ClearChordNoteTokens">
+                                Очистить
+                            </button>
+                            <button type="button"
+                                    class="vg-btn vg-btn-primary"
+                                    disabled="@(_selectedNoteTokens.Count == 0 || _isPaused || _awaitingNext)"
+                                    @onclick="SubmitBuildChordFormulaAsync">
+                                Проверить аккорд
+                            </button>
+                        </div>
+                        break;
+                }
+
+                @if (_lastValidation is not null)
+                {
+                    <div class="vg-feedback-box @(_lastValidation.IsCorrect ? "is-correct" : "is-wrong")">
+                        <strong>@_lastValidation.Feedback</strong>
+
+                        @if (!_lastValidation.IsCorrect && !string.IsNullOrWhiteSpace(_lastValidation.ExplanationText))
+                        {
+                            <div class="vg-theory-explanation">@_lastValidation.ExplanationText</div>
+                        }
+
+                        @if (_lastValidation.RhythmTapEvaluation is { } tapEval)
+                        {
+                            <div class="vg-card-muted vg-mono" style="margin-top: 0.25rem;">
+                                Среднее отклонение: @($"{tapEval.MeanAbsErrorMs:F0} мс") · Макс.: @($"{tapEval.MaxAbsErrorMs:F0} мс")
+                            </div>
+                        }
+
+                        <div class="vg-btn-row" style="margin-top: 0.45rem;">
+                            @if (!_lastValidation.IsCorrect && _lastValidation.CorrectionFrequenciesHz.Count > 0)
+                            {
+                                <button type="button"
+                                        class="vg-btn"
+                                        @onclick="() => PlayValidationCorrectionAsync(_lastValidation)">
+                                    🔊 Послушать верную ноту
+                                </button>
+                            }
+                            <button type="button" class="vg-btn vg-btn-primary" @onclick="NextQuestionAsync">
+                                Следующее задание →
+                            </button>
+                        </div>
+                    </div>
+                }
+            </section>
+        </div>
+
+        <PracticeActionBar IsPaused="_isPaused"
+                           OnPause="TogglePause"
+                           OnRepeat="RepeatQuestionAsync"
+                           OnSkip="SkipQuestionAsync"
+                           OnHint="ToggleHint"
+                           OnFinish="FinishSessionAsync" />
+    }
+</div>

@@ -1,0 +1,1370 @@
+@page "/"
+@using System.Diagnostics
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components.Svg
+@implements IAsyncDisposable
+
+<div class="vg-page vg-home-page">
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Загрузка прогресса и подготовка плана тренировки...</p>
+        </section>
+    }
+    else
+    {
+        @* 1. Calm Hero Card: "Тренировка на сегодня" *@
+        <section class="vg-card vg-workout-shell">
+            <div class="vg-compact-bar">
+                <div class="vg-home-hero-head">
+                    <h2 class="vg-card-title">Тренировка на сегодня</h2>
+                    <span class="vg-home-meta vg-mono">
+                        Аккорды @_learnedChordsCount/@_allChords.Count · Теория @_completedTheoryCount/@DefaultTheoryCatalog.All.Count · @FormatTotalDuration(_totalPracticeSeconds)
+                        @if (_dueSrsReviewsCount > 0)
+                        {
+                            <span class="vg-home-srs-due"> · SRS: @_dueSrsReviewsCount</span>
+                        }
+                    </span>
+                </div>
+                <button type="button"
+                        class="vg-help-btn"
+                        title="Справка"
+                        aria-label="Справка по главной странице"
+                        @onclick="() => _showHelpModal = true">?</button>
+            </div>
+
+            @if (!string.IsNullOrWhiteSpace(_workoutNotice))
+            {
+                <div class="vg-home-notice" role="status">@_workoutNotice</div>
+            }
+
+            @if (_workoutRunnerActive && _activePlan is not null && CurrentBlock is { } block)
+            {
+                @* Guided Step-by-Step Workout Runner *@
+                var completedOrSkipped = _activePlan.Blocks.Count(b => b.IsCompleted || b.IsSkipped);
+                var blockTargetSec = Math.Max(60, block.DurationMinutes * 60);
+                var remainingSec = Math.Max(0, blockTargetSec - _blockElapsedSeconds);
+                var blockPct = Math.Clamp((double)_blockElapsedSeconds / blockTargetSec * 100.0, 0.0, 100.0);
+
+                <div class="vg-runner-header">
+                    <div class="vg-runner-step-pills">
+                        @for (var i = 0; i < _activePlan.Blocks.Count; i++)
+                        {
+                            var b = _activePlan.Blocks[i];
+                            var isCurr = i == _currentBlockIndex;
+                            <button type="button"
+                                    class="vg-chip @(isCurr ? "is-selected" : null) @(b.IsCompleted ? "is-done" : null)"
+                                    @onclick="() => JumpToBlockAsync(i)">
+                                @($"{b.OrderIndex}. {GetShortModuleLabel(b.ModuleType)} ({b.DurationMinutes}м)")
+                            </button>
+                        }
+                    </div>
+
+                    <div class="vg-runner-timers">
+                        <span class="vg-badge vg-mono">@(_currentBlockIndex + 1)/@_activePlan.Blocks.Count</span>
+                        <span class="vg-badge is-accent vg-mono">@FormatClock(remainingSec)</span>
+                        <span class="vg-badge vg-mono">Всего: @FormatClock(_workoutElapsedSeconds)</span>
+                        <span class="vg-badge vg-mono">Готово: @completedOrSkipped/@_activePlan.Blocks.Count</span>
+                    </div>
+                </div>
+
+                <div class="vg-progress-track" role="progressbar" aria-valuenow="@((int)blockPct)" aria-valuemin="0" aria-valuemax="100">
+                    <div class="vg-progress-fill" style="width: @blockPct.ToString("0.#", CultureInfo.InvariantCulture)%;"></div>
+                </div>
+
+                <div class="vg-runner-stage vg-scroll-y">
+                    <div class="vg-compact-bar">
+                        <div style="min-width: 0;">
+                            <span class="vg-badge is-accent">@GetModuleLabel(block.ModuleType) · @block.DurationMinutes мин</span>
+                            <h3 class="vg-runner-title">@block.Title</h3>
+                        </div>
+                        <a class="vg-btn vg-btn-compact" href="@GetBlockDeepLink(block)">Модуль →</a>
+                    </div>
+
+                    @switch (block.ModuleType)
+                    {
+                        case PracticeModuleType.Exercises:
+                            var ex = ResolveBlockExercise(block);
+                            if (ex is not null)
+                            {
+                                <div class="vg-inline-drill">
+                                    @if (!string.IsNullOrWhiteSpace(ex.PatternNotation))
+                                    {
+                                        <div class="vg-pattern-line">
+                                            <span class="vg-card-muted">Паттерн:</span>
+                                            <code class="vg-mono">@ex.PatternNotation</code>
+                                        </div>
+                                    }
+
+                                    <div class="vg-btn-row" style="align-items: center;">
+                                        <button type="button" class="vg-chip" @onclick="() => AdjustBlockBpm(-5)">-5 BPM</button>
+                                        <span class="vg-badge is-accent vg-mono">@_blockBpm BPM</span>
+                                        <button type="button" class="vg-chip" @onclick="() => AdjustBlockBpm(5)">+5 BPM</button>
+                                        <button type="button"
+                                                class="vg-btn @(_metronomeController?.IsPlaying == true ? "vg-btn-primary" : null)"
+                                                @onclick="ToggleBlockMetronomeAsync">
+                                            <UiIcon Name="metronome" Size="18" />
+                                            <span>@(_metronomeController?.IsPlaying == true ? "Стоп метроном" : "Метроном")</span>
+                                        </button>
+                                    </div>
+
+                                    <div class="vg-btn-row">
+                                        <button type="button"
+                                                class="vg-btn vg-btn-primary"
+                                                @onclick="() => RecordExerciseAttemptAsync(ex, ExerciseSelfAssessment.CleanAndEasy)">
+                                            Подход чисто ✓
+                                        </button>
+                                        <button type="button"
+                                                class="vg-btn vg-btn-danger"
+                                                @onclick="() => RecordExerciseAttemptAsync(ex, ExerciseSelfAssessment.WithMistakes)">
+                                            Были ошибки
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                            break;
+
+                        case PracticeModuleType.Chords:
+                            var blockChords = ResolveBlockChords(block);
+                            var currentChord = blockChords.ElementAtOrDefault(_chordCursor % Math.Max(1, blockChords.Count));
+                            if (currentChord is not null)
+                            {
+                                <div class="vg-inline-drill vg-drill-split">
+                                    <div class="vg-drill-info">
+                                        <div class="vg-hero-token">@currentChord.Symbol</div>
+                                        <p class="vg-card-muted">@currentChord.RussianName · @currentChord.FormatNotes()</p>
+
+                                        <div class="vg-btn-row">
+                                            <button type="button" class="vg-chip" @onclick="() => _hideChordDiagram = !_hideChordDiagram">
+                                                @(_hideChordDiagram ? "Показать схему" : "Скрыть схему (память)")
+                                            </button>
+                                            @if (AudioBridge.HasAudioOutput && currentChord.PrimaryShape is not null)
+                                            {
+                                                <button type="button" class="vg-btn" @onclick="() => AudioBridge.PreviewChordShapeAsync(currentChord, currentChord.PrimaryShape)">
+                                                    <UiIcon Name="play" Size="18" />
+                                                    <span>Звук</span>
+                                                </button>
+                                            }
+                                        </div>
+
+                                        <div class="vg-btn-row">
+                                            <button type="button" class="vg-btn vg-btn-primary" @onclick="() => RecordChordAttemptAsync(currentChord, AttemptOutcome.Correct, blockChords.Count)">
+                                                Сыграл верно ✓
+                                            </button>
+                                            <button type="button" class="vg-btn vg-btn-danger" @onclick="() => RecordChordAttemptAsync(currentChord, AttemptOutcome.Incorrect, blockChords.Count)">
+                                                Ошибся / повторить
+                                            </button>
+                                        </div>
+                                    </div>
+
+                                    @if (currentChord.PrimaryShape is not null)
+                                    {
+                                        <ChordDiagramSvg Chord="currentChord"
+                                                         Shape="currentChord.PrimaryShape"
+                                                         Visibility="@(_hideChordDiagram ? ChordDiagramVisibility.Hidden : ChordDiagramVisibility.Full)"
+                                                         OnRevealRequested="() => _hideChordDiagram = false" />
+                                    }
+                                </div>
+                            }
+                            break;
+
+                        case PracticeModuleType.Transitions:
+                            var pairs = ParseTransitionPairs(block);
+                            var activePair = pairs.ElementAtOrDefault(_transitionCursor % Math.Max(1, pairs.Count));
+                            if (!string.IsNullOrWhiteSpace(activePair.From))
+                            {
+                                var fromChord = DefaultChordCatalog.FindById(activePair.From) ?? DefaultChordCatalog.FindBySymbol(activePair.From);
+                                var toChord = DefaultChordCatalog.FindById(activePair.To) ?? DefaultChordCatalog.FindBySymbol(activePair.To);
+
+                                <div class="vg-inline-drill">
+                                    <div class="vg-page-header">
+                                        <div class="vg-hero-token vg-mono" style="font-size: clamp(1.8rem, 4vw, 2.7rem);">
+                                            @activePair.From → @activePair.To
+                                        </div>
+                                        @if (pairs.Count > 1)
+                                        {
+                                            <div class="vg-chip-group">
+                                                @for (var pIdx = 0; pIdx < pairs.Count; pIdx++)
+                                                {
+                                                    var idx = pIdx;
+                                                    var pair = pairs[pIdx];
+                                                    <button type="button"
+                                                            class="vg-chip @(_transitionCursor == idx ? "is-selected" : null)"
+                                                            @onclick="() => SelectTransitionPair(idx)">
+                                                        @pair.From → @pair.To
+                                                    </button>
+                                                }
+                                            </div>
+                                        }
+                                    </div>
+
+                                    <div class="vg-transition-diagrams">
+                                        @if (fromChord?.PrimaryShape is not null)
+                                        {
+                                            <ChordDiagramSvg Chord="fromChord"
+                                                             Shape="fromChord.PrimaryShape"
+                                                             AnchorToShape="toChord?.PrimaryShape"
+                                                             ShowTitle="true" />
+                                        }
+                                        @if (toChord?.PrimaryShape is not null)
+                                        {
+                                            <ChordDiagramSvg Chord="toChord"
+                                                             Shape="toChord.PrimaryShape"
+                                                             AnchorToShape="fromChord?.PrimaryShape"
+                                                             ShowTitle="true" />
+                                        }
+                                    </div>
+
+                                    <div class="vg-btn-row" style="align-items: center;">
+                                        <button type="button" class="vg-chip" @onclick="() => AdjustBlockBpm(-5)">-5 BPM</button>
+                                        <span class="vg-badge is-accent vg-mono">@_blockBpm BPM</span>
+                                        <button type="button" class="vg-chip" @onclick="() => AdjustBlockBpm(5)">+5 BPM</button>
+                                        <button type="button" class="vg-btn" @onclick="ToggleBlockMetronomeAsync">
+                                            <UiIcon Name="metronome" Size="18" />
+                                            <span>@(_metronomeController?.IsPlaying == true ? "Стоп" : "Метроном")</span>
+                                        </button>
+                                        <button type="button" class="vg-btn" @onclick="StartTransitionMeasure">
+                                            Старт замера мс
+                                        </button>
+                                    </div>
+
+                                    <div class="vg-btn-row">
+                                        <button type="button"
+                                                class="vg-btn vg-btn-primary"
+                                                @onclick="() => RecordTransitionAttemptAsync(activePair.From, activePair.To, AttemptOutcome.Correct)">
+                                            Переход чистый ✓
+                                        </button>
+                                        <button type="button"
+                                                class="vg-btn vg-btn-danger"
+                                                @onclick="() => RecordTransitionAttemptAsync(activePair.From, activePair.To, AttemptOutcome.Incorrect)">
+                                            Сбился / задел лишнее
+                                        </button>
+                                    </div>
+                                </div>
+                            }
+                            break;
+
+                        case PracticeModuleType.Theory:
+                            <div class="vg-inline-drill">
+                                @if (_inlineTheoryQuestion is not null)
+                                {
+                                    <p style="font-weight: 800; font-size: 1.05rem;">@_inlineTheoryQuestion.PromptText</p>
+
+                                    @if (_inlineTheoryQuestion.ExerciseType == TheoryExerciseType.ReadNoteOnStaff && _inlineTheoryQuestion.WrittenMidiNote.HasValue)
+                                    {
+                                        <MusicalStaffSvg SingleNote="@StaffNoteItem.FromWrittenMidi(_inlineTheoryQuestion.WrittenMidiNote.Value, RhythmDurationKind.Quarter, _inlineTheoryQuestion.PreferFlats)"
+                                                         ShowOctaveClef8vb="true" />
+                                    }
+                                    else if (_inlineTheoryQuestion.ExerciseType == TheoryExerciseType.IdentifyDuration && _inlineTheoryQuestion.TargetDuration.HasValue)
+                                    {
+                                        <MusicalStaffSvg SingleDuration="@_inlineTheoryQuestion.TargetDuration" ShowOctaveClef8vb="false" />
+                                    }
+                                    else if (_inlineTheoryQuestion.ExerciseType == TheoryExerciseType.IdentifyFretboardPosition
+                                        && _inlineTheoryQuestion.HighlightedStringNumber.HasValue
+                                        && _inlineTheoryQuestion.HighlightedFret.HasValue)
+                                    {
+                                        <InteractiveFretboardSvg StartFret="0"
+                                                                 EndFret="12"
+                                                                 Interactive="false"
+                                                                 Markers="@BuildInlineTheoryMarkers(_inlineTheoryQuestion)" />
+                                    }
+
+                                    @if (_inlineTheoryQuestion.Choices.Count > 0)
+                                    {
+                                        <div class="vg-btn-row">
+                                            @foreach (var ch in _inlineTheoryQuestion.Choices)
+                                            {
+                                                <button type="button"
+                                                        class="vg-btn"
+                                                        @onclick="() => SubmitInlineTheoryChoiceAsync(ch)">
+                                                    @ch
+                                                </button>
+                                            }
+                                        </div>
+                                    }
+                                    else if (_inlineTheoryQuestion.ExerciseType == TheoryExerciseType.FindNoteOnFretboard)
+                                    {
+                                        <InteractiveFretboardSvg StartFret="0"
+                                                                 EndFret="@Math.Max(12, _inlineTheoryQuestion.MaxFret)"
+                                                                 RestrictedStringNumber="@_inlineTheoryQuestion.RestrictedStringNumber"
+                                                                 Interactive="true"
+                                                                 OnPositionSelected="SubmitInlineTheoryFretAsync" />
+                                    }
+
+                                    @if (!string.IsNullOrWhiteSpace(_inlineTheoryFeedback))
+                                    {
+                                        <div class="vg-home-notice">@_inlineTheoryFeedback</div>
+                                    }
+                                }
+                                else
+                                {
+                                    <div class="vg-btn-row">
+                                        <button type="button" class="vg-btn vg-btn-primary" @onclick="LoadInlineTheoryQuestion">
+                                            Новое задание по теории
+                                        </button>
+                                    </div>
+                                }
+                            </div>
+                            break;
+
+                        case PracticeModuleType.Songs:
+                            var song = block.TargetSongId.HasValue ? _songs.FirstOrDefault(s => s.Id == block.TargetSongId.Value) : null;
+                            var section = song?.Sections.FirstOrDefault(sec => sec.Id == block.TargetSongSectionId);
+                            <div class="vg-inline-drill">
+                                <div class="vg-btn-row" style="align-items: center;">
+                                    <span class="vg-badge vg-mono">Темп: @_songTempoPercent% (@_blockBpm BPM)</span>
+                                    @foreach (var pct in new[] { 60, 75, 90, 100 })
+                                    {
+                                        <button type="button"
+                                                class="vg-chip @(_songTempoPercent == pct ? "is-selected" : null)"
+                                                @onclick="() => SetSongBlockTempo(song, section, pct)">
+                                            @pct%
+                                        </button>
+                                    }
+                                    <button type="button" class="vg-btn" @onclick="ToggleBlockMetronomeAsync">
+                                        <UiIcon Name="metronome" Size="18" />
+                                        <span>@(_metronomeController?.IsPlaying == true ? "Стоп" : "Метроном")</span>
+                                    </button>
+                                </div>
+
+                                <div class="vg-btn-row">
+                                    <button type="button"
+                                            class="vg-btn vg-btn-primary"
+                                            @onclick="() => RecordSongBlockAttemptAsync(song, section, AttemptOutcome.Correct)">
+                                        Сыграл чисто ✓
+                                    </button>
+                                    <button type="button"
+                                            class="vg-btn vg-btn-danger"
+                                            @onclick="() => RecordSongBlockAttemptAsync(song, section, AttemptOutcome.Incorrect)">
+                                        Сложно, снизить темп
+                                    </button>
+                                </div>
+                            </div>
+                            break;
+                    }
+
+                    @if (_workoutSessionAttempts.Count > 0)
+                    {
+                        <div class="vg-card-muted vg-mono">
+                            Зафиксировано попыток в тренировке: @_workoutSessionAttempts.Count (успешных: @_workoutSessionAttempts.Count(a => a.Outcome == AttemptOutcome.Correct))
+                        </div>
+                    }
+
+                    <div class="vg-btn-row">
+                        <button type="button" class="vg-btn vg-btn-primary" @onclick="CompleteCurrentBlockAsync">
+                            Завершить блок и дальше →
+                        </button>
+                        <button type="button" class="vg-btn" @onclick="SkipCurrentBlockAsync">
+                            Пропустить блок
+                        </button>
+                    </div>
+                </div>
+
+                <PracticeActionBar IsPaused="_isWorkoutPaused"
+                                   ShowRepeat="true"
+                                   ShowHint="false"
+                                   OnPause="ToggleWorkoutPause"
+                                   OnRepeat="ResetCurrentBlockTimer"
+                                   OnSkip="SkipCurrentBlockAsync"
+                                   OnFinish="FinishWorkoutAsync" />
+            }
+            else if (_workoutSummary is not null)
+            {
+                @* End-of-Workout Summary (DailyWorkoutSummaryBuilder) *@
+                <div class="vg-summary-result vg-scroll-y">
+                    <div class="vg-compact-bar">
+                        <h3 class="vg-card-title">Тренировка завершена!</h3>
+                        <span class="vg-badge is-success vg-mono">@_workoutSummary.OverallAccuracyPercent.ToString("0")% точность</span>
+                    </div>
+
+                    <div class="vg-pill-strip">
+                        <span>Блоки: <strong class="vg-mono">@_workoutSummary.CompletedBlocksCount/@_workoutSummary.TotalBlocksCount</strong></span>
+                        <span>Время: <strong class="vg-mono">@_workoutSummary.ActualDurationMinutes мин</strong></span>
+                        <span>Попытки: <strong class="vg-mono">@_workoutSummary.SuccessfulAttempts/@_workoutSummary.TotalAttempts</strong></span>
+                    </div>
+
+                    @if (_workoutSummary.Highlights.Count > 0)
+                    {
+                        <div class="vg-list">
+                            @foreach (var hl in _workoutSummary.Highlights)
+                            {
+                                <div class="vg-list-row" style="border-color: var(--vg-success); background-color: var(--vg-success-soft);">
+                                    <strong>@hl</strong>
+                                </div>
+                            }
+                        </div>
+                    }
+
+                    @if (_workoutSummary.TransitionImprovements.Count > 0)
+                    {
+                        <div>
+                            <h4 class="vg-card-title" style="font-size: 0.95rem; margin-bottom: 0.35rem;">Сравнение переходов</h4>
+                            <div class="vg-list">
+                                @foreach (var tr in _workoutSummary.TransitionImprovements)
+                                {
+                                    <div class="vg-list-row">
+                                        <span>@tr.HeadlineText</span>
+                                        <span class="vg-badge @(tr.DeltaMs < 0 ? "is-success" : "is-accent") vg-mono">
+                                            @($"{tr.PreviousMedianMs:0} → {tr.SessionMedianMs:0} мс")
+                                        </span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    @if (_workoutSummary.ExerciseTempoChanges.Count > 0)
+                    {
+                        <div>
+                            <h4 class="vg-card-title" style="font-size: 0.95rem; margin-bottom: 0.35rem;">Динамика темпа</h4>
+                            <div class="vg-list">
+                                @foreach (var exDelta in _workoutSummary.ExerciseTempoChanges)
+                                {
+                                    <div class="vg-list-row">
+                                        <span>@exDelta.ExerciseId</span>
+                                        <span class="vg-badge @(exDelta.DeltaBpm > 0 ? "is-success" : null) vg-mono">
+                                            @($"{exDelta.PreviousBpm} → {exDelta.CurrentBpm} BPM")
+                                        </span>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+                </div>
+
+                <div class="vg-btn-row" style="flex: 0 0 auto;">
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="() => GenerateWorkoutPlanAsync(_selectedDurationMinutes)">
+                        Новый план
+                    </button>
+                    <a class="vg-btn" href="stats">Статистика →</a>
+                </div>
+            }
+            else
+            {
+                @* Plan Duration Selector & Preview *@
+                <div class="vg-workout-controls">
+                    <div class="vg-home-duration-pills" role="group" aria-label="Длительность тренировки">
+                        @foreach (var mins in DurationPresets)
+                        {
+                            <button type="button"
+                                    class="vg-home-dur-btn @(_selectedDurationMinutes == mins ? "is-selected" : null)"
+                                    @onclick="() => GenerateWorkoutPlanAsync(mins)">
+                                @mins мин
+                            </button>
+                        }
+                    </div>
+
+                    <div class="vg-custom-minutes">
+                        <input id="vg-custom-mins"
+                               type="number"
+                               min="5"
+                               max="120"
+                               aria-label="Своё время (мин)"
+                               class="vg-mins-input vg-mono"
+                               @bind="_customMinutes" />
+                        <button type="button" class="vg-btn vg-btn-compact" @onclick="() => GenerateWorkoutPlanAsync(Math.Clamp(_customMinutes, 5, 120))">
+                            ОК
+                        </button>
+                    </div>
+                </div>
+
+                @if (_activePlan is not null)
+                {
+                    <div class="vg-list vg-scroll-y">
+                        @foreach (var b in _activePlan.Blocks.OrderBy(x => x.OrderIndex))
+                        {
+                            <div class="vg-list-row vg-plan-row @(b.IsCompleted ? "is-completed" : b.IsSkipped ? "is-skipped" : null)">
+                                <div class="vg-plan-row-info">
+                                    <div class="vg-plan-row-title">
+                                        <span class="vg-plan-step-num vg-mono">@b.OrderIndex</span>
+                                        <strong>@b.Title</strong>
+                                    </div>
+                                    <p class="vg-card-muted">@b.Description</p>
+                                </div>
+                                <div class="vg-plan-row-meta">
+                                    <span class="vg-plan-mins vg-mono">@b.DurationMinutes мин</span>
+                                    @if (b.IsCompleted)
+                                    {
+                                        <span class="vg-badge is-success">Готово</span>
+                                    }
+                                    else if (b.IsSkipped)
+                                    {
+                                        <span class="vg-badge is-warning">Пропущен</span>
+                                    }
+                                </div>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="vg-home-cta-row">
+                        <button type="button" class="vg-btn vg-btn-primary vg-home-start-cta" @onclick="StartWorkoutRunnerAsync">
+                            <UiIcon Name="play" Size="18" />
+                            <span>@(_activePlan.Status == PracticePlanStatus.InProgress ? "Продолжить тренировку" : "Начать тренировку")</span>
+                        </button>
+                        <button type="button" class="vg-btn vg-btn-ghost" @onclick="() => GenerateWorkoutPlanAsync(_selectedDurationMinutes)">
+                            Пересобрать
+                        </button>
+                    </div>
+                }
+            }
+        </section>
+
+        @if (!_workoutRunnerActive)
+        {
+            <section class="vg-home-quick-section" aria-label="Быстрый старт">
+                <div class="vg-quick-grid">
+                    <a class="vg-quick-tile" href="theory">
+                        <UiIcon Name="theory" Size="20" />
+                        <div class="vg-quick-tile-text">
+                            <strong>Уроки нот</strong>
+                            <span>Гриф и нотный стан</span>
+                        </div>
+                    </a>
+                    <a class="vg-quick-tile" href="chords">
+                        <UiIcon Name="chords" Size="20" />
+                        <div class="vg-quick-tile-text">
+                            <strong>Аккорды</strong>
+                            <span>Схемы и тренажёр</span>
+                        </div>
+                    </a>
+                    <a class="vg-quick-tile" href="transitions">
+                        <UiIcon Name="transitions" Size="20" />
+                        <div class="vg-quick-tile-text">
+                            <strong>Переходы</strong>
+                            <span>Смена и темп</span>
+                        </div>
+                    </a>
+                    <button type="button"
+                            class="vg-quick-tile vg-home-tuner-pill"
+                            title="Открыть тюнер"
+                            aria-label="Открыть тюнер"
+                            @onclick="() => Overlay?.OpenTuner()">
+                        <UiIcon Name="tuner" Size="20" />
+                        <div class="vg-quick-tile-text">
+                            <strong>Тюнер</strong>
+                            <span>Настройка гитары</span>
+                        </div>
+                    </button>
+                </div>
+
+                <div class="vg-home-secondary-links">
+                    <a class="vg-home-sec-link" href="songs">
+                        <UiIcon Name="songs" Size="16" />
+                        <span>Песни</span>
+                    </a>
+                    <span aria-hidden="true">·</span>
+                    <a class="vg-home-sec-link" href="exercises">
+                        <UiIcon Name="exercises" Size="16" />
+                        <span>Упражнения</span>
+                    </a>
+                </div>
+            </section>
+        }
+    }
+
+    @if (_showHelpModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showHelpModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Справка по главной" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">О тренировке на сегодня</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showHelpModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <p class="vg-card-muted">
+                    Адаптивный план из разминки, аккордов (включая SRS-повторения), проблемных переходов, теории и изучаемой песни.
+                    Все данные сохраняются локально (Offline-First).
+                </p>
+                <div class="vg-btn-row">
+                    <a class="vg-btn" href="stats">Статистика</a>
+                    <a class="vg-btn" href="prototype">Диагностика /prototype</a>
+                </div>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private static readonly int[] DurationPresets = [10, 15, 20, 30];
+
+    [CascadingParameter] private ShellOverlayState? CascadedOverlay { get; set; }
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private TrainingAudioSessionBridge AudioBridge { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private readonly DailyWorkoutGenerator _workoutGenerator = new();
+    private readonly DailyWorkoutSummaryBuilder _summaryBuilder = new();
+    private readonly TheoryTrainerEngine _theoryEngine = new();
+
+    private ShellOverlayState? Overlay => CascadedOverlay ?? Services.GetService<ShellOverlayState>();
+    private MetronomeUiController? _metronomeController;
+
+    private Guid _userId;
+    private bool _isLoading = true;
+    private bool _showHelpModal;
+    private string? _workoutNotice;
+
+    // Loaded domain data
+    private UserSettings _userSettings = new();
+    private IReadOnlyList<Chord> _allChords = [];
+    private IReadOnlyList<ChordSkill> _chordSkills = [];
+    private IReadOnlyList<ChordTransitionSkill> _transitionSkills = [];
+    private IReadOnlyList<TheorySkill> _theorySkills = [];
+    private IReadOnlyList<Exercise> _exercises = [];
+    private IReadOnlyList<ExerciseProgress> _exerciseProgresses = [];
+    private IReadOnlyList<Song> _songs = [];
+
+    // Summary KPIs
+    private int _learnedChordsCount;
+    private int _completedTheoryCount;
+    private int _activeSongsCount;
+    private int _totalPracticeSeconds;
+    private int _sessionsCount;
+    private int _dueSrsReviewsCount;
+
+    // Daily workout state
+    private int _selectedDurationMinutes = 20;
+    private int _customMinutes = 25;
+    private PracticePlan? _activePlan;
+    private PracticeSession? _activeWorkoutSession;
+    private IReadOnlyList<PracticeAttempt> _historicalAttemptsBeforeWorkout = [];
+    private readonly List<PracticeAttempt> _workoutSessionAttempts = [];
+    private DailyWorkoutSummary? _workoutSummary;
+
+    // Guided runner state
+    private bool _workoutRunnerActive;
+    private bool _isWorkoutPaused;
+    private int _currentBlockIndex;
+    private int _blockElapsedSeconds;
+    private int _workoutElapsedSeconds;
+    private int _blockBpm = 80;
+    private int _songTempoPercent = 75;
+    private int _chordCursor;
+    private int _transitionCursor;
+    private bool _hideChordDiagram;
+    private long _transitionMeasureStartStamp;
+    private TheoryQuestion? _inlineTheoryQuestion;
+    private string? _inlineTheoryFeedback;
+
+    private CancellationTokenSource? _timerCts;
+    private Task? _timerLoopTask;
+
+    private PracticePlanBlock? CurrentBlock =>
+        _activePlan is not null && _currentBlockIndex >= 0 && _currentBlockIndex < _activePlan.Blocks.Count
+            ? _activePlan.Blocks[_currentBlockIndex]
+            : null;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _metronomeController = Services.GetService<MetronomeUiController>();
+        if (_metronomeController is not null)
+        {
+            _metronomeController.StateChanged += HandleMetronomeStateChanged;
+        }
+
+        await LoadDashboardDataAsync();
+        _isLoading = false;
+    }
+
+    private async Task LoadDashboardDataAsync()
+    {
+        _userId = await DataAccess.EnsureInitializedAsync();
+        _userSettings = await DataAccess.GetUserSettingsAsync();
+        _selectedDurationMinutes = Math.Clamp(_userSettings.DailyGoalMinutes, 5, 120);
+
+        _allChords = await DataAccess.GetChordsAsync();
+        _chordSkills = await DataAccess.GetChordSkillsAsync();
+        _theorySkills = await DataAccess.GetTheorySkillsAsync();
+        _exercises = await DataAccess.GetExercisesAsync();
+        _exerciseProgresses = await DataAccess.GetExerciseProgressListAsync();
+
+        var chordRepo = Services.GetService<IChordCatalogRepository>();
+        var songRepo = Services.GetService<ISongRepository>();
+        var practiceRepo = Services.GetService<IPracticeRepository>();
+
+        _transitionSkills = chordRepo is not null
+            ? await chordRepo.GetTransitionSkillsAsync(_userId)
+            : [];
+        _songs = songRepo is not null
+            ? await songRepo.GetSongsAsync(_userId)
+            : [];
+
+        IReadOnlyList<PracticeSession> sessions = practiceRepo is not null
+            ? await practiceRepo.GetSessionsAsync(_userId)
+            : [];
+
+        ComputeSummaryCounters(sessions);
+
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        if (practiceRepo is not null)
+        {
+            var existingToday = await practiceRepo.GetPlanForDateAsync(_userId, today);
+            if (existingToday is not null && existingToday.Status != PracticePlanStatus.Completed && existingToday.Blocks.Count > 0)
+            {
+                _activePlan = existingToday;
+                _selectedDurationMinutes = existingToday.PlannedDurationMinutes;
+                return;
+            }
+        }
+
+        await GenerateWorkoutPlanAsync(_selectedDurationMinutes, persistPlan: practiceRepo is not null);
+    }
+
+    private void ComputeSummaryCounters(IReadOnlyList<PracticeSession> sessions)
+    {
+        var now = DateTimeOffset.UtcNow;
+        _learnedChordsCount = _chordSkills.Count(s => s.OverallMastery >= 0.75 || s.RepetitionStage >= 3);
+        _completedTheoryCount = _theorySkills.Count(s => s.Status == TheoryTopicStatus.Completed);
+        _activeSongsCount = _songs.Count(s => s.Status is SongLearningStatus.Learning
+            or SongLearningStatus.CanPlaySlowly
+            or SongLearningStatus.NeedsReview
+            or SongLearningStatus.WantToLearn);
+        _totalPracticeSeconds = sessions.Sum(s => Math.Max(0, s.ActiveDurationSeconds));
+        _sessionsCount = sessions.Count;
+
+        var dueChords = _chordSkills.Count(s => !s.IsExcluded && s.NextReviewAtUtc.HasValue && s.NextReviewAtUtc.Value <= now);
+        var dueTransitions = _transitionSkills.Count(t => t.NextReviewAtUtc.HasValue && t.NextReviewAtUtc.Value <= now);
+        var dueTheory = _theorySkills.Count(t => t.Status != TheoryTopicStatus.Skipped && t.NextReviewAtUtc.HasValue && t.NextReviewAtUtc.Value <= now);
+        _dueSrsReviewsCount = dueChords + dueTransitions + dueTheory;
+    }
+
+    private async Task GenerateWorkoutPlanAsync(int minutes, bool persistPlan = true)
+    {
+        var clamped = Math.Clamp(minutes, 5, 120);
+        _selectedDurationMinutes = clamped;
+        _customMinutes = clamped;
+        _workoutSummary = null;
+        _workoutRunnerActive = false;
+        _workoutNotice = null;
+
+        _activePlan = _workoutGenerator.GeneratePlan(new DailyWorkoutRequest
+        {
+            UserId = _userId,
+            TotalMinutes = clamped,
+            UserSettings = _userSettings,
+            CatalogChords = _allChords,
+            ChordSkills = _chordSkills,
+            TransitionSkills = _transitionSkills,
+            TheorySkills = _theorySkills,
+            Exercises = _exercises,
+            ExerciseProgresses = _exerciseProgresses,
+            Songs = _songs
+        });
+
+        if (persistPlan)
+        {
+            var practiceRepo = Services.GetService<IPracticeRepository>();
+            if (practiceRepo is not null)
+            {
+                await practiceRepo.SavePlanAsync(_activePlan);
+            }
+        }
+    }
+
+    private async Task StartWorkoutRunnerAsync()
+    {
+        if (_activePlan is null || _activePlan.Blocks.Count == 0)
+        {
+            return;
+        }
+
+        _workoutSummary = null;
+        _workoutSessionAttempts.Clear();
+        _workoutElapsedSeconds = 0;
+        _isWorkoutPaused = false;
+        _workoutNotice = null;
+
+        var practiceRepo = Services.GetService<IPracticeRepository>();
+        _historicalAttemptsBeforeWorkout = practiceRepo is not null
+            ? await practiceRepo.GetAttemptsAsync(_userId)
+            : [];
+
+        _activePlan.Status = PracticePlanStatus.InProgress;
+        if (practiceRepo is not null)
+        {
+            await practiceRepo.SavePlanAsync(_activePlan);
+        }
+
+        _activeWorkoutSession = new PracticeSession
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            ModuleType = PracticeModuleType.DailyWorkout,
+            ModeName = $"План {_activePlan.PlannedDurationMinutes} мин",
+            PracticePlanId = _activePlan.Id,
+            StartedAtUtc = DateTimeOffset.UtcNow
+        };
+        await DataAccess.StartSessionAsync(_activeWorkoutSession);
+
+        var nextIndex = _activePlan.Blocks.FindIndex(b => !b.IsCompleted && !b.IsSkipped);
+        _currentBlockIndex = nextIndex >= 0 ? nextIndex : 0;
+        _workoutRunnerActive = true;
+
+        PrepareCurrentBlockState();
+        StartTimerLoop();
+    }
+
+    private Task JumpToBlockAsync(int index)
+    {
+        if (_activePlan is null || index < 0 || index >= _activePlan.Blocks.Count)
+        {
+            return Task.CompletedTask;
+        }
+
+        _currentBlockIndex = index;
+        PrepareCurrentBlockState();
+        return Task.CompletedTask;
+    }
+
+    private void PrepareCurrentBlockState()
+    {
+        _blockElapsedSeconds = 0;
+        _chordCursor = 0;
+        _transitionCursor = 0;
+        _hideChordDiagram = false;
+        _inlineTheoryQuestion = null;
+        _inlineTheoryFeedback = null;
+        _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
+
+        if (CurrentBlock is not { } block)
+        {
+            return;
+        }
+
+        switch (block.ModuleType)
+        {
+            case PracticeModuleType.Exercises:
+                var ex = ResolveBlockExercise(block);
+                var exProg = ex is not null
+                    ? _exerciseProgresses.FirstOrDefault(p => string.Equals(p.ExerciseId, ex.Id, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                _blockBpm = exProg?.CurrentWorkingBpm > 0
+                    ? exProg.CurrentWorkingBpm
+                    : (ex?.RecommendedStartBpm ?? 70);
+                break;
+
+            case PracticeModuleType.Transitions:
+                var pairs = ParseTransitionPairs(block);
+                var first = pairs.FirstOrDefault();
+                var trSkill = !string.IsNullOrWhiteSpace(first.From)
+                    ? _transitionSkills.FirstOrDefault(t =>
+                        string.Equals(t.FromChordId, first.From, StringComparison.OrdinalIgnoreCase) &&
+                        string.Equals(t.ToChordId, first.To, StringComparison.OrdinalIgnoreCase))
+                    : null;
+                _blockBpm = trSkill?.CurrentWorkingBpm > 0 ? trSkill.CurrentWorkingBpm : 60;
+                break;
+
+            case PracticeModuleType.Songs:
+                var song = block.TargetSongId.HasValue ? _songs.FirstOrDefault(s => s.Id == block.TargetSongId.Value) : null;
+                var sec = song?.Sections.FirstOrDefault(s => s.Id == block.TargetSongSectionId);
+                var baseBpm = sec?.TargetBpm ?? song?.OriginalBpm ?? 100;
+                var currBpm = sec?.CurrentBpm ?? song?.CurrentPracticeBpm ?? 75;
+                _songTempoPercent = Math.Clamp((int)Math.Round(currBpm * 100.0 / Math.Max(1, baseBpm)), 50, 120);
+                _blockBpm = Math.Clamp(currBpm, 30, 240);
+                break;
+
+            case PracticeModuleType.Theory:
+                LoadInlineTheoryQuestion();
+                break;
+        }
+
+        _metronomeController?.SetBpm(_blockBpm);
+    }
+
+    private void LoadInlineTheoryQuestion()
+    {
+        _inlineTheoryFeedback = null;
+        var topicId = CurrentBlock?.TargetItemIds.FirstOrDefault() ?? "theory-stage-1";
+        var topic = DefaultTheoryCatalog.FindById(topicId) ?? DefaultTheoryCatalog.All[0];
+
+        var supportedInline = topic.SupportedExerciseTypes.FirstOrDefault(t => t is
+            TheoryExerciseType.TranslateRussianSymbol or
+            TheoryExerciseType.IdentifyFretboardPosition or
+            TheoryExerciseType.ReadNoteOnStaff or
+            TheoryExerciseType.FindNoteOnFretboard or
+            TheoryExerciseType.IdentifyDuration);
+
+        _inlineTheoryQuestion = topic.SupportedExerciseTypes.Contains(supportedInline)
+            ? _theoryEngine.GenerateQuestionForTopic(topic.Id, supportedInline)
+            : _theoryEngine.GenerateQuestion(TheoryExerciseType.IdentifyDuration, topic.Id);
+    }
+
+    private static IReadOnlyList<FretboardMarker> BuildInlineTheoryMarkers(TheoryQuestion question) =>
+        question.HighlightedStringNumber.HasValue && question.HighlightedFret.HasValue
+            ? [new FretboardMarker(question.HighlightedStringNumber.Value, question.HighlightedFret.Value, FretboardMarkerState.Target, "?")]
+            : [];
+
+    private async Task RecordExerciseAttemptAsync(Exercise ex, ExerciseSelfAssessment assessment)
+    {
+        var isCorrect = assessment == ExerciseSelfAssessment.CleanAndEasy;
+        var attempt = new PracticeAttempt
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            PracticeSessionId = _activeWorkoutSession?.Id,
+            ModuleType = PracticeModuleType.Exercises,
+            ExerciseId = ex.Id,
+            SubMode = assessment.ToString(),
+            Bpm = _blockBpm,
+            ResponseTimeMs = Math.Max(1000, _blockElapsedSeconds * 1000),
+            Outcome = isCorrect ? AttemptOutcome.Correct : AttemptOutcome.Incorrect,
+            VerificationMethod = VerificationMethod.ManualConfirmation,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        await SaveWorkoutAttemptAsync(attempt);
+        _workoutNotice = isCorrect
+            ? $"Упражнение «{ex.Title}» засчитано на {_blockBpm} BPM."
+            : $"Попытка зафиксирована для «{ex.Title}» на {_blockBpm} BPM.";
+    }
+
+    private async Task RecordChordAttemptAsync(Chord chord, AttemptOutcome outcome, int poolCount)
+    {
+        var attempt = new PracticeAttempt
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            PracticeSessionId = _activeWorkoutSession?.Id,
+            ModuleType = PracticeModuleType.Chords,
+            TargetChordId = chord.Id,
+            SubMode = ChordTrainerMode.NameToChord.ToString(),
+            ResponseTimeMs = 1500,
+            Outcome = outcome,
+            VerificationMethod = VerificationMethod.ManualConfirmation,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        await SaveWorkoutAttemptAsync(attempt);
+        _chordCursor = (_chordCursor + 1) % Math.Max(1, poolCount);
+        _hideChordDiagram = false;
+        _workoutNotice = outcome == AttemptOutcome.Correct
+            ? $"Аккорд {chord.Symbol} подтверждён."
+            : $"Аккорд {chord.Symbol} отмечен для повторения.";
+    }
+
+    private void SelectTransitionPair(int index)
+    {
+        _transitionCursor = index;
+        _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
+    }
+
+    private void StartTransitionMeasure()
+    {
+        _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
+        _workoutNotice = "Таймер перехода запущен — сыграйте смену и нажмите «Переход чистый ✓».";
+    }
+
+    private async Task RecordTransitionAttemptAsync(string fromChord, string toChord, AttemptOutcome outcome)
+    {
+        var elapsedMs = _transitionMeasureStartStamp > 0
+            ? (int)Math.Clamp(Stopwatch.GetElapsedTime(_transitionMeasureStartStamp).TotalMilliseconds, 180, 15000)
+            : 950;
+
+        var attempt = new PracticeAttempt
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            PracticeSessionId = _activeWorkoutSession?.Id,
+            ModuleType = PracticeModuleType.Transitions,
+            FromChordId = fromChord,
+            ToChordId = toChord,
+            TransitionTimeMs = elapsedMs,
+            ResponseTimeMs = elapsedMs,
+            Bpm = _blockBpm,
+            Outcome = outcome,
+            VerificationMethod = VerificationMethod.ManualConfirmation,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        await SaveWorkoutAttemptAsync(attempt);
+        _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
+        _workoutNotice = outcome == AttemptOutcome.Correct
+            ? $"Переход {fromChord} → {toChord}: {elapsedMs} мс на {_blockBpm} BPM."
+            : $"Переход {fromChord} → {toChord}: отмечена ошибка.";
+    }
+
+    private Task SubmitInlineTheoryChoiceAsync(string choice) =>
+        SubmitInlineTheoryAnswerAsync(TheoryAnswer.NoteName(choice));
+
+    private Task SubmitInlineTheoryFretAsync(FretboardPosition pos) =>
+        SubmitInlineTheoryAnswerAsync(TheoryAnswer.FretboardPosition(pos.StringNumber, pos.Fret));
+
+    private async Task SubmitInlineTheoryAnswerAsync(TheoryAnswer answer)
+    {
+        if (_inlineTheoryQuestion is null)
+        {
+            return;
+        }
+
+        var validation = _theoryEngine.ValidateAnswer(_inlineTheoryQuestion, answer);
+        _inlineTheoryFeedback = validation.Feedback;
+
+        var skill = _theorySkills.FirstOrDefault(s => string.Equals(s.TheoryTopicId, _inlineTheoryQuestion.TopicId, StringComparison.OrdinalIgnoreCase))
+            ?? new TheorySkill { Id = Guid.NewGuid(), UserId = _userId, TheoryTopicId = _inlineTheoryQuestion.TopicId };
+
+        var attempt = _theoryEngine.RecordAttempt(
+            _userId,
+            skill,
+            _inlineTheoryQuestion,
+            validation,
+            VerificationMethod.InteractiveUi,
+            responseTimeMs: 2000,
+            sessionId: _activeWorkoutSession?.Id);
+
+        await SaveWorkoutAttemptAsync(attempt);
+        LoadInlineTheoryQuestion();
+    }
+
+    private void SetSongBlockTempo(Song? song, SongSection? section, int pct)
+    {
+        _songTempoPercent = pct;
+        var baseBpm = section?.TargetBpm ?? song?.OriginalBpm ?? 100;
+        _blockBpm = Math.Clamp((int)Math.Round(baseBpm * (pct / 100.0)), 30, 240);
+        _metronomeController?.SetBpm(_blockBpm);
+    }
+
+    private async Task RecordSongBlockAttemptAsync(Song? song, SongSection? section, AttemptOutcome outcome)
+    {
+        var attempt = new PracticeAttempt
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            PracticeSessionId = _activeWorkoutSession?.Id,
+            ModuleType = PracticeModuleType.Songs,
+            SongId = song?.Id,
+            SongSectionId = section?.Id,
+            Bpm = _blockBpm,
+            ResponseTimeMs = Math.Max(1000, _blockElapsedSeconds * 1000),
+            DetailsJson = System.Text.Json.JsonSerializer.Serialize(new { tempoPercent = _songTempoPercent }),
+            Outcome = outcome,
+            VerificationMethod = VerificationMethod.ManualConfirmation,
+            CreatedAtUtc = DateTimeOffset.UtcNow
+        };
+
+        await SaveWorkoutAttemptAsync(attempt);
+        _workoutNotice = outcome == AttemptOutcome.Correct
+            ? $"Фрагмент песни записан на {_songTempoPercent}% ({_blockBpm} BPM)."
+            : "Результат зафиксирован, попробуйте снизить темп.";
+    }
+
+    private async Task SaveWorkoutAttemptAsync(PracticeAttempt attempt)
+    {
+        _workoutSessionAttempts.Add(attempt);
+        if (_activeWorkoutSession is not null)
+        {
+            _activeWorkoutSession.TotalAttempts++;
+            if (attempt.Outcome == AttemptOutcome.Correct)
+            {
+                _activeWorkoutSession.SuccessfulAttempts++;
+            }
+        }
+
+        await DataAccess.RecordAttemptAsync(attempt);
+    }
+
+    private async Task CompleteCurrentBlockAsync()
+    {
+        if (_activePlan is null || CurrentBlock is null)
+        {
+            return;
+        }
+
+        CurrentBlock.IsCompleted = true;
+        CurrentBlock.IsSkipped = false;
+        await SavePlanAndAdvanceAsync();
+    }
+
+    private async Task SkipCurrentBlockAsync()
+    {
+        if (_activePlan is null || CurrentBlock is null)
+        {
+            return;
+        }
+
+        CurrentBlock.IsSkipped = true;
+        CurrentBlock.IsCompleted = false;
+        await SavePlanAndAdvanceAsync();
+    }
+
+    private async Task SavePlanAndAdvanceAsync()
+    {
+        if (_activePlan is null)
+        {
+            return;
+        }
+
+        var practiceRepo = Services.GetService<IPracticeRepository>();
+        if (practiceRepo is not null)
+        {
+            await practiceRepo.SavePlanAsync(_activePlan);
+        }
+
+        var nextIndex = _activePlan.Blocks.FindIndex(b => !b.IsCompleted && !b.IsSkipped);
+        if (nextIndex >= 0)
+        {
+            _currentBlockIndex = nextIndex;
+            PrepareCurrentBlockState();
+        }
+        else
+        {
+            await FinishWorkoutAsync();
+        }
+    }
+
+    private async Task FinishWorkoutAsync()
+    {
+        await StopTimerLoopAsync();
+        _metronomeController?.Stop();
+        _workoutRunnerActive = false;
+
+        if (_activePlan is not null)
+        {
+            _activePlan.Status = PracticePlanStatus.Completed;
+            _activePlan.CompletedAtUtc = DateTimeOffset.UtcNow;
+
+            var practiceRepo = Services.GetService<IPracticeRepository>();
+            if (practiceRepo is not null)
+            {
+                await practiceRepo.SavePlanAsync(_activePlan);
+            }
+
+            if (_activeWorkoutSession is not null)
+            {
+                _activeWorkoutSession.EndedAtUtc = DateTimeOffset.UtcNow;
+                _activeWorkoutSession.ActiveDurationSeconds = Math.Max(1, _workoutElapsedSeconds);
+                await DataAccess.UpdateSessionAsync(_activeWorkoutSession);
+            }
+
+            _workoutSummary = _summaryBuilder.Build(
+                _activePlan,
+                _workoutSessionAttempts,
+                _historicalAttemptsBeforeWorkout);
+        }
+
+        // Refresh KPI totals after workout
+        _chordSkills = await DataAccess.GetChordSkillsAsync();
+        _theorySkills = await DataAccess.GetTheorySkillsAsync();
+        var practiceRepoAfter = Services.GetService<IPracticeRepository>();
+        IReadOnlyList<PracticeSession> sessionsAfter = practiceRepoAfter is not null ? await practiceRepoAfter.GetSessionsAsync(_userId) : [];
+        ComputeSummaryCounters(sessionsAfter);
+    }
+
+    private void ToggleWorkoutPause()
+    {
+        _isWorkoutPaused = !_isWorkoutPaused;
+        if (_isWorkoutPaused)
+        {
+            _metronomeController?.Stop();
+        }
+    }
+
+    private void ResetCurrentBlockTimer() => _blockElapsedSeconds = 0;
+
+    private void AdjustBlockBpm(int delta)
+    {
+        _blockBpm = Math.Clamp(_blockBpm + delta, 30, 240);
+        _metronomeController?.SetBpm(_blockBpm);
+    }
+
+    private async Task ToggleBlockMetronomeAsync()
+    {
+        if (_metronomeController is null)
+        {
+            Overlay?.OpenMetronome();
+            return;
+        }
+
+        _metronomeController.SetBpm(_blockBpm);
+        await _metronomeController.TogglePlaybackAsync();
+    }
+
+    private void StartTimerLoop()
+    {
+        _timerCts?.Cancel();
+        _timerCts?.Dispose();
+        _timerCts = new CancellationTokenSource();
+        var token = _timerCts.Token;
+
+        _timerLoopTask = Task.Run(async () =>
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
+            try
+            {
+                while (await timer.WaitForNextTickAsync(token))
+                {
+                    await InvokeAsync(() =>
+                    {
+                        if (_workoutRunnerActive && !_isWorkoutPaused)
+                        {
+                            _blockElapsedSeconds++;
+                            _workoutElapsedSeconds++;
+                            StateHasChanged();
+                        }
+                    });
+                }
+            }
+            catch (OperationCanceledException)
+            {
+            }
+        }, token);
+    }
+
+    private async Task StopTimerLoopAsync()
+    {
+        if (_timerCts is not null)
+        {
+            await _timerCts.CancelAsync();
+            if (_timerLoopTask is not null)
+            {
+                try
+                {
+                    await _timerLoopTask;
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
+            _timerCts.Dispose();
+            _timerCts = null;
+            _timerLoopTask = null;
+        }
+    }
+
+    private Exercise? ResolveBlockExercise(PracticePlanBlock block)
+    {
+        var id = block.TargetItemIds.FirstOrDefault();
+        return !string.IsNullOrWhiteSpace(id)
+            ? _exercises.FirstOrDefault(e => string.Equals(e.Id, id, StringComparison.OrdinalIgnoreCase))
+            : _exercises.FirstOrDefault();
+    }
+
+    private List<Chord> ResolveBlockChords(PracticePlanBlock block)
+    {
+        var list = new List<Chord>();
+        foreach (var id in block.TargetItemIds)
+        {
+            var match = _allChords.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase))
+                ?? DefaultChordCatalog.FindBySymbol(id);
+            if (match is not null)
+            {
+                list.Add(match);
+            }
+        }
+
+        if (list.Count == 0 && _allChords.Count > 0)
+        {
+            list.Add(_allChords[0]);
+        }
+
+        return list;
+    }
+
+    private static List<(string From, string To)> ParseTransitionPairs(PracticePlanBlock block)
+    {
+        var list = new List<(string From, string To)>();
+        foreach (var raw in block.TargetItemIds)
+        {
+            var parts = raw.Split("->", StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 2)
+            {
+                list.Add((parts[0], parts[1]));
+            }
+        }
+
+        return list;
+    }
+
+    private static string GetBlockDeepLink(PracticePlanBlock block) => block.ModuleType switch
+    {
+        PracticeModuleType.Exercises => "/exercises",
+        PracticeModuleType.Chords => block.TargetItemIds.Count > 0
+            ? $"/chords?chordId={Uri.EscapeDataString(block.TargetItemIds[0])}"
+            : "/chords",
+        PracticeModuleType.Transitions => ParseTransitionPairs(block).FirstOrDefault() is { From.Length: > 0 } pair
+            ? $"/transitions?from={Uri.EscapeDataString(pair.From)}&to={Uri.EscapeDataString(pair.To)}"
+            : "/transitions",
+        PracticeModuleType.Theory => "/theory",
+        PracticeModuleType.Songs => block.TargetSongId.HasValue
+            ? $"/songs?songId={block.TargetSongId.Value}"
+            : "/songs",
+        _ => "/"
+    };
+
+    private static string GetModuleLabel(PracticeModuleType type) => type switch
+    {
+        PracticeModuleType.Exercises => "Разминка",
+        PracticeModuleType.Chords => "Аккорды",
+        PracticeModuleType.Transitions => "Переходы",
+        PracticeModuleType.Theory => "Ноты и теория",
+        PracticeModuleType.Songs => "Песня",
+        _ => "Тренировка"
+    };
+
+    private static string GetShortModuleLabel(PracticeModuleType type) => type switch
+    {
+        PracticeModuleType.Exercises => "Разминка",
+        PracticeModuleType.Chords => "Аккорды",
+        PracticeModuleType.Transitions => "Переходы",
+        PracticeModuleType.Theory => "Теория",
+        PracticeModuleType.Songs => "Песня",
+        _ => "Блок"
+    };
+
+    private static string FormatPlanStatus(PracticePlanStatus status) => status switch
+    {
+        PracticePlanStatus.Planned => "Запланирован",
+        PracticePlanStatus.InProgress => "В процессе",
+        PracticePlanStatus.Completed => "Завершён",
+        PracticePlanStatus.Abandoned => "Прерван",
+        _ => status.ToString()
+    };
+
+    private static string GetPlanStatusBadgeClass(PracticePlanStatus status) => status switch
+    {
+        PracticePlanStatus.Completed => "is-success",
+        PracticePlanStatus.InProgress => "is-accent",
+        _ => string.Empty
+    };
+
+    private static string FormatTotalDuration(int seconds)
+    {
+        if (seconds <= 0)
+        {
+            return "0 мин";
+        }
+
+        var ts = TimeSpan.FromSeconds(seconds);
+        return ts.TotalHours >= 1.0
+            ? $"{(int)ts.TotalHours} ч {ts.Minutes} м"
+            : $"{Math.Max(1, (int)Math.Round(ts.TotalMinutes))} мин";
+    }
+
+    private static string FormatClock(int seconds)
+    {
+        var ts = TimeSpan.FromSeconds(Math.Max(0, seconds));
+        return $"{(int)ts.TotalMinutes:00}:{ts.Seconds:00}";
+    }
+
+    private void HandleMetronomeStateChanged() => InvokeAsync(StateHasChanged);
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_metronomeController is not null)
+        {
+            _metronomeController.StateChanged -= HandleMetronomeStateChanged;
+        }
+
+        await StopTimerLoopAsync();
+    }
+}

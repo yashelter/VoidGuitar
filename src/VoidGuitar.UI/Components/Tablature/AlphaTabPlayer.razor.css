@@ -1,0 +1,210 @@
+.vg-alphatab-player {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.vg-at-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.vg-at-meta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.5rem;
+}
+
+.vg-at-title {
+    font-size: 1.15rem;
+    font-weight: 800;
+    color: var(--vg-text);
+}
+
+.vg-at-artist {
+    font-size: 0.92rem;
+    color: var(--vg-text-muted);
+}
+
+.vg-at-badges {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.vg-at-error {
+    padding: 0.65rem 0.85rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-danger);
+    background-color: var(--vg-danger-soft);
+    color: var(--vg-danger);
+    font-weight: 700;
+}
+
+.vg-at-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 0.7rem;
+    padding: 0.75rem;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface-subtle);
+}
+
+.vg-at-seek-row {
+    display: flex;
+    align-items: center;
+    gap: 0.65rem;
+}
+
+.vg-at-seek {
+    flex: 1 1 auto;
+    min-height: 36px;
+}
+
+.vg-at-time {
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--vg-text-muted);
+    min-width: 3.1rem;
+    text-align: center;
+}
+
+.vg-at-subcontrols {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 0.65rem;
+}
+
+@media (min-width: 768px) {
+    .vg-at-subcontrols {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+.vg-at-control-group {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.vg-at-loop-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.45rem;
+}
+
+.vg-at-bar-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.vg-at-bar-input {
+    width: 66px;
+    min-height: 44px;
+    padding: 0.25rem 0.45rem;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface);
+    color: var(--vg-text);
+    font-family: var(--vg-font-mono);
+    font-weight: 800;
+    text-align: center;
+}
+
+.vg-at-tracks {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+}
+
+.vg-at-track-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.vg-at-track-chip {
+    display: inline-flex;
+    align-items: center;
+    border-radius: var(--vg-radius-sm);
+    border: 1.5px solid var(--vg-border);
+    background-color: var(--vg-surface);
+    overflow: hidden;
+}
+
+.vg-at-track-chip.is-selected {
+    border-color: var(--vg-accent);
+}
+
+.vg-at-track-name {
+    min-height: 40px;
+    padding: 0.3rem 0.65rem;
+    border: none;
+    background: transparent;
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.vg-at-track-flag {
+    min-width: 36px;
+    min-height: 40px;
+    border: none;
+    border-left: 1px solid var(--vg-border);
+    background: transparent;
+    font-family: var(--vg-font-mono);
+    font-weight: 800;
+    font-size: 0.85rem;
+}
+
+.vg-at-track-flag.is-muted {
+    background-color: var(--vg-danger-soft);
+    color: var(--vg-danger);
+}
+
+.vg-at-track-flag.is-solo {
+    background-color: var(--vg-warning-soft);
+    color: var(--vg-warning);
+}
+
+.vg-at-viewport-shell {
+    width: 100%;
+    overflow-x: auto;
+    border-radius: var(--vg-radius-md);
+    border: 1.5px solid var(--vg-border);
+    background-color: #ffffff;
+    color: #111827;
+    padding: 0.5rem;
+}
+
+.vg-at-viewport {
+    position: relative;
+    min-height: 200px;
+    width: 100%;
+}
+
+.vg-at-viewport ::deep .at-cursor-bar {
+    background: rgba(10, 88, 202, 0.14);
+}
+
+.vg-at-viewport ::deep .at-cursor-beat {
+    background: #0a58ca;
+    width: 3px;
+}
+
+.vg-at-viewport ::deep .at-selection div {
+    background: rgba(10, 88, 202, 0.18);
+}
+
+.vg-at-viewport ::deep .at-highlight * {
+    fill: #0a58ca;
+    stroke: #0a58ca;
+}

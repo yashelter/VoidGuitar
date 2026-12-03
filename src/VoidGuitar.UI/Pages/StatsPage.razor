@@ -1,0 +1,734 @@
+@page "/stats"
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+
+<div class="vg-page vg-stats-page">
+    <div class="vg-compact-bar">
+        <div class="vg-tabs vg-stats-tabs" role="tablist" aria-label="Разделы статистики">
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeTab == StatsTab.Overview ? "is-active" : null)"
+                    aria-selected="@(_activeTab == StatsTab.Overview)"
+                    @onclick="() => _activeTab = StatsTab.Overview">
+                Обзор
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeTab == StatsTab.Details ? "is-active" : null)"
+                    aria-selected="@(_activeTab == StatsTab.Details)"
+                    @onclick="() => _activeTab = StatsTab.Details">
+                Аккорды и переходы
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeTab == StatsTab.Charts ? "is-active" : null)"
+                    aria-selected="@(_activeTab == StatsTab.Charts)"
+                    @onclick="() => _activeTab = StatsTab.Charts">
+                Графики
+            </button>
+        </div>
+
+        <div style="display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto;">
+            <button type="button" class="vg-chip vg-chip-sm" disabled="@_isLoading" @onclick="LoadAnalyticsAsync" title="Обновить">
+                ↻
+            </button>
+            <button type="button"
+                    class="vg-help-btn"
+                    title="Справка"
+                    aria-label="Справка по статистике"
+                    @onclick="() => _showHelpModal = true">?</button>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_statusMessage))
+    {
+        <div class="vg-stats-notice" role="status">@_statusMessage</div>
+    }
+
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Сбор статистики и расчёт графиков...</p>
+        </section>
+    }
+    else if (_report is not null)
+    {
+        var sum = _report.Summary;
+
+        <div class="vg-pill-strip" style="gap: 0.35rem;">
+            @foreach (var days in PeriodOptions)
+            {
+                <button type="button"
+                        class="vg-chip vg-chip-sm @(_periodDays == days ? "is-selected" : null)"
+                        @onclick="() => ChangePeriodAsync(days)">
+                    @days д.
+                </button>
+            }
+            <button type="button"
+                    class="vg-chip vg-chip-sm @(_sourceFilter == SourceFilterMode.Both ? "is-selected" : null)"
+                    @onclick="() => _sourceFilter = SourceFilterMode.Both">
+                Все
+            </button>
+            <button type="button"
+                    class="vg-chip vg-chip-sm @(_sourceFilter == SourceFilterMode.AudioOnly ? "is-selected" : null)"
+                    @onclick="() => _sourceFilter = SourceFilterMode.AudioOnly">
+                Звук
+            </button>
+            <button type="button"
+                    class="vg-chip vg-chip-sm @(_sourceFilter == SourceFilterMode.ManualOnly ? "is-selected" : null)"
+                    @onclick="() => _sourceFilter = SourceFilterMode.ManualOnly">
+                Ручн.
+            </button>
+        </div>
+
+        @if (_activeTab == StatsTab.Overview)
+        {
+            <div class="vg-scroll-y vg-stats-tab-body">
+                <section class="vg-kpi-grid" aria-label="Ключевые показатели прогресса">
+                    <article class="vg-kpi-card">
+                        <span class="vg-kpi-label">Практика</span>
+                        <strong class="vg-kpi-value vg-mono">@FormatDuration(sum.TotalPracticeSeconds)</strong>
+                        <span class="vg-kpi-sub">Сессий: @sum.CompletedSessionsCount</span>
+                    </article>
+
+                    <article class="vg-kpi-card">
+                        <span class="vg-kpi-label">Аккорды</span>
+                        <strong class="vg-kpi-value vg-mono">@sum.MasteredChordsCount/@Math.Max(sum.TotalTrackedChordsCount, _catalogChordsCount)</strong>
+                        <span class="vg-kpi-sub">Отслеживается: @sum.TotalTrackedChordsCount</span>
+                    </article>
+
+                    <article class="vg-kpi-card">
+                        <span class="vg-kpi-label">Теория</span>
+                        <strong class="vg-kpi-value vg-mono">@sum.CompletedTheoryTopicsCount/@sum.TotalTheoryTopicsCount</strong>
+                        <span class="vg-kpi-sub">Песни: @sum.MasteredSongsCount/@_songsCount</span>
+                    </article>
+
+                    <article class="vg-kpi-card">
+                        <span class="vg-kpi-label">Серия</span>
+                        <strong class="vg-kpi-value vg-mono">@sum.CurrentPracticeStreakDays дн.</strong>
+                        <span class="vg-kpi-sub">Рекорд: @sum.LongestPracticeStreakDays дн.</span>
+                    </article>
+
+                    <article class="vg-kpi-card is-audio">
+                        <span class="vg-kpi-label">Звук</span>
+                        <strong class="vg-kpi-value vg-mono">@sum.AudioVerifiedSuccessRatePercent.ToString("0")%</strong>
+                        <span class="vg-kpi-sub">Попыток: @sum.AudioVerifiedAttempts</span>
+                    </article>
+
+                    <article class="vg-kpi-card is-manual">
+                        <span class="vg-kpi-label">Вручную</span>
+                        <strong class="vg-kpi-value vg-mono">@sum.ManualConfirmationSuccessRatePercent.ToString("0")%</strong>
+                        <span class="vg-kpi-sub">Попыток: @sum.ManualConfirmationAttempts</span>
+                    </article>
+                </section>
+
+                <section class="vg-card" style="padding: 0.65rem; gap: 0.45rem;">
+                    <div class="vg-compact-bar">
+                        <h2 class="vg-card-title" style="font-size: 0.95rem;">Регулярность (28 дней)</h2>
+                        <span class="vg-badge is-accent vg-mono">Активно: @sum.ActivePracticeDates.Count</span>
+                    </div>
+
+                    <div class="vg-heatmap" role="list" aria-label="Активность по дням за последние 4 недели">
+                        @foreach (var day in BuildCalendarDays(28))
+                        {
+                            var isActive = _activeDatesSet.Contains(day);
+                            var isToday = day == DateOnly.FromDateTime(DateTime.UtcNow);
+                            <div role="listitem"
+                                 class="vg-heat-cell @(isActive ? "is-active" : null) @(isToday ? "is-today" : null)"
+                                 title="@FormatCalendarDayTitle(day, isActive)">
+                                <span class="vg-heat-day vg-mono">@day.ToString("dd")</span>
+                            </div>
+                        }
+                    </div>
+                </section>
+
+                @if (_report.TopProblematicTransitions.Count > 0)
+                {
+                    <section class="vg-card" style="padding: 0.65rem; gap: 0.45rem;">
+                        <div class="vg-compact-bar">
+                            <h2 class="vg-card-title" style="font-size: 0.95rem;">Топ проблемных переходов</h2>
+                            <a class="vg-chip vg-chip-sm" href="transitions">Переходы →</a>
+                        </div>
+                        <div class="vg-worst-grid">
+                            @foreach (var tr in _report.TopProblematicTransitions.Take(4))
+                            {
+                                var medMs = ResolveDisplayedMedianMs(tr);
+                                var acc = ResolveDisplayedSuccessRate(tr);
+                                <article class="vg-worst-card @(tr.IsProblematic ? "is-problematic" : null)">
+                                    <div class="vg-worst-top">
+                                        <strong class="vg-mono vg-pair-title">@($"{tr.FromChordId} → {tr.ToChordId}")</strong>
+                                        <span class="vg-badge @(tr.IsProblematic ? "is-warning" : "is-success") vg-mono">
+                                            @(medMs > 0 ? $"{medMs:0} мс" : "—") · @acc.ToString("0")%
+                                        </span>
+                                    </div>
+                                    <a class="vg-btn vg-btn-primary vg-btn-compact" href="@BuildTransitionHref(tr.FromChordId, tr.ToChordId)">
+                                        Отработать
+                                    </a>
+                                </article>
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+        }
+        else if (_activeTab == StatsTab.Details)
+        {
+            <div class="vg-compact-bar">
+                <div class="vg-chip-group">
+                    <button type="button"
+                            class="vg-chip vg-chip-sm @(_detailsSubTab == DetailsSubTab.Transitions ? "is-selected" : null)"
+                            @onclick="() => _detailsSubTab = DetailsSubTab.Transitions">
+                        Переходы (@FilteredTransitions.Count)
+                    </button>
+                    <button type="button"
+                            class="vg-chip vg-chip-sm @(_detailsSubTab == DetailsSubTab.Chords ? "is-selected" : null)"
+                            @onclick="() => _detailsSubTab = DetailsSubTab.Chords">
+                        Аккорды (@FilteredChords.Count)
+                    </button>
+                    <button type="button"
+                            class="vg-chip vg-chip-sm @(_detailsSubTab == DetailsSubTab.Songs ? "is-selected" : null)"
+                            @onclick="() => _detailsSubTab = DetailsSubTab.Songs">
+                        Песни (@_report.Songs.Count)
+                    </button>
+                </div>
+            </div>
+
+            <div class="vg-card vg-stats-details-card">
+                @if (_detailsSubTab == DetailsSubTab.Transitions)
+                {
+                    <div class="vg-table-controls">
+                        <input type="search"
+                               class="vg-input vg-input-compact"
+                               placeholder="Фильтр по аккорду: Am, C, G..."
+                               @bind="_transitionSearch"
+                               @bind:event="oninput" />
+
+                        <div class="vg-chip-group">
+                            <button type="button"
+                                    class="vg-chip vg-chip-sm @(_onlyProblematicTransitions ? "is-selected" : null)"
+                                    @onclick="() => _onlyProblematicTransitions = !_onlyProblematicTransitions">
+                                Проблемные
+                            </button>
+                            <button type="button"
+                                    class="vg-chip vg-chip-sm @(_transitionSort == TransitionSortMode.Slowest ? "is-selected" : null)"
+                                    @onclick="() => _transitionSort = TransitionSortMode.Slowest">
+                                Медленные
+                            </button>
+                            <button type="button"
+                                    class="vg-chip vg-chip-sm @(_transitionSort == TransitionSortMode.LowestAccuracy ? "is-selected" : null)"
+                                    @onclick="() => _transitionSort = TransitionSortMode.LowestAccuracy">
+                                Точность
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (FilteredTransitions.Count == 0)
+                    {
+                        <p class="vg-card-muted">Нет направленных переходов, удовлетворяющих фильтру.</p>
+                    }
+                    else
+                    {
+                        <div class="vg-table-scroll vg-scroll-y">
+                            <table class="vg-stats-table">
+                                <thead>
+                                    <tr>
+                                        <th>Пара</th>
+                                        <th>Звук</th>
+                                        <th>Вручную</th>
+                                        <th>Медиана</th>
+                                        <th>BPM</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var tr in FilteredTransitions)
+                                    {
+                                        <tr>
+                                            <td><strong class="vg-mono">@tr.FromChordId → @tr.ToChordId</strong></td>
+                                            <td class="vg-mono">@(tr.AudioVerifiedAttempts > 0 ? $"{tr.AudioVerifiedMedianTimeMs:0}мс" : "—")</td>
+                                            <td class="vg-mono">@(tr.ManualAttempts > 0 ? $"{tr.ManualMedianTimeMs:0}мс" : "—")</td>
+                                            <td class="vg-mono"><strong>@(tr.MedianTransitionTimeMs > 0 ? $"{tr.MedianTransitionTimeMs:0}мс" : "—")</strong></td>
+                                            <td class="vg-mono">@(tr.MaxCleanBpm > 0 ? $"{tr.MaxCleanBpm}" : "—")</td>
+                                            <td><a class="vg-chip vg-chip-sm" href="@BuildTransitionHref(tr.FromChordId, tr.ToChordId)">→</a></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+                else if (_detailsSubTab == DetailsSubTab.Chords)
+                {
+                    <div class="vg-table-controls">
+                        <input type="search"
+                               class="vg-input vg-input-compact"
+                               placeholder="Поиск аккорда: Am, Ля минор..."
+                               @bind="_chordSearch"
+                               @bind:event="oninput" />
+
+                        <div class="vg-chip-group">
+                            <button type="button"
+                                    class="vg-chip vg-chip-sm @(_chordSort == ChordSortMode.Weakest ? "is-selected" : null)"
+                                    @onclick="() => _chordSort = ChordSortMode.Weakest">
+                                Слабые
+                            </button>
+                            <button type="button"
+                                    class="vg-chip vg-chip-sm @(_chordSort == ChordSortMode.Mastered ? "is-selected" : null)"
+                                    @onclick="() => _chordSort = ChordSortMode.Mastered">
+                                Освоенные
+                            </button>
+                        </div>
+                    </div>
+
+                    @if (FilteredChords.Count == 0)
+                    {
+                        <p class="vg-card-muted">Пока нет статистики по аккордам.</p>
+                    }
+                    else
+                    {
+                        <div class="vg-table-scroll vg-scroll-y">
+                            <table class="vg-stats-table">
+                                <thead>
+                                    <tr>
+                                        <th>Аккорд</th>
+                                        <th>Осв.</th>
+                                        <th>Попытки</th>
+                                        <th>Время</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var c in FilteredChords)
+                                    {
+                                        var masteryPct = (int)Math.Round(c.OverallMastery * 100);
+                                        <tr>
+                                            <td><strong>@c.Symbol</strong> <span class="vg-table-sub">@c.RussianName</span></td>
+                                            <td class="vg-mono"><span class="vg-badge @(masteryPct >= 75 ? "is-success" : masteryPct >= 45 ? "is-accent" : "is-warning")">@($"{masteryPct}%")</span></td>
+                                            <td class="vg-mono">@c.CorrectAttempts/@c.TotalAttempts</td>
+                                            <td class="vg-mono">@(c.AverageResponseTimeMs > 0 ? $"{c.AverageResponseTimeMs:0}мс" : "—")</td>
+                                            <td><a class="vg-chip vg-chip-sm" href="@($"/chords?chordId={Uri.EscapeDataString(c.ChordId)}")">→</a></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+                else
+                {
+                    @if (_report.Songs.Count == 0)
+                    {
+                        <p class="vg-card-muted">В библиотеке пока нет песен.</p>
+                    }
+                    else
+                    {
+                        <div class="vg-table-scroll vg-scroll-y">
+                            <table class="vg-stats-table">
+                                <thead>
+                                    <tr>
+                                        <th>Композиция</th>
+                                        <th>Статус</th>
+                                        <th>Темп</th>
+                                        <th>Время</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var song in _report.Songs)
+                                    {
+                                        <tr>
+                                            <td><strong>@song.Title</strong></td>
+                                            <td><span class="vg-badge">@FormatSongStatus(song.Status)</span></td>
+                                            <td class="vg-mono">@song.CurrentTempoPercent% / @song.BestTempoPercent%</td>
+                                            <td class="vg-mono">@FormatDuration(song.TotalPracticeSeconds)</td>
+                                            <td><a class="vg-chip vg-chip-sm" href="@($"/songs?songId={song.SongId}")">→</a></td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                }
+            </div>
+        }
+        else
+        {
+            <section class="vg-card vg-scroll-y" style="padding: 0.65rem;">
+                <AnalyticsChartsSvg Charts="_report.Charts"
+                                    ShowAudioSeries="ShowAudio"
+                                    ShowManualSeries="ShowManual"
+                                    PeriodDays="_periodDays" />
+            </section>
+        }
+    }
+
+    @if (_showHelpModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showHelpModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Справка по статистике" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">О статистике и аналитике</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showHelpModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <p class="vg-card-muted">
+                    Прогресс по аккордам, направленная матрица переходов A → B и B → A, статистика песен и раздельный учёт AudioVerified / ManualConfirmation.
+                </p>
+                @if (_hasPracticeRepo)
+                {
+                    <button type="button" class="vg-btn vg-btn-primary" disabled="@_isBusy" @onclick="async () => { await RecalculateAndReloadAsync(); _showHelpModal = false; }">
+                        Пересчитать агрегаты
+                    </button>
+                }
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private enum StatsTab
+    {
+        Overview = 0,
+        Details = 1,
+        Charts = 2
+    }
+
+    private enum DetailsSubTab
+    {
+        Transitions = 0,
+        Chords = 1,
+        Songs = 2
+    }
+
+    private StatsTab _activeTab = StatsTab.Overview;
+    private DetailsSubTab _detailsSubTab = DetailsSubTab.Transitions;
+    private bool _showHelpModal;
+    private enum SourceFilterMode
+    {
+        Both = 0,
+        AudioOnly = 1,
+        ManualOnly = 2
+    }
+
+    private enum TransitionSortMode
+    {
+        Slowest = 0,
+        LowestAccuracy = 1,
+        MostAttempts = 2
+    }
+
+    private enum ChordSortMode
+    {
+        Weakest = 0,
+        Mastered = 1,
+        Alphabetical = 2
+    }
+
+    private static readonly int[] PeriodOptions = [7, 14, 30, 90];
+
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private readonly AnalyticsService _analyticsService = new();
+
+    private Guid _userId;
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private bool _hasPracticeRepo;
+    private int _periodDays = 30;
+    private int _catalogChordsCount;
+    private int _songsCount;
+    private string? _statusMessage;
+
+    private SourceFilterMode _sourceFilter = SourceFilterMode.Both;
+    private TransitionSortMode _transitionSort = TransitionSortMode.Slowest;
+    private ChordSortMode _chordSort = ChordSortMode.Weakest;
+    private string _transitionSearch = string.Empty;
+    private string _chordSearch = string.Empty;
+    private bool _onlyProblematicTransitions;
+
+    private AnalyticsInput? _lastInput;
+    private AnalyticsDashboardReport? _report;
+    private HashSet<DateOnly> _activeDatesSet = [];
+
+    private bool ShowAudio => _sourceFilter is SourceFilterMode.Both or SourceFilterMode.AudioOnly;
+    private bool ShowManual => _sourceFilter is SourceFilterMode.Both or SourceFilterMode.ManualOnly;
+
+    private IReadOnlyList<TransitionAnalyticsRow> FilteredTransitions
+    {
+        get
+        {
+            if (_report is null)
+            {
+                return [];
+            }
+
+            IEnumerable<TransitionAnalyticsRow> query = _report.Transitions;
+
+            if (_sourceFilter == SourceFilterMode.AudioOnly)
+            {
+                query = query.Where(t => t.AudioVerifiedAttempts > 0);
+            }
+            else if (_sourceFilter == SourceFilterMode.ManualOnly)
+            {
+                query = query.Where(t => t.ManualAttempts > 0);
+            }
+
+            if (_onlyProblematicTransitions)
+            {
+                query = query.Where(t => t.IsProblematic);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_transitionSearch))
+            {
+                var term = _transitionSearch.Trim();
+                query = query.Where(t =>
+                    t.FromChordId.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    t.ToChordId.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            query = _transitionSort switch
+            {
+                TransitionSortMode.Slowest => query.OrderByDescending(ResolveDisplayedMedianMs),
+                TransitionSortMode.LowestAccuracy => query.OrderBy(ResolveDisplayedSuccessRate),
+                _ => query.OrderByDescending(t => t.TotalAttempts)
+            };
+
+            return query.ToList();
+        }
+    }
+
+    private IReadOnlyList<ChordAnalyticsRow> FilteredChords
+    {
+        get
+        {
+            if (_report is null)
+            {
+                return [];
+            }
+
+            IEnumerable<ChordAnalyticsRow> query = _report.Chords;
+
+            if (_sourceFilter == SourceFilterMode.AudioOnly)
+            {
+                query = query.Where(c => c.AudioVerifiedAttempts > 0);
+            }
+            else if (_sourceFilter == SourceFilterMode.ManualOnly)
+            {
+                query = query.Where(c => c.ManualAttempts > 0);
+            }
+
+            if (!string.IsNullOrWhiteSpace(_chordSearch))
+            {
+                var term = _chordSearch.Trim();
+                query = query.Where(c =>
+                    c.Symbol.Contains(term, StringComparison.OrdinalIgnoreCase) ||
+                    c.RussianName.Contains(term, StringComparison.OrdinalIgnoreCase));
+            }
+
+            query = _chordSort switch
+            {
+                ChordSortMode.Weakest => query.OrderBy(c => c.OverallMastery).ThenBy(c => c.Symbol),
+                ChordSortMode.Mastered => query.OrderByDescending(c => c.OverallMastery).ThenBy(c => c.Symbol),
+                _ => query.OrderBy(c => c.Symbol)
+            };
+
+            return query.ToList();
+        }
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAnalyticsAsync();
+    }
+
+    private async Task LoadAnalyticsAsync()
+    {
+        _isLoading = true;
+        _statusMessage = null;
+
+        try
+        {
+            _userId = await DataAccess.EnsureInitializedAsync();
+
+            var chords = await DataAccess.GetChordsAsync();
+            var chordSkills = await DataAccess.GetChordSkillsAsync();
+            var theorySkills = await DataAccess.GetTheorySkillsAsync();
+
+            var practiceRepo = Services.GetService<IPracticeRepository>();
+            var chordRepo = Services.GetService<IChordCatalogRepository>();
+            var songRepo = Services.GetService<ISongRepository>();
+
+            _hasPracticeRepo = practiceRepo is not null;
+
+            IReadOnlyList<PracticeSession> sessions = practiceRepo is not null
+                ? await practiceRepo.GetSessionsAsync(_userId)
+                : [];
+            IReadOnlyList<PracticeAttempt> attempts = practiceRepo is not null
+                ? await practiceRepo.GetAttemptsAsync(_userId)
+                : [];
+            IReadOnlyList<ChordTransitionSkill> transitionSkills = chordRepo is not null
+                ? await chordRepo.GetTransitionSkillsAsync(_userId)
+                : [];
+            IReadOnlyList<Song> songs = songRepo is not null
+                ? await songRepo.GetSongsAsync(_userId)
+                : [];
+            IReadOnlyList<SongProgress> songProgresses = songRepo is not null
+                ? await songRepo.GetProgressListAsync(_userId)
+                : [];
+
+            _catalogChordsCount = chords.Count;
+            _songsCount = songs.Count;
+
+            _lastInput = new AnalyticsInput
+            {
+                UserId = _userId,
+                Sessions = sessions,
+                Attempts = attempts,
+                ChordSkills = chordSkills,
+                TransitionSkills = transitionSkills,
+                TheorySkills = theorySkills,
+                Songs = songs,
+                SongProgresses = songProgresses,
+                ChordCatalog = chords,
+                PeriodDays = _periodDays
+            };
+
+            RebuildReport();
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"Не удалось загрузить аналитику: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task RecalculateAndReloadAsync()
+    {
+        var practiceRepo = Services.GetService<IPracticeRepository>();
+        if (practiceRepo is null || _isBusy)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            await practiceRepo.RecalculateAggregatesAsync(_userId);
+            await LoadAnalyticsAsync();
+            _statusMessage = "Агрегаты навыков пересчитаны из журнала попыток.";
+        }
+        catch (Exception ex)
+        {
+            _statusMessage = $"Ошибка пересчёта: {ex.Message}";
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private Task ChangePeriodAsync(int days)
+    {
+        _periodDays = days;
+        if (_lastInput is not null)
+        {
+            _lastInput = new AnalyticsInput
+            {
+                UserId = _lastInput.UserId,
+                Sessions = _lastInput.Sessions,
+                Attempts = _lastInput.Attempts,
+                ChordSkills = _lastInput.ChordSkills,
+                TransitionSkills = _lastInput.TransitionSkills,
+                TheorySkills = _lastInput.TheorySkills,
+                Songs = _lastInput.Songs,
+                SongProgresses = _lastInput.SongProgresses,
+                ChordCatalog = _lastInput.ChordCatalog,
+                PeriodDays = _periodDays
+            };
+            RebuildReport();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private void RebuildReport()
+    {
+        if (_lastInput is null)
+        {
+            return;
+        }
+
+        _report = _analyticsService.BuildReport(_lastInput);
+        _activeDatesSet = _report.Summary.ActivePracticeDates.ToHashSet();
+    }
+
+    private double ResolveDisplayedMedianMs(TransitionAnalyticsRow row) => _sourceFilter switch
+    {
+        SourceFilterMode.AudioOnly => row.AudioVerifiedMedianTimeMs,
+        SourceFilterMode.ManualOnly => row.ManualMedianTimeMs,
+        _ => row.MedianTransitionTimeMs
+    };
+
+    private double ResolveDisplayedSuccessRate(TransitionAnalyticsRow row) => _sourceFilter switch
+    {
+        SourceFilterMode.AudioOnly => row.AudioVerifiedSuccessRatePercent,
+        SourceFilterMode.ManualOnly => row.ManualSuccessRatePercent,
+        _ => row.SuccessRatePercent
+    };
+
+    private static IReadOnlyList<DateOnly> BuildCalendarDays(int count)
+    {
+        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var list = new List<DateOnly>(count);
+        for (var i = count - 1; i >= 0; i--)
+        {
+            list.Add(today.AddDays(-i));
+        }
+
+        return list;
+    }
+
+    private static string BuildTransitionHref(string fromId, string toId) =>
+        $"/transitions?from={Uri.EscapeDataString(fromId)}&to={Uri.EscapeDataString(toId)}";
+
+    private static string FormatPct01(double value) => $"{(int)Math.Round(Math.Clamp(value, 0.0, 1.0) * 100)}%";
+
+    private static string FormatDate(DateTimeOffset? date) =>
+        date.HasValue ? date.Value.ToLocalTime().ToString("dd.MM", CultureInfo.InvariantCulture) : "—";
+
+    private static string FormatCalendarDayTitle(DateOnly day, bool isActive) =>
+        isActive ? $"{day:dd.MM.yyyy}: была тренировка" : $"{day:dd.MM.yyyy}: без занятий";
+
+    private static string FormatDuration(int totalSeconds)
+    {
+        if (totalSeconds <= 0)
+        {
+            return "0 мин";
+        }
+
+        var ts = TimeSpan.FromSeconds(totalSeconds);
+        return ts.TotalHours >= 1.0
+            ? $"{(int)ts.TotalHours} ч {ts.Minutes} м"
+            : $"{Math.Max(1, (int)Math.Round(ts.TotalMinutes))} мин";
+    }
+
+    private static string FormatSongStatus(SongLearningStatus status) => status switch
+    {
+        SongLearningStatus.WantToLearn => "Хочу выучить",
+        SongLearningStatus.Learning => "Изучаю",
+        SongLearningStatus.CanPlaySlowly => "Медленно",
+        SongLearningStatus.CanPlayOriginalTempo => "В оригинале",
+        SongLearningStatus.Mastered => "Освоено",
+        SongLearningStatus.NeedsReview => "Повторение",
+        _ => status.ToString()
+    };
+}

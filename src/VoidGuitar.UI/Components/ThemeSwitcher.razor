@@ -1,0 +1,91 @@
+@using Microsoft.Extensions.DependencyInjection
+@implements IDisposable
+
+<div class="vg-segmented" role="radiogroup" aria-label="Выбор темы оформления">
+    <button type="button"
+            class="vg-segmented-btn @(CurrentMode == ThemeMode.System ? "is-selected" : null)"
+            role="radio"
+            aria-checked="@(CurrentMode == ThemeMode.System)"
+            @onclick="() => SelectThemeAsync(ThemeMode.System)">
+        <UiIcon Name="system" Size="18" />
+        <span>Система</span>
+    </button>
+
+    <button type="button"
+            class="vg-segmented-btn @(CurrentMode == ThemeMode.Dark ? "is-selected" : null)"
+            role="radio"
+            aria-checked="@(CurrentMode == ThemeMode.Dark)"
+            @onclick="() => SelectThemeAsync(ThemeMode.Dark)">
+        <UiIcon Name="moon" Size="18" />
+        <span>Тёмная</span>
+    </button>
+
+    <button type="button"
+            class="vg-segmented-btn @(CurrentMode == ThemeMode.Light ? "is-selected" : null)"
+            role="radio"
+            aria-checked="@(CurrentMode == ThemeMode.Light)"
+            @onclick="() => SelectThemeAsync(ThemeMode.Light)">
+        <UiIcon Name="sun" Size="18" />
+        <span>Светлая</span>
+    </button>
+</div>
+
+@code {
+    [CascadingParameter]
+    private ThemeState? CascadedThemeState { get; set; }
+
+    [CascadingParameter]
+    private ThemeJsInterop? CascadedThemeJs { get; set; }
+
+    [Inject]
+    private IServiceProvider Services { get; set; } = default!;
+
+    private ThemeState? _themeState;
+    private ThemeJsInterop? _themeJs;
+
+    private ThemeMode CurrentMode => _themeState?.Mode ?? ThemeMode.System;
+
+    protected override void OnParametersSet()
+    {
+        var resolved = CascadedThemeState ?? Services.GetService<ThemeState>();
+        if (!ReferenceEquals(_themeState, resolved))
+        {
+            if (_themeState is not null)
+            {
+                _themeState.Changed -= HandleThemeChanged;
+            }
+
+            _themeState = resolved;
+            if (_themeState is not null)
+            {
+                _themeState.Changed += HandleThemeChanged;
+            }
+        }
+
+        _themeJs = CascadedThemeJs ?? Services.GetService<ThemeJsInterop>();
+    }
+
+    private async Task SelectThemeAsync(ThemeMode mode)
+    {
+        if (_themeState is null)
+        {
+            return;
+        }
+
+        _themeState.SetTheme(mode);
+        if (_themeJs is not null)
+        {
+            await _themeJs.ApplyThemeAsync(mode);
+        }
+    }
+
+    private void HandleThemeChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (_themeState is not null)
+        {
+            _themeState.Changed -= HandleThemeChanged;
+        }
+    }
+}

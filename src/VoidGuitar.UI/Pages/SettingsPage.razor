@@ -1,0 +1,1581 @@
+@page "/settings"
+@using System.Diagnostics
+@using System.Globalization
+@using System.Text
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Audio.Abstractions
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Storage
+@using VoidGuitar.Storage.Backup
+@using VoidGuitar.Storage.Repositories
+@using VoidGuitar.Storage.Sync
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Interop
+@using CoreVerificationMode = VoidGuitar.Core.Enums.ChordVerificationMode
+@implements IAsyncDisposable
+
+<div class="vg-page vg-settings-page">
+    <div class="vg-compact-bar">
+        <div class="vg-tabs vg-settings-tabs" role="tablist" aria-label="Разделы настроек">
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeSection == SettingsSection.Audio ? "is-active" : null)"
+                    @onclick="() => _activeSection = SettingsSection.Audio">
+                Аудио / ASIO
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeSection == SettingsSection.Learning ? "is-active" : null)"
+                    @onclick="() => _activeSection = SettingsSection.Learning">
+                Профиль
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeSection == SettingsSection.BackupSync ? "is-active" : null)"
+                    @onclick="() => _activeSection = SettingsSection.BackupSync">
+                Бэкап и синк
+            </button>
+        </div>
+
+        <button type="button"
+                class="vg-help-btn"
+                title="Справка"
+                aria-label="Справка по настройкам"
+                @onclick="() => _showHelpModal = true">?</button>
+    </div>
+
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Загрузка локальных настроек устройства и профиля...</p>
+        </section>
+    }
+    else
+    {
+        @if (!string.IsNullOrWhiteSpace(_globalBanner))
+        {
+            <div class="vg-settings-banner @(_globalBannerError ? "is-error" : "is-success")" role="status">
+                <span>@_globalBanner</span>
+            </div>
+        }
+
+        <div class="vg-scroll-y vg-settings-tab-panel @(_activeSection == SettingsSection.Audio ? null : "vg-hidden")">
+            <section class="vg-card" aria-label="Аудиовход и калибровка устройства">
+                <div class="vg-settings-section-head">
+                    <div>
+                        <h2 class="vg-card-title">1. Аудио и калибровка (локально на устройстве)</h2>
+                        <p class="vg-card-muted">
+                            Хранится в <span class="vg-mono">DeviceSettings</span> и не перезаписывается облачной синхронизацией.
+                        </p>
+                    </div>
+                    <button type="button"
+                            class="vg-btn vg-btn-primary"
+                            disabled="@(_isBusy || _settingsRepo is null)"
+                            @onclick="SaveDeviceSettingsAsync">
+                        Сохранить аудио
+                    </button>
+                </div>
+
+                @if (_deviceSettings.InputMode != AudioSourceMode.ManualOnly)
+                {
+                    <div class="vg-headphone-alert" role="note">
+                        <strong>
+                            @(_metronomeController?.IsPlaying == true
+                                ? "Внимание: активен метроном и микрофон — рекомендуются наушники!"
+                                : "Рекомендация: используйте наушники при игре с метрономом")
+                        </strong>
+                        <span>
+                            При игре в наушниках клики метронома не попадают в микрофон и не вызывают паузу бланкирования.
+                        </span>
+                        <label class="vg-toggle-pill">
+                            <input type="checkbox" @bind="_deviceSettings.UseHeadphoneMode" />
+                            <span>Я использую наушники (снизить агрессивность бланкирования)</span>
+                        </label>
+                    </div>
+                }
+
+                <div class="vg-field">
+                    <span class="vg-field-label">Источник сигнала</span>
+                    <div class="vg-chip-group">
+                        <button type="button"
+                                class="vg-chip @(_activeSourceTab == InputSourceTab.Asio ? "is-selected" : null)"
+                                @onclick="() => SelectSourceTabAsync(InputSourceTab.Asio)">
+                            ASIO (Аудиоинтерфейс)
+                        </button>
+                        <button type="button"
+                                class="vg-chip @(_activeSourceTab == InputSourceTab.WasapiMic ? "is-selected" : null)"
+                                @onclick="() => SelectSourceTabAsync(InputSourceTab.WasapiMic)">
+                            WASAPI / Микрофон
+                        </button>
+                        <button type="button"
+                                class="vg-chip @(_activeSourceTab == InputSourceTab.ManualSim ? "is-selected" : null)"
+                                @onclick="() => SelectSourceTabAsync(InputSourceTab.ManualSim)">
+                            Симулятор / Без микрофона
+                        </button>
+                    </div>
+                </div>
+
+                @if (_activeSourceTab == InputSourceTab.Asio || HasAsioSupport)
+                {
+                    <div class="vg-asio-card" aria-label="ASIO драйвер и вход электрогитары">
+                        <div class="vg-settings-section-head">
+                            <div>
+                                <h3 class="vg-card-title">ASIO драйвер и вход электрогитары</h3>
+                                <p class="vg-card-muted">
+                                    Прямой низколатентный захват с аудиоинтерфейса по каналу 1, 2 или Mix.
+                                </p>
+                            </div>
+                            <span class="vg-badge @(HasAsioSupport ? "is-success" : "is-warning") vg-mono">
+                                @(HasAsioSupport ? $"ASIO: {AsioDriverSummary}" : "ASIO недоступен")
+                            </span>
+                        </div>
+
+                        @if (HasAsioSupport)
+                        {
+                            @if (AsioDevices.Count > 0)
+                            {
+                                <label class="vg-field">
+                                    <span class="vg-field-label">ASIO-устройство и входной канал (Ch 1 / Ch 2 / Mix)</span>
+                                    <select class="vg-input"
+                                            value="@(_deviceSettings.PreferredInputDeviceId ?? string.Empty)"
+                                            @onchange="OnInputDeviceChangedAsync">
+                                        <option value="">Выберите ASIO-канал...</option>
+                                        @foreach (var dev in AsioDevices)
+                                        {
+                                            <option value="@dev.Id">@FormatAsioDeviceLabel(dev)</option>
+                                        }
+                                    </select>
+                                </label>
+                            }
+                            else
+                            {
+                                <p class="vg-card-muted">
+                                    Поддержка ASIO активна, но каналы ещё не найдены. Нажмите «Обновить устройства» или откройте панель драйвера ASIO.
+                                </p>
+                            }
+
+                            <div class="vg-btn-row">
+                                @if (_asioControl is not null)
+                                {
+                                    <button type="button"
+                                            class="vg-btn vg-btn-primary"
+                                            @onclick="OpenAsioControlPanelAsync">
+                                        Открыть панель драйвера ASIO
+                                    </button>
+                                }
+
+                                @if (_audioDiagnostics is not null)
+                                {
+                                    <button type="button"
+                                            class="vg-btn"
+                                            @onclick="RefreshDevicesAndSyncTabAsync">
+                                        Обновить ASIO-каналы
+                                    </button>
+                                }
+                            </div>
+                        }
+                        else
+                        {
+                            <p class="vg-card-muted">
+                                ASIO-драйверы не обнаружены на текущей платформе или в системе. Для подключения электрогитары через ASIO установите официальный ASIO-драйвер вашего аудиоинтерфейса (Focusrite, Steinberg, Behringer и др.) на Windows или выберите вкладку «WASAPI / Микрофон».
+                            </p>
+                        }
+
+                        <div class="vg-asio-note" role="note">
+                            <strong>Совет для электрогитары:</strong> подключайте гитару в чистый инструментальный вход (<strong>Hi-Z / Clean</strong>) <em>до</em> педалей перегруза (distortion/overdrive) для максимально точного распознавания нот и аккордов.
+                        </div>
+                    </div>
+                }
+
+                @if (_audioDiagnostics is not null)
+                {
+                    var snap = _audioDiagnostics.Snapshot;
+                    var level = snap.Level;
+                    var gateDb = (float)(_deviceSettings.NoiseFloorDb + _deviceSettings.NoiseGateMarginDb);
+                    var levelStatus = SignalLevelAnalyzer.Classify(level, gateDb);
+                    var barPct = Math.Clamp((level.RmsDb + 80f) / 80f * 100f, 0f, 100f);
+
+                    <div class="vg-audio-monitor-box">
+                        <div class="vg-settings-section-head">
+                            <strong>Проверка входа электрогитары (dBFS + YIN-нота)</strong>
+                            <div class="vg-badge-group">
+                                <span class="vg-badge @GetLevelBadgeCss(levelStatus)">@GetLevelStatusLabel(levelStatus)</span>
+                                <span class="vg-badge vg-mono">RMS: @level.RmsDb.ToString("F1", CultureInfo.InvariantCulture) dBFS</span>
+                                <span class="vg-badge vg-mono">Peak: @level.PeakDb.ToString("F1", CultureInfo.InvariantCulture) dBFS</span>
+                            </div>
+                        </div>
+
+                        <div class="vg-live-check-strip">
+                            <div style="display: flex; flex-direction: column; gap: 0.55rem;">
+                                <div class="vg-dbfs-track" aria-label="Уровень входного сигнала в децибелах">
+                                    <div class="vg-dbfs-fill @(level.Clipping ? "is-clip" : levelStatus == SignalLevelStatus.TooQuiet ? "is-quiet" : "is-ok")"
+                                         style="width: @barPct.ToString("F1", CultureInfo.InvariantCulture)%;"></div>
+                                </div>
+
+                                @if (level.Clipping)
+                                {
+                                    <div class="vg-settings-banner is-error" role="alert">
+                                        Клиппинг сигнала! Уменьшите ручку Gain на аудиоинтерфейсе, чтобы избежать искажений.
+                                    </div>
+                                }
+
+                                @if (_activeSourceTab == InputSourceTab.WasapiMic && NonAsioDevices.Count > 0)
+                                {
+                                    <label class="vg-field">
+                                        <span class="vg-field-label">Входное устройство (WASAPI / Микрофон)</span>
+                                        <select class="vg-input"
+                                                value="@(_deviceSettings.PreferredInputDeviceId ?? string.Empty)"
+                                                @onchange="OnInputDeviceChangedAsync">
+                                            <option value="">По умолчанию системы</option>
+                                            @foreach (var dev in NonAsioDevices)
+                                            {
+                                                <option value="@dev.Id">@dev.Name</option>
+                                            }
+                                        </select>
+                                    </label>
+                                }
+
+                                <div class="vg-btn-row">
+                                    <button type="button"
+                                            class="vg-btn @(_isLiveMonitorActive ? "vg-btn-danger" : "vg-btn-primary")"
+                                            disabled="@(!_audioDiagnostics.HasExternalAudioInput || _deviceSettings.InputMode == AudioSourceMode.ManualOnly)"
+                                            @onclick="ToggleLiveAudioMonitorAsync">
+                                        @(_isLiveMonitorActive ? "Остановить проверку входа" : "Запустить проверку входа")
+                                    </button>
+
+                                    <button type="button"
+                                            class="vg-btn"
+                                            @onclick="RunSimulatedTestFrameAsync">
+                                        Тестовый сигнал (A4)
+                                    </button>
+
+                                    <button type="button"
+                                            class="vg-btn"
+                                            disabled="@_isCalibratingNoise"
+                                            @onclick="RunNoiseCalibrationWizardAsync">
+                                        @(_isCalibratingNoise
+                                            ? $"Калибровка шума... {(_noiseCalibrationProgress * 100):F0}%"
+                                            : "Калибровка шума (3 сек)")
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="vg-live-note-box" aria-live="polite">
+                                <span class="vg-field-label">Распознанная нота (YIN)</span>
+                                <span class="vg-live-note-symbol vg-mono">
+                                    @(snap.Pitch.HasPitch ? snap.Pitch.NoteName : "—")
+                                </span>
+                                <span class="vg-card-muted vg-mono">
+                                    @(snap.Pitch.HasPitch
+                                        ? $"{snap.Pitch.FrequencyHz:F1} Hz · {snap.Pitch.CentsOffset:+0;-0;0} ¢ ({snap.Pitch.Confidence * 100f:F0}%)"
+                                        : "Дёрните открытую струну")
+                                </span>
+                            </div>
+                        </div>
+
+                        @if (!string.IsNullOrWhiteSpace(_audioDiagnostics.LastError))
+                        {
+                            <p class="vg-card-muted">Статус входа: @_audioDiagnostics.LastError</p>
+                        }
+
+                        <p class="vg-card-muted vg-mono">
+                            Шум фона: @_deviceSettings.NoiseFloorDb.ToString("F1", CultureInfo.InvariantCulture) dBFS ·
+                            Порог гейта: @gateDb.ToString("F1", CultureInfo.InvariantCulture) dBFS
+                            @if (_deviceSettings.LastCalibratedAtUtc.HasValue)
+                            {
+                                @($" · Калибровано: {_deviceSettings.LastCalibratedAtUtc.Value.ToLocalTime():dd.MM HH:mm}")
+                            }
+                        </p>
+                    </div>
+                }
+
+                <div class="vg-sliders-grid">
+                    <label class="vg-slider-card">
+                        <div class="vg-slider-head">
+                            <span>Запас гейта шума (NoiseMargin)</span>
+                            <strong class="vg-mono">@_deviceSettings.NoiseGateMarginDb.ToString("F1", CultureInfo.InvariantCulture) dB</strong>
+                        </div>
+                        <input type="range" min="2" max="20" step="0.5"
+                               @bind="_deviceSettings.NoiseGateMarginDb"
+                               @bind:event="oninput" />
+                    </label>
+
+                    <label class="vg-slider-card">
+                        <div class="vg-slider-head">
+                            <span>Чувствительность атаки (Onset)</span>
+                            <strong class="vg-mono">@_deviceSettings.OnsetSensitivity.ToString("F2", CultureInfo.InvariantCulture)</strong>
+                        </div>
+                        <input type="range" min="0.10" max="1.00" step="0.05"
+                               @bind="_deviceSettings.OnsetSensitivity"
+                               @bind:event="oninput" />
+                    </label>
+
+                    <label class="vg-slider-card">
+                        <div class="vg-slider-head">
+                            <span>Порог уверенности (Confidence)</span>
+                            <strong class="vg-mono">@_deviceSettings.ConfidenceThreshold.ToString("F2", CultureInfo.InvariantCulture)</strong>
+                        </div>
+                        <input type="range" min="0.40" max="0.95" step="0.05"
+                               @bind="_deviceSettings.ConfidenceThreshold"
+                               @bind:event="oninput" />
+                    </label>
+
+                    <label class="vg-slider-card">
+                        <div class="vg-slider-head">
+                            <span>Компенсация окна DSP</span>
+                            <strong class="vg-mono">@_deviceSettings.DspWindowCompensationMs.ToString("F0", CultureInfo.InvariantCulture) мс</strong>
+                        </div>
+                        <input type="range" min="0" max="120" step="2"
+                               @bind="_deviceSettings.DspWindowCompensationMs"
+                               @bind:event="oninput" />
+                    </label>
+                </div>
+
+                <div class="vg-latency-box">
+                    <div class="vg-settings-section-head">
+                        <div>
+                            <strong>Калибровка задержки (LatencyMs)</strong>
+                            <p class="vg-card-muted">
+                                Текущая измеренная задержка: <strong class="vg-mono">@_deviceSettings.MeasuredLatencyMs.ToString("F0", CultureInfo.InvariantCulture) мс</strong>
+                            </p>
+                        </div>
+
+                        <div class="vg-btn-row">
+                            <button type="button" class="vg-btn" @onclick="EstimateDspBufferLatencyAsync">
+                                Измерить DSP-задержку
+                            </button>
+
+                            @if (!_latencyTapWaiting)
+                            {
+                                <button type="button" class="vg-btn vg-btn-primary" @onclick="StartInteractiveLatencyTestAsync">
+                                    Интерактивный тест отклика
+                                </button>
+                            }
+                            else
+                            {
+                                <button type="button" class="vg-btn vg-btn-primary" @onclick="CompleteInteractiveLatencyTest">
+                                    НАЖМИТЕ СЕЙЧАС (Отклик)
+                                </button>
+                            }
+                        </div>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_latencyStatusMessage))
+                    {
+                        <p class="vg-card-muted">@_latencyStatusMessage</p>
+                    }
+                </div>
+            </section>
+        </div>
+
+        <div class="vg-scroll-y vg-settings-tab-panel @(_activeSection == SettingsSection.Learning ? null : "vg-hidden")">
+            <section class="vg-card" aria-label="Профиль и параметры обучения">
+                <div class="vg-settings-section-head">
+                    <div>
+                        <h2 class="vg-card-title">2. Профиль и параметры обучения</h2>
+                        <p class="vg-card-muted">
+                            Хранится в <span class="vg-mono">UserSettings</span> и участвует в синхронизации между устройствами.
+                        </p>
+                    </div>
+                    <button type="button"
+                            class="vg-btn vg-btn-primary"
+                            disabled="@(_isBusy || _settingsRepo is null)"
+                            @onclick="SaveUserPreferencesAsync">
+                        Сохранить обучение
+                    </button>
+                </div>
+
+                <div class="vg-form-grid">
+                    <label class="vg-field">
+                        <span class="vg-field-label">Имя профиля</span>
+                        <input type="text" class="vg-input" @bind="_userDisplayName" />
+                    </label>
+
+                    <div class="vg-field">
+                        <span class="vg-field-label">Тема оформления</span>
+                        <ThemeSwitcher />
+                    </div>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Тип гитары</span>
+                        <select class="vg-input" @bind="_userSettings.GuitarType">
+                            <option value="@GuitarType.Acoustic">Акустическая</option>
+                            <option value="@GuitarType.Electric">Электрогитара</option>
+                            <option value="@GuitarType.Classical">Классическая</option>
+                        </select>
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Строй по умолчанию</span>
+                        <select class="vg-input" @bind="_userSettings.ActiveTuningId">
+                            @foreach (var tuning in Tuning.AllBuiltIn)
+                            {
+                                <option value="@tuning.Id">@tuning.RussianName</option>
+                            }
+                        </select>
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Дневная цель (минут)</span>
+                        <input type="number" class="vg-input" min="5" max="120" step="5" @bind="_userSettings.DailyGoalMinutes" />
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Целевой темп (BPM)</span>
+                        <input type="number" class="vg-input" min="40" max="220" step="5" @bind="_userSettings.DefaultTargetBpm" />
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Режим проверки аккордов</span>
+                        <select class="vg-input" @bind="_userSettings.DefaultVerificationMode">
+                            <option value="@CoreVerificationMode.Fast">Fast (быстрый отклик)</option>
+                            <option value="@CoreVerificationMode.Strict">Strict (строгий: бас + чистые струны)</option>
+                        </select>
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Ориентация схем аккордов</span>
+                        <select class="vg-input" @bind="_userSettings.DiagramOrientation">
+                            <option value="@ChordDiagramOrientation.Vertical">Вертикальная</option>
+                            <option value="@ChordDiagramOrientation.Horizontal">Горизонтальная</option>
+                        </select>
+                    </label>
+                </div>
+
+                <div class="vg-btn-row">
+                    <label class="vg-toggle-pill">
+                        <input type="checkbox" @bind="_userSettings.AdaptiveModeEnabled" />
+                        <span>Адаптивный подбор материала (SRS + слабые места)</span>
+                    </label>
+
+                    <label class="vg-toggle-pill">
+                        <input type="checkbox" @bind="_userSettings.AutoAdjustBpmInTransitions" />
+                        <span>Авто-подсказка темпа (&plusmn;5 BPM) в переходах</span>
+                    </label>
+
+                    <label class="vg-toggle-pill">
+                        <input type="checkbox" @bind="_userSettings.ShowNoteNamesInDiagrams" />
+                        <span>Показывать названия нот на схемах аккордов</span>
+                    </label>
+                </div>
+
+                <div class="vg-chord-prefs-box">
+                    <div class="vg-settings-section-head">
+                        <div>
+                            <h3 class="vg-card-title">Приоритетные и исключённые аккорды</h3>
+                            <p class="vg-card-muted">
+                                Нажимайте на аккорд: Обычный &rarr; Приоритет &rarr; Исключён &rarr; Обычный.
+                            </p>
+                        </div>
+                        <span class="vg-badge">
+                            Приоритет: @_userSettings.PrioritizedChordIds.Count · Исключено: @_userSettings.ExcludedChordIds.Count
+                        </span>
+                    </div>
+
+                    <div class="vg-chip-group">
+                        @foreach (var chord in _allChords)
+                        {
+                            var isExcluded = _userSettings.ExcludedChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
+                            var isPrioritized = _userSettings.PrioritizedChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
+                            var css = isExcluded ? "is-excluded" : isPrioritized ? "is-prioritized" : null;
+                            var suffix = isExcluded ? " (искл.)" : isPrioritized ? " (★)" : string.Empty;
+
+                            <button type="button"
+                                    class="vg-chip vg-chord-pref-chip @css"
+                                    @onclick="() => CycleChordPreferenceAsync(chord)">
+                                @chord.Symbol@suffix
+                            </button>
+                        }
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class="vg-scroll-y vg-settings-tab-panel @(_activeSection == SettingsSection.BackupSync ? null : "vg-hidden")">
+            <section class="vg-card" aria-label="Резервное копирование и сброс профиля">
+                <div class="vg-settings-section-head">
+                    <div>
+                        <h2 class="vg-card-title">3. Резервная копия (JSON / ZIP) и сброс данных</h2>
+                        <p class="vg-card-muted">
+                            Экспорт и импорт прогресса, песен, настроек и истории попыток без перезаписи локальной калибровки устройства.
+                        </p>
+                    </div>
+                </div>
+
+                @if (_backupService is null)
+                {
+                    <p class="vg-card-muted">Сервис резервного копирования (<span class="vg-mono">IDataExportImportService</span>) не подключён в этом хосте.</p>
+                }
+                else
+                {
+                    <div class="vg-btn-row">
+                        <button type="button" class="vg-btn vg-btn-primary" disabled="@_isBusy" @onclick="ExportJsonBackupAsync">
+                            Сформировать JSON-бэкап
+                        </button>
+                        <button type="button" class="vg-btn vg-btn-primary" disabled="@_isBusy" @onclick="ExportZipBackupAsync">
+                            Сформировать ZIP-архив
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_exportDataUri) || !string.IsNullOrWhiteSpace(_exportBase64))
+                    {
+                        <div class="vg-export-ready-box">
+                            <span>@_exportSummary</span>
+                            <button type="button"
+                                    class="vg-btn vg-btn-primary"
+                                    disabled="@_isBusy"
+                                    @onclick="DownloadCurrentExportAsync">
+                                Скачать @_exportFileName
+                            </button>
+                            @if (_exportBlobFallback && !string.IsNullOrWhiteSpace(_exportDataUri))
+                            {
+                                <a class="vg-btn"
+                                   href="@_exportDataUri"
+                                   download="@_exportFileName">
+                                    Сохранить по ссылке
+                                </a>
+                            }
+                        </div>
+                    }
+
+                    <div class="vg-import-box">
+                        <span class="vg-field-label">Импорт из файла (.json или .zip):</span>
+                        <InputFile OnChange="HandleBackupFileSelectedAsync" accept=".json,.zip" />
+                        @if (_lastImportResult is not null)
+                        {
+                            <p class="vg-card-muted">
+                                Импортировано: попыток @_lastImportResult.ImportedAttemptsCount
+                                (пропущено дублей: @_lastImportResult.SkippedDuplicateAttemptsCount),
+                                песен @_lastImportResult.ImportedSongsCount,
+                                сессий @_lastImportResult.ImportedSessionsCount,
+                                планов @_lastImportResult.ImportedPlansCount,
+                                пользовательских аккордов @_lastImportResult.ImportedCustomChordsCount.
+                            </p>
+                        }
+                    </div>
+
+                    <div class="vg-danger-zone">
+                        @if (!_confirmingReset)
+                        {
+                            <button type="button"
+                                    class="vg-btn vg-btn-danger"
+                                    disabled="@_isBusy"
+                                    @onclick="() => _confirmingReset = true">
+                                Сбросить данные профиля...
+                            </button>
+                        }
+                        else
+                        {
+                            <strong>Подтвердите удаление всех данных профиля</strong>
+                            <p class="vg-card-muted">
+                                Будут удалены история попыток, навыки, песни и планы тренировок. Встроенные каталоги и локальная калибровка микрофона сохранятся.
+                            </p>
+                            <label class="vg-toggle-pill">
+                                <input type="checkbox" @bind="_reseedAfterReset" />
+                                <span>Восстановить чистый локальный профиль после удаления</span>
+                            </label>
+                            <div class="vg-btn-row">
+                                <button type="button"
+                                        class="vg-btn vg-btn-danger"
+                                        disabled="@_isBusy"
+                                        @onclick="ConfirmProfileResetAsync">
+                                    Да, удалить все данные профиля
+                                </button>
+                                <button type="button"
+                                        class="vg-btn"
+                                        disabled="@_isBusy"
+                                        @onclick="() => _confirmingReset = false">
+                                    Отмена
+                                </button>
+                            </div>
+                        }
+                    </div>
+                }
+            </section>
+
+            <section class="vg-card" aria-label="Облачная синхронизация">
+                <div class="vg-settings-section-head">
+                    <div>
+                        <h2 class="vg-card-title">4. Облачная синхронизация (Offline-First)</h2>
+                        <p class="vg-card-muted">
+                            Идемпотентная отправка очереди попыток и получение обновлений с сервера <span class="vg-mono">VoidGuitar.Server</span>.
+                        </p>
+                    </div>
+                    <span class="vg-badge @(_unsyncedAttemptsCount > 0 ? "is-warning" : "is-success") vg-mono">
+                        В очереди: @_unsyncedAttemptsCount
+                    </span>
+                </div>
+
+                <div class="vg-form-grid">
+                    <label class="vg-field">
+                        <span class="vg-field-label">URL сервера синхронизации</span>
+                        <input type="url" class="vg-input" placeholder="http://localhost:5000" @bind="_syncServerUrl" />
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">JWT Токен доступа (или войдите ниже)</span>
+                        <input type="password" class="vg-input" placeholder="Bearer JWT token..." @bind="_syncAccessToken" />
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Email для входа / регистрации</span>
+                        <input type="email" class="vg-input" placeholder="user@example.com" @bind="_syncEmail" />
+                    </label>
+
+                    <label class="vg-field">
+                        <span class="vg-field-label">Пароль</span>
+                        <input type="password" class="vg-input" @bind="_syncPassword" />
+                    </label>
+                </div>
+
+                <div class="vg-btn-row">
+                    <button type="button"
+                            class="vg-btn vg-btn-primary"
+                            disabled="@(_isBusy || _syncAgent is null)"
+                            @onclick="SynchronizeNowAsync">
+                        Синхронизировать сейчас
+                    </button>
+
+                    <button type="button"
+                            class="vg-btn"
+                            disabled="@_isBusy"
+                            @onclick="() => AuthenticateSyncAsync(register: false)">
+                        Войти и получить токен
+                    </button>
+
+                    <button type="button"
+                            class="vg-btn"
+                            disabled="@_isBusy"
+                            @onclick="() => AuthenticateSyncAsync(register: true)">
+                        Регистрация на сервере
+                    </button>
+                </div>
+
+                <p class="vg-card-muted vg-mono">
+                    Последняя синхронизация:
+                    @(_user?.LastSyncedAtUtc.HasValue == true
+                        ? _user.LastSyncedAtUtc.Value.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss", CultureInfo.InvariantCulture)
+                        : "ещё не выполнялась")
+                </p>
+
+                @if (_lastSyncResult is not null)
+                {
+                    <div class="vg-settings-banner @(_lastSyncResult.Succeeded ? "is-success" : "is-neutral")">
+                        @if (_lastSyncResult.Succeeded)
+                        {
+                            <span>
+                                Синхронизация завершена: отправлено @_lastSyncResult.PushedAttemptsCount,
+                                получено попыток @_lastSyncResult.PulledAttemptsCount, песен @_lastSyncResult.PulledSongsCount
+                                (cursor: @_lastSyncResult.NewCursorTicks).
+                            </span>
+                        }
+                        else
+                        {
+                            <span>
+                                @(_lastSyncResult.DeferredOffline ? "Отложено (офлайн / без токена): " : "Ошибка: ")
+                                @_lastSyncResult.ErrorMessage
+                            </span>
+                        }
+                    </div>
+                }
+            </section>
+        </div>
+    }
+
+    @if (_showHelpModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showHelpModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Справка по настройкам" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">О настройках</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showHelpModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <p class="vg-card-muted">
+                    Аудиовход и калибровка шума/задержки хранятся локально на устройстве. Профиль обучения, резервные копии JSON/ZIP и облачная синхронизация вынесены на отдельные вкладки.
+                </p>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private enum SettingsSection
+    {
+        Audio = 0,
+        Learning = 1,
+        BackupSync = 2
+    }
+
+    private enum InputSourceTab
+    {
+        Asio = 0,
+        WasapiMic = 1,
+        ManualSim = 2
+    }
+
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private ISettingsRepository? _settingsRepo;
+    private IChordCatalogRepository? _chordRepo;
+    private IPracticeRepository? _practiceRepo;
+    private ISongRepository? _songRepo;
+    private VoidGuitarDbContext? _dbContext;
+    private IDataExportImportService? _backupService;
+    private ISyncAgentService? _syncAgent;
+    private ISyncClient? _registeredSyncClient;
+    private AudioDiagnosticsController? _audioDiagnostics;
+    private IAsioControlService? _asioControl;
+    private MetronomeUiController? _metronomeController;
+    private ThemeState? _themeState;
+    private ThemeJsInterop? _themeJs;
+    private IJSRuntime? _jsRuntime;
+    private IJSObjectReference? _uiModule;
+
+    private SettingsSection _activeSection = SettingsSection.Audio;
+    private bool _showHelpModal;
+    private InputSourceTab _activeSourceTab = InputSourceTab.WasapiMic;
+    private Guid _activeUserId;
+    private User? _user;
+    private string _userDisplayName = "Гитарист";
+    private UserSettings _userSettings = new();
+    private DeviceSettings _deviceSettings = new();
+    private IReadOnlyList<Chord> _allChords = [];
+    private int _unsyncedAttemptsCount;
+
+    private bool _isLoading = true;
+    private bool _isBusy;
+    private bool _isLiveMonitorActive;
+    private bool _isCalibratingNoise;
+    private double _noiseCalibrationProgress;
+
+    private bool _latencyTapWaiting;
+    private long _latencyStartTimestamp;
+    private string? _latencyStatusMessage;
+
+    private string? _exportDataUri;
+    private string? _exportBase64;
+    private string? _exportMimeType;
+    private string? _exportFileName;
+    private string? _exportSummary;
+    private bool _exportBlobFallback;
+    private BackupImportResult? _lastImportResult;
+    private bool _confirmingReset;
+    private bool _reseedAfterReset = true;
+
+    private string _syncServerUrl = "http://localhost:5000";
+    private string _syncAccessToken = string.Empty;
+    private string _syncEmail = string.Empty;
+    private string _syncPassword = string.Empty;
+    private SyncResult? _lastSyncResult;
+
+    private string? _globalBanner;
+    private bool _globalBannerError;
+
+    private CancellationTokenSource? _calibrationCts;
+    private bool _isDisposed;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _settingsRepo = Services.GetService<ISettingsRepository>();
+        _chordRepo = Services.GetService<IChordCatalogRepository>();
+        _practiceRepo = Services.GetService<IPracticeRepository>();
+        _songRepo = Services.GetService<ISongRepository>();
+        _dbContext = Services.GetService<VoidGuitarDbContext>();
+        _backupService = Services.GetService<IDataExportImportService>();
+        _syncAgent = Services.GetService<ISyncAgentService>();
+        _registeredSyncClient = Services.GetService<ISyncClient>();
+        _audioDiagnostics = Services.GetService<AudioDiagnosticsController>();
+        _asioControl = Services.GetService<IAsioControlService>();
+        _metronomeController = Services.GetService<MetronomeUiController>();
+        _themeState = Services.GetService<ThemeState>();
+        _themeJs = Services.GetService<ThemeJsInterop>();
+        _jsRuntime = Services.GetService<IJSRuntime>();
+
+        if (_audioDiagnostics is not null)
+        {
+            _audioDiagnostics.StateChanged += HandleAudioStateChanged;
+        }
+
+        await LoadAllSettingsAsync();
+        if (_audioDiagnostics is not null)
+        {
+            await _audioDiagnostics.RefreshDevicesAsync();
+        }
+
+        SyncActiveSourceTabFromSettings();
+        _isLoading = false;
+    }
+
+    private async Task LoadAllSettingsAsync()
+    {
+        _activeUserId = await DataAccess.EnsureInitializedAsync();
+        _allChords = await DataAccess.GetChordsAsync();
+        _userSettings = await DataAccess.GetUserSettingsAsync();
+
+        if (_settingsRepo is not null)
+        {
+            _user = await _settingsRepo.GetUserAsync(_activeUserId) ?? await _settingsRepo.GetDefaultUserAsync();
+            _userDisplayName = _user.DisplayName;
+            _deviceSettings = await _settingsRepo.GetDeviceSettingsAsync(_activeUserId);
+        }
+
+        if (_practiceRepo is not null)
+        {
+            var unsynced = await _practiceRepo.GetUnsyncedAttemptsAsync(_activeUserId, batchSize: 1000);
+            _unsyncedAttemptsCount = unsynced.Count;
+        }
+
+        SyncThemeFromUserSettings(_userSettings.Theme);
+    }
+
+    private IReadOnlyList<AudioDeviceInfo> AsioDevices =>
+        _audioDiagnostics?.AvailableDevices.Where(d => d.Kind == AudioDeviceKind.Asio).ToList() ?? [];
+
+    private IReadOnlyList<AudioDeviceInfo> NonAsioDevices =>
+        _audioDiagnostics?.AvailableDevices.Where(d => d.Kind != AudioDeviceKind.Asio).ToList() ?? [];
+
+    private bool HasAsioSupport =>
+        (_asioControl?.IsAsioSupported ?? false) || AsioDevices.Count > 0;
+
+    private string AsioDriverSummary
+    {
+        get
+        {
+            var names = _asioControl?.GetDriverNames();
+            if (names is { Count: > 0 })
+            {
+                return string.Join(", ", names);
+            }
+
+            return AsioDevices.Count > 0 ? $"{AsioDevices.Count} канал(ов)" : "Готов";
+        }
+    }
+
+    private void SyncActiveSourceTabFromSettings()
+    {
+        if (_deviceSettings.InputMode == AudioSourceMode.ManualOnly)
+        {
+            _activeSourceTab = InputSourceTab.ManualSim;
+        }
+        else if ((_deviceSettings.PreferredInputDeviceId?.StartsWith("asio::", StringComparison.OrdinalIgnoreCase) ?? false)
+                 || (_deviceSettings.InputMode == AudioSourceMode.AudioInterface && AsioDevices.Count > 0))
+        {
+            _activeSourceTab = InputSourceTab.Asio;
+        }
+        else
+        {
+            _activeSourceTab = InputSourceTab.WasapiMic;
+        }
+    }
+
+    private async Task SelectSourceTabAsync(InputSourceTab tab)
+    {
+        _activeSourceTab = tab;
+
+        switch (tab)
+        {
+            case InputSourceTab.Asio:
+                _deviceSettings.InputMode = AudioSourceMode.AudioInterface;
+                if (!(_deviceSettings.PreferredInputDeviceId?.StartsWith("asio::", StringComparison.OrdinalIgnoreCase) ?? false))
+                {
+                    _deviceSettings.PreferredInputDeviceId = AsioDevices.FirstOrDefault()?.Id;
+                }
+
+                await PersistDeviceSettingsQuietlyAsync();
+                if (!string.IsNullOrWhiteSpace(_deviceSettings.PreferredInputDeviceId) && _audioDiagnostics is not null)
+                {
+                    await _audioDiagnostics.SelectExternalDeviceAsync(_deviceSettings.PreferredInputDeviceId);
+                }
+                break;
+
+            case InputSourceTab.WasapiMic:
+                if (_deviceSettings.InputMode == AudioSourceMode.ManualOnly)
+                {
+                    _deviceSettings.InputMode = AudioSourceMode.Microphone;
+                }
+
+                if (_deviceSettings.PreferredInputDeviceId?.StartsWith("asio::", StringComparison.OrdinalIgnoreCase) == true)
+                {
+                    _deviceSettings.PreferredInputDeviceId = NonAsioDevices.FirstOrDefault()?.Id;
+                }
+
+                await PersistDeviceSettingsQuietlyAsync();
+                var wasapiTargetId = !string.IsNullOrWhiteSpace(_deviceSettings.PreferredInputDeviceId)
+                    ? _deviceSettings.PreferredInputDeviceId
+                    : NonAsioDevices.FirstOrDefault()?.Id;
+                if (!string.IsNullOrWhiteSpace(wasapiTargetId) && _audioDiagnostics is not null)
+                {
+                    await _audioDiagnostics.SelectExternalDeviceAsync(wasapiTargetId);
+                }
+                break;
+
+            case InputSourceTab.ManualSim:
+                _deviceSettings.InputMode = AudioSourceMode.ManualOnly;
+                if (_isLiveMonitorActive && _audioDiagnostics is not null)
+                {
+                    await _audioDiagnostics.StopLiveInputAsync();
+                    _isLiveMonitorActive = false;
+                }
+
+                await PersistDeviceSettingsQuietlyAsync();
+                break;
+        }
+    }
+
+    private async Task PersistDeviceSettingsQuietlyAsync()
+    {
+        if (_settingsRepo is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _deviceSettings.UserId = _activeUserId;
+            _deviceSettings = await _settingsRepo.SaveDeviceSettingsAsync(_deviceSettings);
+        }
+        catch
+        {
+            // Explicit "Сохранить аудио" still surfaces any storage errors.
+        }
+    }
+
+    private async Task RefreshDevicesAndSyncTabAsync()
+    {
+        if (_audioDiagnostics is null)
+        {
+            return;
+        }
+
+        await _audioDiagnostics.RefreshDevicesAsync();
+        SyncActiveSourceTabFromSettings();
+    }
+
+    private async Task OpenAsioControlPanelAsync()
+    {
+        if (_asioControl is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var opened = await _asioControl.ShowControlPanelAsync(_deviceSettings.PreferredInputDeviceId);
+            if (!opened)
+            {
+                SetBanner("Не удалось открыть панель ASIO. Убедитесь, что драйвер выбран и не заблокирован другой программой.", error: true);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка открытия панели ASIO: {ex.Message}", error: true);
+        }
+    }
+
+    private static string FormatAsioDeviceLabel(AudioDeviceInfo dev)
+    {
+        if (dev.Name.Contains("Вход", StringComparison.OrdinalIgnoreCase)
+            || dev.Name.Contains("микс", StringComparison.OrdinalIgnoreCase))
+        {
+            return dev.Name;
+        }
+
+        if (dev.Id.EndsWith("::mix", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"{dev.Name} [Mix]";
+        }
+
+        const string chMarker = "::ch::";
+        var idx = dev.Id.LastIndexOf(chMarker, StringComparison.OrdinalIgnoreCase);
+        if (idx >= 0 && int.TryParse(dev.Id[(idx + chMarker.Length)..], out var channelNumber))
+        {
+            return $"{dev.Name} [Ch {channelNumber + 1}]";
+        }
+
+        return dev.Name;
+    }
+
+    private async Task OnInputDeviceChangedAsync(ChangeEventArgs args)
+    {
+        var deviceId = args.Value?.ToString();
+        _deviceSettings.PreferredInputDeviceId = string.IsNullOrWhiteSpace(deviceId) ? null : deviceId;
+        await PersistDeviceSettingsQuietlyAsync();
+        if (!string.IsNullOrWhiteSpace(deviceId) && _audioDiagnostics is not null)
+        {
+            await _audioDiagnostics.SelectExternalDeviceAsync(deviceId);
+        }
+    }
+
+    private async Task ToggleLiveAudioMonitorAsync()
+    {
+        if (_audioDiagnostics is null)
+        {
+            return;
+        }
+
+        if (_isLiveMonitorActive)
+        {
+            await _audioDiagnostics.StopLiveInputAsync();
+            _isLiveMonitorActive = false;
+        }
+        else
+        {
+            await _audioDiagnostics.StartLiveInputAsync();
+            _isLiveMonitorActive = _audioDiagnostics.ExternalStatus == AudioInputStatus.Running;
+        }
+    }
+
+    private async Task RunSimulatedTestFrameAsync()
+    {
+        if (_audioDiagnostics is null)
+        {
+            return;
+        }
+
+        await _audioDiagnostics.InjectSimulatedNoteAsync("A4", 440.0);
+        SetBanner("Тестовый сигнал A4 (440 Гц) отправлен в анализатор уровня.", error: false);
+    }
+
+    private async Task RunNoiseCalibrationWizardAsync()
+    {
+        if (_audioDiagnostics is null || _isCalibratingNoise)
+        {
+            return;
+        }
+
+        _isCalibratingNoise = true;
+        _noiseCalibrationProgress = 0.0;
+        _audioDiagnostics.BeginNoiseFloorCalibration(3.0);
+
+        if (!_audioDiagnostics.Snapshot.IsCalibrating)
+        {
+            _deviceSettings.NoiseFloorDb = Math.Round(_audioDiagnostics.Snapshot.NoiseFloorDb, 1);
+            _deviceSettings.LastCalibratedAtUtc = DateTimeOffset.UtcNow;
+            _noiseCalibrationProgress = 1.0;
+            _isCalibratingNoise = false;
+            SetBanner($"Калибровка шума завершена: {_deviceSettings.NoiseFloorDb:F1} dBFS.", error: false);
+            return;
+        }
+
+        await CancelCalibrationTimerAsync();
+        _calibrationCts = new CancellationTokenSource();
+        var token = _calibrationCts.Token;
+
+        try
+        {
+            using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(150));
+            var ticks = 0;
+            while (await timer.WaitForNextTickAsync(token) && ticks < 26)
+            {
+                ticks++;
+                var snap = _audioDiagnostics.Snapshot;
+                _noiseCalibrationProgress = snap.CalibrationProgress;
+                if (!snap.IsCalibrating || snap.CalibrationProgress >= 1.0)
+                {
+                    break;
+                }
+
+                await InvokeAsync(StateHasChanged);
+            }
+
+            _deviceSettings.NoiseFloorDb = Math.Round(_audioDiagnostics.Snapshot.NoiseFloorDb, 1);
+            _deviceSettings.LastCalibratedAtUtc = DateTimeOffset.UtcNow;
+            SetBanner($"Шум помещения откалиброван: {_deviceSettings.NoiseFloorDb:F1} dBFS.", error: false);
+        }
+        catch (OperationCanceledException)
+        {
+            // Ignored
+        }
+        finally
+        {
+            _isCalibratingNoise = false;
+        }
+    }
+
+    private async Task EstimateDspBufferLatencyAsync()
+    {
+        if (_audioDiagnostics is not null)
+        {
+            await _audioDiagnostics.InjectSimulatedChordAsync("Am");
+            var dspMs = _audioDiagnostics.Snapshot.ProcessingLatencyMs;
+            var estimated = Math.Clamp(Math.Round(dspMs + 38.0), 10.0, 150.0);
+            _deviceSettings.MeasuredLatencyMs = estimated;
+            _latencyStatusMessage = $"Время расчёта DSP-окна: {dspMs:F1} мс + системный буфер = {estimated:F0} мс.";
+        }
+    }
+
+    private async Task StartInteractiveLatencyTestAsync()
+    {
+        _latencyTapWaiting = true;
+        _latencyStartTimestamp = Stopwatch.GetTimestamp();
+        _latencyStatusMessage = "Сыграйте или нажмите «НАЖМИТЕ СЕЙЧАС» сразу после сигнала!";
+        if (_metronomeController is not null && _metronomeController.HasAudioOutput)
+        {
+            await _metronomeController.PreviewNoteAsync(880.0);
+        }
+    }
+
+    private void CompleteInteractiveLatencyTest()
+    {
+        if (!_latencyTapWaiting)
+        {
+            return;
+        }
+
+        var reactionMs = Stopwatch.GetElapsedTime(_latencyStartTimestamp).TotalMilliseconds;
+        var audioOffset = Math.Clamp(Math.Round(reactionMs * 0.25), 12.0, 150.0);
+        _deviceSettings.MeasuredLatencyMs = audioOffset;
+        _latencyTapWaiting = false;
+        _latencyStatusMessage = $"Отклик зафиксирован за {reactionMs:F0} мс (расчётная системная задержка тракта: {audioOffset:F0} мс).";
+    }
+
+    private async Task SaveDeviceSettingsAsync()
+    {
+        if (_settingsRepo is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            _deviceSettings.UserId = _activeUserId;
+            _deviceSettings = await _settingsRepo.SaveDeviceSettingsAsync(_deviceSettings);
+            SetBanner("Настройки аудио и калибровки устройства сохранены в SQLite.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка сохранения настроек устройства: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task CycleChordPreferenceAsync(Chord chord)
+    {
+        var isExcluded = _userSettings.ExcludedChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
+        var isPrioritized = _userSettings.PrioritizedChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
+
+        _userSettings.ExcludedChordIds.RemoveAll(id => string.Equals(id, chord.Id, StringComparison.OrdinalIgnoreCase));
+        _userSettings.PrioritizedChordIds.RemoveAll(id => string.Equals(id, chord.Id, StringComparison.OrdinalIgnoreCase));
+
+        var nextPriority = false;
+        var nextExcluded = false;
+
+        if (!isPrioritized && !isExcluded)
+        {
+            _userSettings.PrioritizedChordIds.Add(chord.Id);
+            nextPriority = true;
+        }
+        else if (isPrioritized)
+        {
+            _userSettings.ExcludedChordIds.Add(chord.Id);
+            nextExcluded = true;
+        }
+
+        if (_chordRepo is not null)
+        {
+            var skill = await _chordRepo.GetSkillAsync(_activeUserId, chord.Id) ?? new ChordSkill
+            {
+                Id = Guid.NewGuid(),
+                UserId = _activeUserId,
+                ChordId = chord.Id
+            };
+            skill.ManualPriority = nextPriority ? 1 : 0;
+            skill.IsExcluded = nextExcluded;
+            await _chordRepo.UpsertSkillAsync(skill);
+        }
+    }
+
+    private async Task SaveUserPreferencesAsync()
+    {
+        if (_settingsRepo is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            if (_themeState is not null)
+            {
+                _userSettings.Theme = MapThemeModeToPreference(_themeState.Mode);
+            }
+
+            if (_user is not null)
+            {
+                _user.DisplayName = string.IsNullOrWhiteSpace(_userDisplayName) ? "Гитарист" : _userDisplayName.Trim();
+                _user = await _settingsRepo.UpsertUserAsync(_user);
+            }
+
+            _userSettings.UserId = _activeUserId;
+            _userSettings = await DataAccess.SaveUserSettingsAsync(_userSettings);
+            SetBanner("Настройки профиля и обучения сохранены.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка сохранения настроек профиля: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ExportJsonBackupAsync()
+    {
+        if (_backupService is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var json = await _backupService.ExportBackupJsonAsync(_activeUserId);
+            var bytes = Encoding.UTF8.GetBytes(json);
+            var base64 = Convert.ToBase64String(bytes);
+            _exportFileName = $"voidguitar-backup-{DateTime.UtcNow:yyyyMMdd-HHmm}.json";
+            _exportMimeType = "application/json";
+            _exportBase64 = base64;
+            _exportDataUri = $"data:application/json;base64,{base64}";
+            _exportSummary = $"JSON готов ({bytes.Length / 1024.0:F1} КБ).";
+            await TryTriggerBlobDownloadAsync(_exportFileName, _exportMimeType, base64);
+            SetBanner("Резервная копия JSON сформирована.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка экспорта JSON: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ExportZipBackupAsync()
+    {
+        if (_backupService is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var zipBytes = await _backupService.ExportBackupZipAsync(_activeUserId);
+            var base64 = Convert.ToBase64String(zipBytes);
+            _exportFileName = $"voidguitar-backup-{DateTime.UtcNow:yyyyMMdd-HHmm}.zip";
+            _exportMimeType = "application/zip";
+            _exportBase64 = base64;
+            _exportDataUri = $"data:application/zip;base64,{base64}";
+            _exportSummary = $"ZIP-архив готов ({zipBytes.Length / 1024.0:F1} КБ).";
+            await TryTriggerBlobDownloadAsync(_exportFileName, _exportMimeType, base64);
+            SetBanner("Резервный ZIP-архив сформирован.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка экспорта ZIP: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task DownloadCurrentExportAsync()
+    {
+        if (string.IsNullOrWhiteSpace(_exportFileName)
+            || string.IsNullOrWhiteSpace(_exportMimeType)
+            || string.IsNullOrWhiteSpace(_exportBase64))
+        {
+            return;
+        }
+
+        var downloaded = await TryTriggerBlobDownloadAsync(_exportFileName, _exportMimeType, _exportBase64);
+        if (!downloaded)
+        {
+            SetBanner("Автоматическое скачивание недоступно — используйте ссылку «Сохранить по ссылке».", error: false);
+        }
+    }
+
+    private async Task<bool> TryTriggerBlobDownloadAsync(string fileName, string mimeType, string base64)
+    {
+        if (_jsRuntime is null)
+        {
+            _exportBlobFallback = true;
+            return false;
+        }
+
+        try
+        {
+            _uiModule ??= await _jsRuntime.InvokeAsync<IJSObjectReference>(
+                "import",
+                "./_content/VoidGuitar.UI/js/voidguitar-ui.js");
+            await _uiModule.InvokeVoidAsync("downloadBase64File", fileName, mimeType, base64);
+            _exportBlobFallback = false;
+            return true;
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException or JSDisconnectedException or ObjectDisposedException)
+        {
+            _exportBlobFallback = true;
+            return false;
+        }
+    }
+
+    private async Task HandleBackupFileSelectedAsync(InputFileChangeEventArgs args)
+    {
+        if (_backupService is null || args.File is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            const long maxBytes = 20L * 1024 * 1024;
+            await using var stream = args.File.OpenReadStream(maxBytes);
+            using var ms = new MemoryStream();
+            await stream.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+
+            var isZip = args.File.Name.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)
+                        || (bytes.Length >= 2 && bytes[0] == 0x50 && bytes[1] == 0x4B);
+
+            _lastImportResult = isZip
+                ? await _backupService.ImportBackupZipAsync(bytes, _activeUserId)
+                : await _backupService.ImportBackupJsonAsync(Encoding.UTF8.GetString(bytes), _activeUserId);
+
+            await LoadAllSettingsAsync();
+            SetBanner($"Резервная копия «{args.File.Name}» успешно импортирована.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка импорта резервной копии: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task ConfirmProfileResetAsync()
+    {
+        if (_backupService is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            await _backupService.DeleteUserProfileDataAsync(_activeUserId, _reseedAfterReset);
+            _confirmingReset = false;
+            _exportDataUri = null;
+            _exportBase64 = null;
+            _exportMimeType = null;
+            _exportBlobFallback = false;
+            _lastImportResult = null;
+            await LoadAllSettingsAsync();
+            SetBanner("Данные профиля удалены. Калибровка устройства и каталоги сохранены.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка сброса профиля: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task AuthenticateSyncAsync(bool register)
+    {
+        if (!Uri.TryCreate(_syncServerUrl, UriKind.Absolute, out var baseUri))
+        {
+            SetBanner("Укажите корректный URL сервера синхронизации (например, http://localhost:5000).", error: true);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(_syncEmail) || string.IsNullOrWhiteSpace(_syncPassword))
+        {
+            SetBanner("Укажите email и пароль для входа или регистрации.", error: true);
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            using var http = new HttpClient { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(15) };
+            var client = new HttpSyncClient(http);
+            var auth = register
+                ? await client.RegisterAsync(new AuthRegisterRequest(_syncEmail.Trim(), _syncPassword, _userDisplayName))
+                : await client.LoginAsync(new AuthLoginRequest(_syncEmail.Trim(), _syncPassword));
+
+            _syncAccessToken = auth.AccessToken;
+            SetBanner($"Токен синхронизации получен для {auth.Email}.", error: false);
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Ошибка авторизации синхронизации: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private async Task SynchronizeNowAsync()
+    {
+        if (_syncAgent is null)
+        {
+            return;
+        }
+
+        _isBusy = true;
+        try
+        {
+            var token = string.IsNullOrWhiteSpace(_syncAccessToken) ? null : _syncAccessToken.Trim();
+            SyncResult result;
+
+            if (_dbContext is not null
+                && _practiceRepo is not null
+                && _songRepo is not null
+                && _chordRepo is not null
+                && _settingsRepo is not null)
+            {
+                if (!Uri.TryCreate(_syncServerUrl, UriKind.Absolute, out var baseUri))
+                {
+                    SetBanner("Укажите корректный URL сервера синхронизации (например, http://localhost:5000).", error: true);
+                    return;
+                }
+
+                using var http = new HttpClient { BaseAddress = baseUri, Timeout = TimeSpan.FromSeconds(20) };
+                var dynamicClient = new HttpSyncClient(http);
+                var agent = new SyncAgentService(_dbContext, _practiceRepo, _songRepo, _chordRepo, _settingsRepo, dynamicClient);
+                result = await agent.SynchronizeAsync(_activeUserId, token, _deviceSettings.DeviceId);
+            }
+            else
+            {
+                result = await _syncAgent.SynchronizeAsync(_activeUserId, token, _deviceSettings.DeviceId);
+            }
+
+            _lastSyncResult = result;
+            if (result.Succeeded)
+            {
+                await LoadAllSettingsAsync();
+                SetBanner("Синхронизация с сервером выполнена успешно.", error: false);
+            }
+            else
+            {
+                SetBanner(result.DeferredOffline
+                    ? "Синхронизация отложена: нет связи или токена."
+                    : $"Ошибка синхронизации: {result.ErrorMessage}", error: !result.DeferredOffline);
+            }
+        }
+        catch (Exception ex)
+        {
+            SetBanner($"Сбой синхронизации: {ex.Message}", error: true);
+        }
+        finally
+        {
+            _isBusy = false;
+        }
+    }
+
+    private void SyncThemeFromUserSettings(ThemePreference pref)
+    {
+        if (_themeState is null)
+        {
+            return;
+        }
+
+        var mapped = pref switch
+        {
+            ThemePreference.Dark => ThemeMode.Dark,
+            ThemePreference.Light => ThemeMode.Light,
+            _ => ThemeMode.System
+        };
+        _themeState.SetTheme(mapped);
+        _ = _themeJs?.ApplyThemeAsync(mapped);
+    }
+
+    private static ThemePreference MapThemeModeToPreference(ThemeMode mode) => mode switch
+    {
+        ThemeMode.Dark => ThemePreference.Dark,
+        ThemeMode.Light => ThemePreference.Light,
+        _ => ThemePreference.System
+    };
+
+    private static string GetLevelBadgeCss(SignalLevelStatus status) => status switch
+    {
+        SignalLevelStatus.Normal => "is-success",
+        SignalLevelStatus.TooQuiet => "is-warning",
+        SignalLevelStatus.Clipping => "is-danger",
+        _ => string.Empty
+    };
+
+    private static string GetLevelStatusLabel(SignalLevelStatus status) => status switch
+    {
+        SignalLevelStatus.Normal => "Оптимально",
+        SignalLevelStatus.TooQuiet => "Слишком тихо",
+        SignalLevelStatus.Clipping => "Клиппинг!",
+        _ => "Тишина"
+    };
+
+    private void SetBanner(string message, bool error)
+    {
+        _globalBanner = message;
+        _globalBannerError = error;
+    }
+
+    private void HandleAudioStateChanged()
+    {
+        if (!_isDisposed)
+        {
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task CancelCalibrationTimerAsync()
+    {
+        if (_calibrationCts is not null)
+        {
+            await _calibrationCts.CancelAsync();
+            _calibrationCts.Dispose();
+            _calibrationCts = null;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _isDisposed = true;
+        if (_audioDiagnostics is not null)
+        {
+            _audioDiagnostics.StateChanged -= HandleAudioStateChanged;
+        }
+
+        await CancelCalibrationTimerAsync();
+
+        if (_uiModule is not null)
+        {
+            try
+            {
+                await _uiModule.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException or JSDisconnectedException or ObjectDisposedException)
+            {
+            }
+        }
+    }
+}

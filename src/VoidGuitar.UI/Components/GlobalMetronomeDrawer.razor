@@ -1,0 +1,381 @@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.UI.Audio
+@implements IDisposable
+
+<div class="vg-overlay-backdrop" @onclick="Close" @onkeydown="HandleKeyDown">
+    <section class="vg-dialog vg-metronome-dialog"
+             role="dialog"
+             aria-modal="true"
+             aria-labelledby="vg-metronome-title"
+             tabindex="-1"
+             @onclick:stopPropagation="true">
+        <header class="vg-dialog-header">
+            <h2 id="vg-metronome-title" class="vg-dialog-title">
+                <UiIcon Name="metronome" Size="24" />
+                <span>Метроном</span>
+                <span class="vg-badge @(Controller.IsPlaying ? "is-success" : null)">
+                    @(Controller.IsPlaying ? "Активен" : "Ожидание")
+                </span>
+                @if (Controller.IsPlaying && Controller.LastBeatIsCountIn)
+                {
+                    <span class="vg-badge is-warning">Отсчёт</span>
+                }
+                else if (Controller.IsPlaying && Controller.LastBeatIsMuted)
+                {
+                    <span class="vg-badge is-accent">Тихий такт</span>
+                }
+            </h2>
+
+            <button type="button"
+                    class="vg-close-btn"
+                    aria-label="Закрыть метроном"
+                    @onclick="Close">
+                <UiIcon Name="close" Size="22" />
+            </button>
+        </header>
+
+        @if (!Controller.HasAudioOutput)
+        {
+            <div class="vg-list-row">
+                <span class="vg-card-muted">Аудиовывод не подключён в текущем контексте — активна визуальная индикация и настройка движка.</span>
+            </div>
+        }
+
+        @if (!string.IsNullOrWhiteSpace(Controller.LastError))
+        {
+            <div class="vg-list-row" style="border-color: var(--vg-danger); color: var(--vg-danger);">
+                <span>@Controller.LastError</span>
+            </div>
+        }
+
+        <div class="vg-bpm-readout">
+            <span class="vg-bpm-number">@((int)Math.Round(Controller.EffectiveBpm))</span>
+            <span class="vg-card-muted">BPM</span>
+            @if (Controller.IsPlaying)
+            {
+                <span class="vg-badge vg-mono">Такт @Controller.CurrentBarNumber</span>
+            }
+        </div>
+
+        <div class="vg-beat-dots" aria-label="Визуальный индикатор долей">
+            @for (var beat = 1; beat <= Controller.Options.TimeSignature.BeatsPerBar; beat++)
+            {
+                var isCurrent = Controller.IsPlaying && Controller.CurrentBeatInBar == beat;
+                var isAccentBeat = beat == 1 && Controller.Options.AccentFirstBeat;
+                <span class="vg-beat-dot @(isAccentBeat ? "is-accent" : null) @(isCurrent ? "is-current" : null)"></span>
+            }
+        </div>
+
+        <div class="vg-btn-row" style="justify-content: center;">
+            <button type="button" class="vg-btn" @onclick="() => Controller.AdjustBpm(-5)">-5</button>
+            <button type="button" class="vg-btn" @onclick="() => Controller.AdjustBpm(-1)">-1</button>
+            <button type="button" class="vg-btn" @onclick="() => Controller.AdjustBpm(1)">+1</button>
+            <button type="button" class="vg-btn" @onclick="() => Controller.AdjustBpm(5)">+5</button>
+            <button type="button" class="vg-btn" @onclick="HandleTapTempo">
+                Tap Tempo @(Controller.TapTempo.TapCount > 0 ? $"({Controller.TapTempo.TapCount})" : string.Empty)
+            </button>
+        </div>
+
+        <div>
+            <label for="vg-bpm-slider" class="vg-card-muted" style="display: block; margin-bottom: 0.35rem;">
+                Темп: @((int)Math.Round(Controller.Options.Bpm)) BPM (20–260)
+            </label>
+            <input id="vg-bpm-slider"
+                   type="range"
+                   min="@((int)MetronomeEngine.MinBpm)"
+                   max="@((int)MetronomeEngine.MaxBpm)"
+                   value="@((int)Math.Round(Controller.Options.Bpm))"
+                   style="width: 100%; min-height: 40px;"
+                   @oninput="HandleBpmSlider" />
+        </div>
+
+        <div>
+            <div class="vg-card-muted" style="margin-bottom: 0.4rem;">Размер</div>
+            <div class="vg-chip-group">
+                @foreach (var sig in TimeSignatures)
+                {
+                    var isSelected = Controller.Options.TimeSignature == sig;
+                    <button type="button"
+                            class="vg-chip @(isSelected ? "is-selected" : null)"
+                            @onclick="() => SetTimeSignature(sig)">
+                        @sig.ToString()
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div>
+            <div class="vg-card-muted" style="margin-bottom: 0.4rem;">Подразделение</div>
+            <div class="vg-chip-group">
+                @foreach (var div in Subdivisions)
+                {
+                    var isSelected = Controller.Options.Subdivision == div.Value;
+                    <button type="button"
+                            class="vg-chip @(isSelected ? "is-selected" : null)"
+                            @onclick="() => SetSubdivision(div.Value)">
+                        @div.Label
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div>
+            <div class="vg-card-muted" style="margin-bottom: 0.4rem;">Звук клика и акцент</div>
+            <div class="vg-chip-group">
+                @foreach (var sound in ClickSounds)
+                {
+                    var isSelected = Controller.Options.ClickSound == sound.Value;
+                    <button type="button"
+                            class="vg-chip @(isSelected ? "is-selected" : null)"
+                            @onclick="() => SetClickSound(sound.Value)">
+                        @sound.Label
+                    </button>
+                }
+                <button type="button"
+                        class="vg-chip @(Controller.Options.AccentFirstBeat ? "is-selected" : null)"
+                        @onclick="ToggleAccentFirstBeat">
+                    Акцент 1-й доли
+                </button>
+            </div>
+        </div>
+
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;">
+            <div>
+                <div class="vg-card-muted" style="margin-bottom: 0.35rem;">Отсчёт (Count-in)</div>
+                <div class="vg-chip-group">
+                    @foreach (var bars in CountInOptions)
+                    {
+                        var isSelected = Controller.Options.CountInBars == bars;
+                        <button type="button"
+                                class="vg-chip @(isSelected ? "is-selected" : null)"
+                                @onclick="() => SetCountInBars(bars)">
+                            @(bars == 0 ? "Выкл." : $"{bars} такт(а)")
+                        </button>
+                    }
+                </div>
+            </div>
+
+            <div>
+                <label for="vg-metro-vol" class="vg-card-muted" style="display: block; margin-bottom: 0.35rem;">
+                    Громкость: @($"{(int)Math.Round(Controller.Options.Volume * 100)}%")
+                </label>
+                <input id="vg-metro-vol"
+                       type="range"
+                       min="0"
+                       max="100"
+                       value="@((int)Math.Round(Controller.Options.Volume * 100))"
+                       style="width: 100%; min-height: 40px;"
+                       @oninput="HandleVolumeSlider" />
+            </div>
+        </div>
+
+        <div class="vg-list">
+            <div class="vg-list-row" style="flex-wrap: wrap;">
+                <button type="button"
+                        class="vg-chip @(Controller.Options.SpeedTrainer.Enabled ? "is-selected" : null)"
+                        @onclick="ToggleSpeedTrainer">
+                    Speed Trainer: @(Controller.Options.SpeedTrainer.Enabled ? "Вкл." : "Выкл.")
+                </button>
+                @if (Controller.Options.SpeedTrainer.Enabled)
+                {
+                    <span class="vg-card-muted vg-mono">
+                        @((int)Controller.Options.SpeedTrainer.StartBpm) → @((int)Controller.Options.SpeedTrainer.TargetBpm) BPM
+                        (+@((int)Controller.Options.SpeedTrainer.BpmStep) каждые @Controller.Options.SpeedTrainer.BarsPerStep такта)
+                    </span>
+                }
+            </div>
+
+            <div class="vg-list-row" style="flex-wrap: wrap;">
+                <button type="button"
+                        class="vg-chip @(Controller.Options.MutedBars.Enabled ? "is-selected" : null)"
+                        @onclick="ToggleMutedBars">
+                    Тихие такты (Muted Bars): @(Controller.Options.MutedBars.Enabled ? "Вкл." : "Выкл.")
+                </button>
+                @if (Controller.Options.MutedBars.Enabled)
+                {
+                    <span class="vg-card-muted vg-mono">
+                        @Controller.Options.MutedBars.PlayBars со звуком / @Controller.Options.MutedBars.MuteBars без звука
+                    </span>
+                }
+            </div>
+        </div>
+
+        <div class="vg-btn-row">
+            <button type="button"
+                    class="vg-btn @(Controller.IsPlaying ? "vg-btn-danger" : "vg-btn-primary")"
+                    style="flex: 1 1 200px;"
+                    data-vg-shortcut="metro-toggle"
+                    @onclick="TogglePlaybackAsync">
+                <UiIcon Name="@(Controller.IsPlaying ? "pause" : "play")" Size="20" />
+                <span>@(Controller.IsPlaying ? "Стоп" : "Старт метронома")</span>
+                <kbd class="vg-kbd-badge" aria-hidden="true">Space</kbd>
+            </button>
+        </div>
+    </section>
+</div>
+
+@code {
+    private static readonly MetronomeTimeSignature[] TimeSignatures =
+    [
+        MetronomeTimeSignature.TwoFour,
+        MetronomeTimeSignature.ThreeFour,
+        MetronomeTimeSignature.FourFour,
+        MetronomeTimeSignature.FiveFour,
+        MetronomeTimeSignature.SixEight,
+        MetronomeTimeSignature.SevenEight
+    ];
+
+    private static readonly (MetronomeSubdivision Value, string Label)[] Subdivisions =
+    [
+        (MetronomeSubdivision.Quarter, "Четверти"),
+        (MetronomeSubdivision.Eighth, "Восьмые"),
+        (MetronomeSubdivision.Triplet, "Триоли"),
+        (MetronomeSubdivision.Sixteenth, "Шестнадцатые")
+    ];
+
+    private static readonly (MetronomeClickSound Value, string Label)[] ClickSounds =
+    [
+        (MetronomeClickSound.Woodblock, "Woodblock"),
+        (MetronomeClickSound.DigitalClick, "Digital Click"),
+        (MetronomeClickSound.Cowbell, "Cowbell"),
+        (MetronomeClickSound.SoftBeep, "Soft Beep")
+    ];
+
+    private static readonly int[] CountInOptions = [0, 1, 2];
+
+    [CascadingParameter] private ShellOverlayState? CascadedOverlay { get; set; }
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private ShellOverlayState? _subscribedOverlay;
+    private MetronomeUiController? _controller;
+    private bool _ownsController;
+
+    private ShellOverlayState Overlay =>
+        _subscribedOverlay ??= CascadedOverlay ?? Services.GetService<ShellOverlayState>() ?? new ShellOverlayState();
+
+    private MetronomeUiController Controller
+    {
+        get
+        {
+            if (_controller is not null)
+            {
+                return _controller;
+            }
+
+            var resolved = Services.GetService<MetronomeUiController>();
+            if (resolved is not null)
+            {
+                _controller = resolved;
+                _ownsController = false;
+            }
+            else
+            {
+                _controller = new MetronomeUiController(Services, Overlay);
+                _ownsController = true;
+            }
+
+            _controller.StateChanged += HandleControllerStateChanged;
+            return _controller;
+        }
+    }
+
+    protected override void OnParametersSet()
+    {
+        var resolvedOverlay = CascadedOverlay ?? Services.GetService<ShellOverlayState>();
+        if (resolvedOverlay is not null && !ReferenceEquals(_subscribedOverlay, resolvedOverlay))
+        {
+            if (_subscribedOverlay is not null)
+            {
+                _subscribedOverlay.Changed -= HandleOverlayChanged;
+            }
+
+            _subscribedOverlay = resolvedOverlay;
+            _subscribedOverlay.Changed += HandleOverlayChanged;
+        }
+
+        _ = Controller;
+    }
+
+    private void HandleBpmSlider(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), CultureInfo.InvariantCulture, out var bpm))
+        {
+            Controller.SetBpm(bpm);
+        }
+    }
+
+    private void HandleVolumeSlider(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), CultureInfo.InvariantCulture, out var pct))
+        {
+            var vol = (float)Math.Clamp(pct / 100.0, 0.0, 1.0);
+            Controller.UpdateOptions(o => o with { Volume = vol });
+        }
+    }
+
+    private void HandleTapTempo() => Controller.RegisterTapTempo();
+    private void SetTimeSignature(MetronomeTimeSignature ts) => Controller.UpdateOptions(o => o with { TimeSignature = ts });
+    private void SetSubdivision(MetronomeSubdivision sub) => Controller.UpdateOptions(o => o with { Subdivision = sub });
+    private void SetClickSound(MetronomeClickSound sound) => Controller.UpdateOptions(o => o with { ClickSound = sound });
+    private void SetCountInBars(int bars) => Controller.UpdateOptions(o => o with { CountInBars = bars });
+    private void ToggleAccentFirstBeat() => Controller.UpdateOptions(o => o with { AccentFirstBeat = !o.AccentFirstBeat });
+
+    private void ToggleSpeedTrainer() => Controller.UpdateOptions(o =>
+    {
+        var currentlyEnabled = o.SpeedTrainer.Enabled;
+        var next = currentlyEnabled
+            ? SpeedTrainerOptions.Disabled
+            : new SpeedTrainerOptions
+            {
+                Enabled = true,
+                StartBpm = o.Bpm,
+                TargetBpm = Math.Min(MetronomeEngine.MaxBpm, o.Bpm + 30),
+                BpmStep = 5.0,
+                BarsPerStep = 4
+            };
+        return o with { SpeedTrainer = next };
+    });
+
+    private void ToggleMutedBars() => Controller.UpdateOptions(o =>
+    {
+        var currentlyEnabled = o.MutedBars.Enabled;
+        var next = currentlyEnabled
+            ? MutedBarsOptions.Disabled
+            : new MutedBarsOptions { Enabled = true, PlayBars = 3, MuteBars = 1 };
+        return o with { MutedBars = next };
+    });
+
+    private Task TogglePlaybackAsync() => Controller.TogglePlaybackAsync();
+
+    private void HandleKeyDown(KeyboardEventArgs args)
+    {
+        if (args.Key == "Escape")
+        {
+            Close();
+        }
+    }
+
+    private void Close() => Overlay.CloseAll();
+
+    private void HandleOverlayChanged() => InvokeAsync(StateHasChanged);
+    private void HandleControllerStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (_subscribedOverlay is not null)
+        {
+            _subscribedOverlay.Changed -= HandleOverlayChanged;
+        }
+
+        if (_controller is not null)
+        {
+            _controller.StateChanged -= HandleControllerStateChanged;
+            if (_ownsController)
+            {
+                _controller.Dispose();
+            }
+        }
+    }
+}

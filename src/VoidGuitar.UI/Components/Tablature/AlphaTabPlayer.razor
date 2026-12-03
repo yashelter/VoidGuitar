@@ -1,0 +1,691 @@
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.UI.Audio
+@implements IAlphaTabPlayerHost
+@implements IAsyncDisposable
+
+<div class="vg-alphatab-player">
+    <div class="vg-at-header">
+        <div class="vg-at-meta">
+            <strong class="vg-at-title">@EffectiveTitle</strong>
+            @if (!string.IsNullOrWhiteSpace(_loadedScore?.Artist))
+            {
+                <span class="vg-at-artist">@_loadedScore.Artist</span>
+            }
+        </div>
+        <div class="vg-at-badges">
+            @if (_loadedScore is not null)
+            {
+                <span class="vg-badge vg-mono">@_loadedScore.Tempo BPM</span>
+                <span class="vg-badge vg-mono">Такт @(_currentBarIndex + 1) / @_loadedScore.BarCount</span>
+            }
+            <span class="vg-badge @(_isPlayerReady ? "is-success" : null)">
+                @(_isPlayerReady ? "SoundFont готов" : "Загрузка...")
+            </span>
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="vg-at-error" role="alert">@_errorMessage</div>
+    }
+
+    <div class="vg-at-controls">
+        <div class="vg-btn-row">
+            <button type="button"
+                    class="vg-btn @(_isPlaying ? "vg-btn-danger" : "vg-btn-primary")"
+                    disabled="@(!_isInitialized)"
+                    @onclick="TogglePlayPauseAsync">
+                <UiIcon Name="@(_isPlaying ? "pause" : "play")" Size="20" />
+                <span>@(_isPlaying ? "Пауза" : "Старт")</span>
+            </button>
+
+            <button type="button"
+                    class="vg-btn"
+                    disabled="@(!_isInitialized)"
+                    @onclick="StopAsync">
+                <UiIcon Name="finish" Size="18" />
+                <span>Стоп</span>
+            </button>
+
+            <button type="button"
+                    class="vg-chip @(_countInEnabled ? "is-selected" : null)"
+                    aria-pressed="@_countInEnabled"
+                    @onclick="ToggleCountInAsync">
+                Отсчёт
+            </button>
+
+            <button type="button"
+                    class="vg-chip @(_metronomeEnabled ? "is-selected" : null)"
+                    aria-pressed="@_metronomeEnabled"
+                    @onclick="ToggleMetronomeAsync">
+                Метроном
+            </button>
+        </div>
+
+        <div class="vg-at-seek-row">
+            <span class="vg-mono vg-at-time">@FormatTime(_currentMs)</span>
+            <input type="range"
+                   class="vg-at-seek"
+                   min="0"
+                   max="@Math.Max(1, _endMs)"
+                   value="@Math.Clamp(_currentMs, 0, Math.Max(1, _endMs))"
+                   disabled="@(!_isInitialized || _endMs <= 0)"
+                   aria-label="Позиция воспроизведения"
+                   @oninput="HandleSeekInputAsync" />
+            <span class="vg-mono vg-at-time">@FormatTime(_endMs)</span>
+        </div>
+
+        <div class="vg-at-subcontrols">
+            <div class="vg-at-control-group">
+                <span class="vg-card-muted">Скорость: <strong class="vg-mono">@($"{(int)Math.Round(_speed * 100)}%")</strong></span>
+                <div class="vg-chip-group">
+                    <button type="button" class="vg-chip" @onclick="() => SetSpeedAsync(_speed - 0.1)">-10%</button>
+                    @foreach (var preset in SpeedPresets)
+                    {
+                        var isSelected = Math.Abs(_speed - preset) < 0.01;
+                        <button type="button"
+                                class="vg-chip @(isSelected ? "is-selected" : null)"
+                                @onclick="() => SetSpeedAsync(preset)">
+                            @($"{(int)Math.Round(preset * 100)}%")
+                        </button>
+                    }
+                    <button type="button" class="vg-chip" @onclick="() => SetSpeedAsync(_speed + 0.1)">+10%</button>
+                </div>
+            </div>
+
+            <div class="vg-at-control-group">
+                <span class="vg-card-muted">Отображение:</span>
+                <div class="vg-chip-group">
+                    <button type="button" class="vg-chip @(_staveProfile == "ScoreTab" ? "is-selected" : null)" @onclick='() => SetStaveProfileAsync("ScoreTab")'>Табы + Ноты</button>
+                    <button type="button" class="vg-chip @(_staveProfile == "Tab" ? "is-selected" : null)" @onclick='() => SetStaveProfileAsync("Tab")'>Только табы</button>
+                    <button type="button" class="vg-chip @(_staveProfile == "Score" ? "is-selected" : null)" @onclick='() => SetStaveProfileAsync("Score")'>Только ноты</button>
+                </div>
+            </div>
+
+            @if (_loadedScore is not null && _loadedScore.BarCount > 0)
+            {
+                <div class="vg-at-control-group">
+                    <span class="vg-card-muted">Петля A–B (такты):</span>
+                    <div class="vg-at-loop-row">
+                        <label class="vg-at-bar-label">
+                            <span>От</span>
+                            <input type="number"
+                                   min="1"
+                                   max="@_loadedScore.BarCount"
+                                   value="@_loopStartBar"
+                                   class="vg-at-bar-input"
+                                   @onchange="HandleLoopStartChangedAsync" />
+                        </label>
+                        <label class="vg-at-bar-label">
+                            <span>До</span>
+                            <input type="number"
+                                   min="1"
+                                   max="@_loadedScore.BarCount"
+                                   value="@_loopEndBar"
+                                   class="vg-at-bar-input"
+                                   @onchange="HandleLoopEndChangedAsync" />
+                        </label>
+                        <button type="button"
+                                class="vg-chip @(_loopEnabled ? "is-selected" : null)"
+                                aria-pressed="@_loopEnabled"
+                                @onclick="ToggleLoopAsync">
+                            @(_loopEnabled ? "Петля вкл." : "Петля выкл.")
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+
+        @if (_tracks.Count > 0)
+        {
+            <div class="vg-at-tracks">
+                <span class="vg-card-muted">Дорожки:</span>
+                <div class="vg-at-track-list">
+                    @foreach (var track in _tracks)
+                    {
+                        var isSelected = _selectedTrackIndex == track.Index;
+                        <div class="vg-at-track-chip @(isSelected ? "is-selected" : null)">
+                            <button type="button"
+                                    class="vg-at-track-name"
+                                    @onclick="() => SelectTrackAsync(track.Index)">
+                                @track.Name
+                            </button>
+                            <button type="button"
+                                    class="vg-at-track-flag @(track.IsMuted ? "is-muted" : null)"
+                                    title="Отключить звук дорожки"
+                                    @onclick="() => ToggleTrackMuteAsync(track.Index)">
+                                M
+                            </button>
+                            <button type="button"
+                                    class="vg-at-track-flag @(track.IsSolo ? "is-solo" : null)"
+                                    title="Соло дорожки"
+                                    @onclick="() => ToggleTrackSoloAsync(track.Index)">
+                                S
+                            </button>
+                        </div>
+                    }
+                </div>
+            </div>
+        }
+    </div>
+
+    <div class="vg-at-viewport-shell">
+        <div @ref="_containerRef" class="vg-at-viewport"></div>
+    </div>
+</div>
+
+@code {
+    private static readonly double[] SpeedPresets = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5];
+
+    [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    [Parameter] public string? ScoreUrl { get; set; }
+    [Parameter] public byte[]? ScoreData { get; set; }
+    [Parameter] public string? TitleOverride { get; set; }
+    [Parameter] public double InitialSpeed { get; set; } = 1.0;
+    [Parameter] public string StaveProfile { get; set; } = "ScoreTab";
+    [Parameter] public bool PreferScriptProcessor { get; set; }
+    [Parameter] public EventCallback<AlphaTabJsScoreDto> OnScoreMetadataLoaded { get; set; }
+    [Parameter] public EventCallback<bool> OnPlaybackStateChanged { get; set; }
+
+    private ElementReference _containerRef;
+    private AlphaTabJsInterop? _interop;
+    private DotNetObjectReference<AlphaTabCallbackProxy>? _callbackRef;
+    private MetronomeUiController? _metronomeController;
+    private MetronomeCoordinator? _metronomeCoordinator;
+
+    private int _instanceId;
+    private bool _isInitialized;
+    private bool _isPlayerReady;
+    private bool _isPlaying;
+    private bool _metronomeEnabled;
+    private bool _countInEnabled;
+    private bool _loopEnabled;
+    private int _loopStartBar = 1;
+    private int _loopEndBar = 4;
+    private double _speed = 1.0;
+    private string _staveProfile = "ScoreTab";
+    private int _currentMs;
+    private int _endMs;
+    private int _currentBarIndex;
+    private int _selectedTrackIndex;
+    private string? _errorMessage;
+    private AlphaTabJsScoreDto? _loadedScore;
+    private List<TrackRowState> _tracks = [];
+
+    private string? _lastLoadedUrl;
+    private byte[]? _lastLoadedBytes;
+
+    public bool IsPlaying => _isPlaying;
+    public bool IsMetronomeEnabled => _metronomeEnabled;
+    public int CurrentBarOneBased => _currentBarIndex + 1;
+    public int TotalBars => _loadedScore?.BarCount ?? 0;
+    public double CurrentSpeed => _speed;
+    public MetronomeMode CoordinatorMode => _metronomeCoordinator?.Mode ?? MetronomeMode.Standalone;
+
+    private string EffectiveTitle =>
+        !string.IsNullOrWhiteSpace(TitleOverride)
+            ? TitleOverride
+            : (!string.IsNullOrWhiteSpace(_loadedScore?.Title) ? _loadedScore.Title : "Плеер табулатур (AlphaTab)");
+
+    protected override void OnInitialized()
+    {
+        _speed = Math.Clamp(InitialSpeed, 0.25, 1.5);
+        _staveProfile = string.IsNullOrWhiteSpace(StaveProfile) ? "ScoreTab" : StaveProfile;
+        _metronomeController = Services.GetService<MetronomeUiController>();
+        if (_metronomeController is not null)
+        {
+            _metronomeCoordinator = new MetronomeCoordinator(_metronomeController.Engine);
+            _metronomeController.StateChanged += HandleExternalMetronomeStateChanged;
+        }
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await InitializePlayerAsync();
+        }
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (!_isInitialized || _interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        if (ScoreData is not null && !ReferenceEquals(_lastLoadedBytes, ScoreData))
+        {
+            await LoadScoreDataAsync(ScoreData);
+        }
+        else if (!string.IsNullOrWhiteSpace(ScoreUrl) && !string.Equals(_lastLoadedUrl, ScoreUrl, StringComparison.Ordinal))
+        {
+            await LoadScoreUrlAsync(ScoreUrl);
+        }
+    }
+
+    public async Task LoadScoreBytesAsync(byte[] bytes)
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        await LoadScoreDataAsync(bytes);
+    }
+
+    public async Task PlayAsync()
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        _metronomeCoordinator?.NotifyTablaturePlaybackStarted(_metronomeEnabled);
+        _metronomeController?.NotifyExternalPlayerStateChanged(true);
+        await _interop.PlayAsync(_instanceId);
+    }
+
+    public async Task PauseAsync()
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        await _interop.PauseAsync(_instanceId);
+        _metronomeCoordinator?.NotifyTablaturePlaybackStopped();
+    }
+
+    public async Task SetPlaybackSpeedAsync(double speed)
+    {
+        await SetSpeedAsync(speed);
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public async Task SetLoopRangeAsync(int startBar, int endBar, bool enabled = true)
+    {
+        var maxBars = _loadedScore?.BarCount > 0 ? _loadedScore.BarCount : Math.Max(1, Math.Max(startBar, endBar));
+        _loopStartBar = Math.Clamp(startBar, 1, maxBars);
+        _loopEndBar = Math.Clamp(endBar, _loopStartBar, maxBars);
+        _loopEnabled = enabled;
+
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetLoopRangeBarsAsync(_instanceId, _loopEnabled, _loopStartBar, _loopEndBar);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public async Task SetMetronomeEnabledAsync(bool enabled)
+    {
+        _metronomeEnabled = enabled;
+        _metronomeCoordinator?.SetTablatureMetronomeEnabled(_metronomeEnabled);
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetMetronomeEnabledAsync(_instanceId, _metronomeEnabled);
+        }
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    private async Task InitializePlayerAsync()
+    {
+        try
+        {
+            _errorMessage = null;
+            _interop = new AlphaTabJsInterop(JsRuntime);
+            _callbackRef = DotNetObjectReference.Create(new AlphaTabCallbackProxy(this));
+
+            _instanceId = await _interop.CreatePlayerAsync(
+                _containerRef,
+                _callbackRef,
+                _staveProfile,
+                PreferScriptProcessor);
+
+            _isInitialized = _instanceId > 0;
+            if (_isInitialized)
+            {
+                await _interop.SetSpeedAsync(_instanceId, _speed);
+                if (ScoreData is not null)
+                {
+                    await LoadScoreDataAsync(ScoreData);
+                }
+                else if (!string.IsNullOrWhiteSpace(ScoreUrl))
+                {
+                    await LoadScoreUrlAsync(ScoreUrl);
+                }
+            }
+
+            await InvokeAsync(StateHasChanged);
+        }
+        catch (Exception ex) when (ex is JSException or InvalidOperationException or TaskCanceledException)
+        {
+            _errorMessage = $"Не удалось запустить AlphaTab: {ex.Message}";
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadScoreDataAsync(byte[] bytes)
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _errorMessage = null;
+            _lastLoadedBytes = bytes;
+            _lastLoadedUrl = null;
+            await _interop.LoadScoreBytesAsync(_instanceId, bytes);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task LoadScoreUrlAsync(string url)
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _errorMessage = null;
+            _lastLoadedUrl = url;
+            _lastLoadedBytes = null;
+            await _interop.LoadScoreUrlAsync(_instanceId, url);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = ex.Message;
+            await InvokeAsync(StateHasChanged);
+        }
+    }
+
+    private async Task TogglePlayPauseAsync()
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        if (!_isPlaying)
+        {
+            _metronomeCoordinator?.NotifyTablaturePlaybackStarted(_metronomeEnabled);
+            _metronomeController?.NotifyExternalPlayerStateChanged(true);
+        }
+        else
+        {
+            _metronomeCoordinator?.NotifyTablaturePlaybackStopped();
+        }
+
+        await _interop.PlayPauseAsync(_instanceId);
+    }
+
+    private async Task StopAsync()
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        await _interop.StopAsync(_instanceId);
+        _metronomeCoordinator?.NotifyTablaturePlaybackStopped();
+        _currentMs = 0;
+        _currentBarIndex = 0;
+    }
+
+    private async Task HandleSeekInputAsync(ChangeEventArgs args)
+    {
+        if (_interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        if (int.TryParse(args.Value?.ToString(), out var ms))
+        {
+            _currentMs = ms;
+            await _interop.SeekToMsAsync(_instanceId, ms);
+        }
+    }
+
+    private async Task SetSpeedAsync(double speed)
+    {
+        _speed = Math.Round(Math.Clamp(speed, 0.25, 1.5), 2);
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetSpeedAsync(_instanceId, _speed);
+        }
+    }
+
+    private async Task ToggleMetronomeAsync()
+    {
+        _metronomeEnabled = !_metronomeEnabled;
+        _metronomeCoordinator?.SetTablatureMetronomeEnabled(_metronomeEnabled);
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetMetronomeEnabledAsync(_instanceId, _metronomeEnabled);
+        }
+    }
+
+    private async Task ToggleCountInAsync()
+    {
+        _countInEnabled = !_countInEnabled;
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetCountInEnabledAsync(_instanceId, _countInEnabled);
+        }
+    }
+
+    private async Task SetStaveProfileAsync(string profile)
+    {
+        _staveProfile = profile;
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetStaveProfileAsync(_instanceId, profile);
+        }
+    }
+
+    private async Task HandleLoopStartChangedAsync(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var bar) && _loadedScore is not null)
+        {
+            _loopStartBar = Math.Clamp(bar, 1, _loadedScore.BarCount);
+            if (_loopEndBar < _loopStartBar)
+            {
+                _loopEndBar = _loopStartBar;
+            }
+
+            if (_loopEnabled && _interop is not null && _instanceId > 0)
+            {
+                await _interop.SetLoopRangeBarsAsync(_instanceId, true, _loopStartBar, _loopEndBar);
+            }
+        }
+    }
+
+    private async Task HandleLoopEndChangedAsync(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), out var bar) && _loadedScore is not null)
+        {
+            _loopEndBar = Math.Clamp(bar, _loopStartBar, _loadedScore.BarCount);
+            if (_loopEnabled && _interop is not null && _instanceId > 0)
+            {
+                await _interop.SetLoopRangeBarsAsync(_instanceId, true, _loopStartBar, _loopEndBar);
+            }
+        }
+    }
+
+    private async Task ToggleLoopAsync()
+    {
+        _loopEnabled = !_loopEnabled;
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SetLoopRangeBarsAsync(_instanceId, _loopEnabled, _loopStartBar, _loopEndBar);
+        }
+    }
+
+    private async Task SelectTrackAsync(int trackIndex)
+    {
+        _selectedTrackIndex = trackIndex;
+        if (_interop is not null && _instanceId > 0)
+        {
+            await _interop.SelectTrackAsync(_instanceId, trackIndex);
+        }
+    }
+
+    private async Task ToggleTrackMuteAsync(int trackIndex)
+    {
+        var row = _tracks.FirstOrDefault(t => t.Index == trackIndex);
+        if (row is null || _interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        row.IsMuted = !row.IsMuted;
+        await _interop.SetTrackMuteAsync(_instanceId, trackIndex, row.IsMuted);
+    }
+
+    private async Task ToggleTrackSoloAsync(int trackIndex)
+    {
+        var row = _tracks.FirstOrDefault(t => t.Index == trackIndex);
+        if (row is null || _interop is null || _instanceId <= 0)
+        {
+            return;
+        }
+
+        row.IsSolo = !row.IsSolo;
+        await _interop.SetTrackSoloAsync(_instanceId, trackIndex, row.IsSolo);
+    }
+
+    public void HandleScoreLoaded(AlphaTabJsScoreDto score)
+    {
+        _loadedScore = score;
+        _loopStartBar = 1;
+        _loopEndBar = Math.Max(1, score.BarCount);
+        _loopEnabled = false;
+        _currentMs = 0;
+        _currentBarIndex = 0;
+        _selectedTrackIndex = 0;
+        _tracks = score.Tracks.Select(t => new TrackRowState(t.Index, t.Name, t.IsMuted, t.IsSolo)).ToList();
+        _metronomeCoordinator?.SyncTempoFromTablature(Math.Clamp(score.Tempo, 20, 260));
+
+        InvokeAsync(async () =>
+        {
+            if (OnScoreMetadataLoaded.HasDelegate)
+            {
+                await OnScoreMetadataLoaded.InvokeAsync(score);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    public void HandlePlayerReadyChanged(bool isReady)
+    {
+        _isPlayerReady = isReady;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void HandlePlayerStateChanged(bool isPlaying)
+    {
+        _isPlaying = isPlaying;
+        if (isPlaying)
+        {
+            _metronomeCoordinator?.NotifyTablaturePlaybackStarted(_metronomeEnabled);
+            _metronomeController?.NotifyExternalPlayerStateChanged(true);
+        }
+        else
+        {
+            _metronomeCoordinator?.NotifyTablaturePlaybackStopped();
+        }
+
+        InvokeAsync(async () =>
+        {
+            if (OnPlaybackStateChanged.HasDelegate)
+            {
+                await OnPlaybackStateChanged.InvokeAsync(isPlaying);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void HandleExternalMetronomeStateChanged()
+    {
+        if (_metronomeController is not null && _metronomeController.IsPlaying && _isPlaying)
+        {
+            _ = InvokeAsync(PauseAsync);
+        }
+    }
+
+    public void HandlePositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex)
+    {
+        _currentMs = currentMs;
+        _endMs = endMs;
+        _currentBarIndex = currentBarIndex;
+        InvokeAsync(StateHasChanged);
+    }
+
+    public void HandleError(string message)
+    {
+        _errorMessage = message;
+        InvokeAsync(StateHasChanged);
+    }
+
+    private static string FormatTime(int ms)
+    {
+        var ts = TimeSpan.FromMilliseconds(Math.Max(0, ms));
+        return $"{(int)ts.TotalMinutes:00}:{ts.Seconds:00}";
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_metronomeController is not null)
+        {
+            _metronomeController.StateChanged -= HandleExternalMetronomeStateChanged;
+        }
+
+        _metronomeCoordinator?.NotifyTablaturePlaybackStopped();
+
+        if (_interop is not null)
+        {
+            try
+            {
+                await _interop.DestroyPlayerAsync(_instanceId);
+                await _interop.DisposeAsync();
+            }
+            catch (Exception ex) when (ex is JSDisconnectedException or TaskCanceledException or ObjectDisposedException or OperationCanceledException)
+            {
+                // WebView / circuit teardown may already have disconnected the JS runtime.
+            }
+        }
+
+        _callbackRef?.Dispose();
+    }
+
+    private sealed class TrackRowState
+    {
+        public TrackRowState(int index, string name, bool isMuted, bool isSolo)
+        {
+            Index = index;
+            Name = name;
+            IsMuted = isMuted;
+            IsSolo = isSolo;
+        }
+
+        public int Index { get; }
+        public string Name { get; }
+        public bool IsMuted { get; set; }
+        public bool IsSolo { get; set; }
+    }
+}

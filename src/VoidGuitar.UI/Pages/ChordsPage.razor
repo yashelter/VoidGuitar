@@ -1,0 +1,1241 @@
+@page "/chords"
+@using System.Diagnostics
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.Audio.Abstractions
+@using VoidGuitar.Core.Catalogs
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Enums
+@using VoidGuitar.Core.Music
+@using VoidGuitar.Core.Training
+@using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components.Svg
+@using AudioVerificationMode = VoidGuitar.Audio.ChordVerificationMode
+@using CoreVerificationMode = VoidGuitar.Core.Enums.ChordVerificationMode
+@implements IAsyncDisposable
+
+<div class="vg-page vg-chords-page">
+    <div class="vg-compact-bar vg-chords-topbar">
+        <div class="vg-tabs" role="tablist" aria-label="Разделы модуля аккордов">
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeTab == ChordsTab.Trainer ? "is-active" : null)"
+                    aria-selected="@(_activeTab == ChordsTab.Trainer)"
+                    @onclick="() => SwitchTabAsync(ChordsTab.Trainer)">
+                Тренажёр
+            </button>
+            <button type="button"
+                    role="tab"
+                    class="vg-tab-btn @(_activeTab == ChordsTab.Catalog ? "is-active" : null)"
+                    aria-selected="@(_activeTab == ChordsTab.Catalog)"
+                    @onclick="() => SwitchTabAsync(ChordsTab.Catalog)">
+                Справочник (@_allChords.Count)
+            </button>
+        </div>
+
+        <div class="vg-chords-top-actions">
+            @if (_activeTab == ChordsTab.Catalog)
+            {
+                <button type="button"
+                        class="vg-chip vg-chip-sm @((_filterType.HasValue || _filterMaxDifficulty.HasValue || !string.IsNullOrWhiteSpace(_searchQuery)) ? "is-selected" : null)"
+                        @onclick="() => _showFiltersModal = true">
+                    Фильтры
+                </button>
+            }
+            else
+            {
+                <button type="button"
+                        class="vg-chip vg-chip-sm is-selected"
+                        @onclick="() => _showModeModal = true">
+                    Режим ▾
+                </button>
+                @if (_trainerEngine is not null)
+                {
+                    <span class="vg-badge vg-mono">
+                        @_trainerEngine.Session.SuccessfulAttempts/@_trainerEngine.Session.TotalAttempts
+                    </span>
+                }
+            }
+            <button type="button"
+                    class="vg-help-btn"
+                    title="Справка"
+                    aria-label="Справка по аккордам"
+                    @onclick="() => _showHelpModal = true">?</button>
+        </div>
+    </div>
+
+    @if (_isLoading)
+    {
+        <section class="vg-card">
+            <p class="vg-card-muted">Загрузка каталога аккордов и профиля навыков...</p>
+        </section>
+    }
+    else if (_activeTab == ChordsTab.Catalog)
+    {
+        <div class="vg-chords-catalog-layout">
+            @* Mobile horizontal chord strip *@
+            <div class="vg-chord-strip" role="listbox" aria-label="Выбор аккорда">
+                @foreach (var chord in FilteredChords)
+                {
+                    var isSelected = _selectedCatalogChord?.Id == chord.Id;
+                    var isExcluded = IsChordExcluded(chord.Id);
+                    <button type="button"
+                            class="vg-chip vg-chord-strip-chip @(isSelected ? "is-selected" : null) @(isExcluded ? "is-excluded" : null)"
+                            @onclick="() => SelectCatalogChord(chord)">
+                        @chord.Symbol
+                    </button>
+                }
+            </div>
+
+            @* PC left scrollable chord column *@
+            <section class="vg-card vg-chords-left-col">
+                <input type="search"
+                       class="vg-input vg-input-compact"
+                       placeholder="Поиск: Am, Ля минор, C7..."
+                       value="@_searchQuery"
+                       @oninput="HandleSearchInput" />
+
+                <div class="vg-chord-grid vg-scroll-y">
+                    @foreach (var chord in FilteredChords)
+                    {
+                        var isSelected = _selectedCatalogChord?.Id == chord.Id;
+                        var skill = GetSkill(chord.Id);
+                        var isExcluded = IsChordExcluded(chord.Id);
+                        var isPriority = IsChordPrioritized(chord.Id);
+                        <button type="button"
+                                class="vg-chord-tile @(isSelected ? "is-selected" : null) @(isExcluded ? "is-excluded" : null)"
+                                @onclick="() => SelectCatalogChord(chord)">
+                            <div class="vg-chord-tile-top">
+                                <strong class="vg-chord-tile-symbol">@chord.Symbol</strong>
+                                <span class="vg-badge vg-mono">@($"{(int)Math.Round((skill?.OverallMastery ?? 0) * 100)}%")</span>
+                            </div>
+                            <span class="vg-chord-tile-name">@chord.RussianName</span>
+                            <span class="vg-chord-tile-meta">
+                                Сл. @chord.Difficulty
+                                @if (isPriority)
+                                {
+                                    <span> · ★</span>
+                                }
+                                @if (isExcluded)
+                                {
+                                    <span> · Искл.</span>
+                                }
+                            </span>
+                        </button>
+                    }
+                </div>
+            </section>
+
+            @if (_selectedCatalogChord is not null)
+            {
+                var chord = _selectedCatalogChord;
+                var shapes = chord.Shapes.OrderBy(s => s.VariantIndex).ToList();
+                var activeShape = shapes.ElementAtOrDefault(Math.Clamp(_selectedShapeIndex, 0, Math.Max(0, shapes.Count - 1)))
+                    ?? chord.PrimaryShape;
+                var skill = GetSkill(chord.Id);
+                var isExcluded = IsChordExcluded(chord.Id);
+                var isPrioritized = IsChordPrioritized(chord.Id);
+
+                <section class="vg-card vg-chord-detail-card vg-scroll-y">
+                    <div class="vg-compact-bar">
+                        <div style="display: flex; align-items: baseline; gap: 0.5rem; min-width: 0;">
+                            <h2 class="vg-hero-token" style="font-size: 1.9rem;">@chord.Symbol</h2>
+                            <span class="vg-card-muted" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">@chord.RussianName</span>
+                        </div>
+                        <span class="vg-badge vg-mono">Сл. @chord.Difficulty/5</span>
+                    </div>
+
+                    <div class="vg-chip-group" style="flex-wrap: nowrap; overflow-x: auto;">
+                        @if (shapes.Count > 1)
+                        {
+                            @for (var i = 0; i < shapes.Count; i++)
+                            {
+                                var idx = i;
+                                var sh = shapes[i];
+                                <button type="button"
+                                        class="vg-chip vg-chip-sm @(_selectedShapeIndex == idx ? "is-selected" : null)"
+                                        @onclick="() => _selectedShapeIndex = idx">
+                                    Вар.@(idx + 1) (@(sh.IsBarre ? "Баррэ" : "Откр."))
+                                </button>
+                            }
+                        }
+                        <button type="button"
+                                class="vg-chip vg-chip-sm @(_dotLabelMode == ChordDotLabelMode.Fingers ? "is-selected" : null)"
+                                @onclick="() => _dotLabelMode = ChordDotLabelMode.Fingers">
+                            Пальцы
+                        </button>
+                        <button type="button"
+                                class="vg-chip vg-chip-sm @(_dotLabelMode == ChordDotLabelMode.Notes ? "is-selected" : null)"
+                                @onclick="() => _dotLabelMode = ChordDotLabelMode.Notes">
+                            Ноты
+                        </button>
+                        <button type="button"
+                                class="vg-chip vg-chip-sm"
+                                @onclick="ToggleOrientation">
+                            @(_diagramOrientation == ChordDiagramOrientation.Vertical ? "Вертик." : "Гориз.")
+                        </button>
+                    </div>
+
+                    @if (activeShape is not null)
+                    {
+                        <div class="vg-chord-svg-wrap">
+                            <ChordDiagramSvg Chord="chord"
+                                             Shape="activeShape"
+                                             DotLabelMode="_dotLabelMode"
+                                             Orientation="_diagramOrientation"
+                                             CapoFret="_userSettings.CapoFret" />
+                        </div>
+                    }
+
+                    <div class="vg-pill-strip" style="font-size: 0.78rem;">
+                        <span>Ноты: <strong class="vg-mono">@chord.FormatNotes()</strong></span>
+                        <span class="vg-mono">@chord.FormatFormula()</span>
+                        <span class="vg-mono">Звук: @FormatPct(skill?.AudioExecution ?? 0)</span>
+                    </div>
+
+                    <div class="vg-btn-row" style="gap: 0.45rem; align-items: center;">
+                        <button type="button"
+                                class="vg-btn vg-btn-primary vg-btn-compact"
+                                @onclick="() => StartTrainingWithChordAsync(chord, activeShape)">
+                            Тренировать
+                        </button>
+                        <button type="button"
+                                class="vg-btn vg-btn-compact"
+                                @onclick="() => PreviewCatalogChordAsync(chord, activeShape)">
+                            <UiIcon Name="play" Size="16" />
+                            <span>Звук</span>
+                        </button>
+                        <button type="button"
+                                class="vg-btn vg-btn-ghost vg-btn-compact @(isPrioritized ? "is-selected" : null)"
+                                @onclick="() => TogglePriorityAsync(chord.Id)">
+                            @(isPrioritized ? "★ В приоритете" : "☆ Приоритет")
+                        </button>
+                        <button type="button"
+                                class="vg-btn vg-btn-ghost vg-btn-compact"
+                                @onclick="() => ToggleExcludeAsync(chord.Id)">
+                            @(isExcluded ? "Вернуть" : "Искл.")
+                        </button>
+                    </div>
+
+                    @if (!string.IsNullOrWhiteSpace(_catalogNotice))
+                    {
+                        <p class="vg-card-muted" style="font-size: 0.82rem;">@_catalogNotice</p>
+                    }
+                </section>
+            }
+        </div>
+    }
+    else
+    {
+        @* Tab 2: Training Session (ChordTrainerSessionEngine) *@
+        <div class="vg-chords-trainer-cockpit">
+            @if (_trainerEngine?.IsCompleted == true)
+            {
+                <section class="vg-card vg-scroll-y">
+                    <h2 class="vg-card-title">Сессия завершена</h2>
+                    <p class="vg-card-muted">
+                        Выполнено попыток: <strong>@_trainerEngine.Session.TotalAttempts</strong>,
+                        успешных: <strong>@_trainerEngine.Session.SuccessfulAttempts</strong>.
+                        Все результаты сохранены локально.
+                    </p>
+                    <div class="vg-btn-row">
+                        <button type="button" class="vg-btn vg-btn-primary" @onclick="() => StartNewSessionAsync(_trainerMode)">
+                            Начать новую сессию
+                        </button>
+                        <button type="button" class="vg-btn" @onclick="() => SwitchTabAsync(ChordsTab.Catalog)">
+                            Вернуться в каталог
+                        </button>
+                    </div>
+                </section>
+            }
+            else if (_trainerEngine?.CurrentQuestion is { } q)
+            {
+                <div class="vg-trainer-stage vg-scroll-y">
+                    <section class="vg-card vg-trainer-prompt-card">
+                        <div class="vg-compact-bar">
+                            <span class="vg-badge is-accent">@GetSubModeTitle(q.EffectiveSubMode)</span>
+                            @if (_trainerEngine.IsPaused)
+                            {
+                                <span class="vg-badge is-warning">На паузе</span>
+                            }
+                        </div>
+
+                        <p style="font-size: 0.98rem; font-weight: 700;">@q.PromptText</p>
+
+                        @if (!q.ShouldHideChordName)
+                        {
+                            <div>
+                                @if (q.EffectiveSubMode == ChordTrainerMode.RussianToSymbol)
+                                {
+                                    <div class="vg-hero-token" style="font-size: clamp(1.6rem, 4vw, 2.5rem);">@q.Chord.RussianName</div>
+                                }
+                                else if (q.EffectiveSubMode == ChordTrainerMode.SymbolToRussian)
+                                {
+                                    <div class="vg-hero-token">@q.Chord.Symbol</div>
+                                }
+                                else
+                                {
+                                    <div class="vg-hero-token">@q.Chord.Symbol</div>
+                                    <div class="vg-card-muted">@q.Chord.RussianName</div>
+                                }
+                            </div>
+                        }
+
+                        @if (_activeHint is not null && _activeHint.Level > ChordHintLevel.None)
+                        {
+                            <div class="vg-hint-banner">
+                                <strong>@_activeHint.Title</strong>
+                                <p>@_activeHint.SummaryText</p>
+                                @if (_activeHint.Level == ChordHintLevel.AudioPreview)
+                                {
+                                    <div class="vg-btn-row">
+                                        <button type="button" class="vg-btn vg-btn-compact" @onclick="() => PreviewTrainerChordAsync(q.Chord, q.Shape)">
+                                            <UiIcon Name="play" Size="16" />
+                                            <span>Прослушать</span>
+                                        </button>
+                                    </div>
+                                    @if (!string.IsNullOrWhiteSpace(_trainerFeedback))
+                                    {
+                                        <p class="vg-card-muted" role="status">@_trainerFeedback</p>
+                                    }
+                                }
+                            </div>
+                        }
+
+                        @if (q.EffectiveSubMode == ChordTrainerMode.NameToChord)
+                        {
+                            <div class="vg-list">
+                                @if (_lastChordAudioResult.HasValue && _audioListenEnabled && !_arpeggioModeEnabled)
+                                {
+                                    var rec = _lastChordAudioResult.Value;
+                                    <div class="vg-list-row">
+                                        <span>Звук: <strong>@rec.Status</strong> @(rec.RecognizedChordName is not null ? $"({rec.RecognizedChordName})" : string.Empty)</span>
+                                        <span class="vg-badge vg-mono">@($"{rec.Confidence * 100f:F0}%")</span>
+                                    </div>
+                                }
+
+                                @if (_arpeggioModeEnabled && _arpeggioState is not null)
+                                {
+                                    <div class="vg-arpeggio-panel">
+                                        <div class="vg-string-status-row">
+                                            @foreach (var st in _arpeggioState.StringsLowToHigh)
+                                            {
+                                                var cls = st.Status switch
+                                                {
+                                                    ArpeggioStringStatus.Clean => "is-success",
+                                                    ArpeggioStringStatus.WrongNote or ArpeggioStringStatus.MutedOrMissing => "is-danger",
+                                                    ArpeggioStringStatus.NotExpected => string.Empty,
+                                                    _ => st.StringNumber == _arpeggioState.CurrentActiveStringNumber ? "is-accent" : string.Empty
+                                                };
+                                                <span class="vg-badge vg-mono @cls">
+                                                    @($"{st.StringNumber}:{st.ExpectedNoteName}")
+                                                </span>
+                                            }
+                                        </div>
+                                    </div>
+                                }
+
+                                <div class="vg-btn-row">
+                                    <button type="button"
+                                            class="vg-btn vg-btn-primary vg-btn-compact"
+                                            disabled="@(_trainerEngine.IsPaused || _awaitingAdvance)"
+                                            @onclick="() => SubmitManualAttemptAsync(AttemptOutcome.Correct)">
+                                        Сыграл верно
+                                    </button>
+                                    <button type="button"
+                                            class="vg-btn vg-btn-danger vg-btn-compact"
+                                            disabled="@(_trainerEngine.IsPaused || _awaitingAdvance)"
+                                            @onclick="() => SubmitManualAttemptAsync(AttemptOutcome.Incorrect)">
+                                        Не получилось
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="vg-choice-grid">
+                                @foreach (var choice in q.Choices)
+                                {
+                                    <button type="button"
+                                            class="vg-btn vg-choice-btn"
+                                            disabled="@(_trainerEngine.IsPaused || _awaitingAdvance)"
+                                            @onclick="() => SubmitChoiceAttemptAsync(choice)">
+                                        @choice.DisplayLabel
+                                    </button>
+                                }
+                            </div>
+                        }
+
+                        @if (_lastAttemptResult is not null)
+                        {
+                            <div class="vg-feedback-box @(_lastAttemptResult.IsCorrect ? "is-correct" : "is-wrong")">
+                                <strong>@_lastAttemptResult.Explanation</strong>
+                                <div class="vg-btn-row" style="margin-top: 0.35rem;">
+                                    <button type="button" class="vg-btn vg-btn-primary vg-btn-compact" @onclick="AdvanceToNextQuestionAsync">
+                                        Следующий →
+                                    </button>
+                                </div>
+                            </div>
+                        }
+                    </section>
+
+                    <section class="vg-card vg-trainer-diagram-card">
+                        <ChordDiagramSvg Chord="q.Chord"
+                                         Shape="q.Shape"
+                                         Visibility="ResolveDiagramVisibility(q)"
+                                         DotLabelMode="_dotLabelMode"
+                                         Orientation="_diagramOrientation"
+                                         CapoFret="_userSettings.CapoFret"
+                                         StringFeedback="_arpeggioFeedback"
+                                         OnRevealRequested="RevealHintAsync" />
+                        <div class="vg-btn-row" style="justify-content: center;">
+                            @if (AudioBridge.HasAudioOutput)
+                            {
+                                <button type="button" class="vg-btn vg-btn-compact" @onclick="() => PreviewTrainerChordAsync(q.Chord, q.Shape)">
+                                    <UiIcon Name="play" Size="16" />
+                                    <span>Звук</span>
+                                </button>
+                            }
+                            <button type="button"
+                                    class="vg-btn vg-btn-ghost vg-btn-compact"
+                                    disabled="@(_trainerEngine.CurrentHintLevel >= ChordHintLevel.AudioPreview || _trainerEngine.IsPaused)"
+                                    @onclick="RevealHintAsync">
+                                Подсказка
+                            </button>
+                        </div>
+                    </section>
+                </div>
+
+                <PracticeActionBar IsPaused="_trainerEngine.IsPaused"
+                                   HintLabel="@(_trainerEngine.HintsUsedForCurrent > 0 ? $"Подск.({_trainerEngine.HintsUsedForCurrent}/5)" : "Подсказка")"
+                                   DisableHint="_trainerEngine.CurrentHintLevel >= ChordHintLevel.AudioPreview || _trainerEngine.IsPaused"
+                                   OnPause="TogglePause"
+                                   OnRepeat="RepeatCurrentAsync"
+                                   OnSkip="SkipCurrentAsync"
+                                   OnHint="RevealHintAsync"
+                                   OnFinish="FinishSessionAsync" />
+            }
+        </div>
+    }
+
+    @if (_showFiltersModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showFiltersModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Фильтры аккордов" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">Фильтры каталога</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showFiltersModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <div class="vg-chords-filters">
+                    <input type="search"
+                           class="vg-input"
+                           placeholder="Поиск: Am, Ля минор, C7..."
+                           value="@_searchQuery"
+                           @oninput="HandleSearchInput" />
+
+                    <div class="vg-chip-group">
+                        <button type="button"
+                                class="vg-chip @(!_filterType.HasValue ? "is-selected" : null)"
+                                @onclick="() => _filterType = null">
+                            Все типы
+                        </button>
+                        @foreach (var typeFilter in TypeFilters)
+                        {
+                            <button type="button"
+                                    class="vg-chip @(_filterType == typeFilter.Type ? "is-selected" : null)"
+                                    @onclick="() => _filterType = typeFilter.Type">
+                                @typeFilter.Label
+                            </button>
+                        }
+                    </div>
+
+                    <div class="vg-chip-group">
+                        <span class="vg-card-muted" style="align-self: center;">Сложность:</span>
+                        <button type="button"
+                                class="vg-chip @(!_filterMaxDifficulty.HasValue ? "is-selected" : null)"
+                                @onclick="() => _filterMaxDifficulty = null">
+                            Любая
+                        </button>
+                        @for (var diff = 1; diff <= 4; diff++)
+                        {
+                            var d = diff;
+                            <button type="button"
+                                    class="vg-chip @(_filterMaxDifficulty == d ? "is-selected" : null)"
+                                    @onclick="() => _filterMaxDifficulty = d">
+                                До @d
+                            </button>
+                        }
+                    </div>
+                </div>
+                <button type="button" class="vg-btn vg-btn-primary" @onclick="() => _showFiltersModal = false">Готово</button>
+            </section>
+        </div>
+    }
+
+    @if (_showModeModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showModeModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Режим тренировки аккордов" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">Режим и аудиопроверка</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showModeModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <div class="vg-chip-group">
+                    @foreach (var m in TrainerModes)
+                    {
+                        var selected = _trainerMode == m.Mode;
+                        <button type="button"
+                                class="vg-chip @(selected ? "is-selected" : null)"
+                                @onclick="async () => { await ChangeTrainerModeAsync(m.Mode); _showModeModal = false; }">
+                            @m.Label
+                        </button>
+                    }
+                </div>
+                @if (AudioBridge.HasAudioInput)
+                {
+                    <div class="vg-chip-group">
+                        <button type="button"
+                                class="vg-chip @(_audioListenEnabled && !_arpeggioModeEnabled ? "is-selected" : null)"
+                                @onclick="ToggleChordAudioVerificationAsync">
+                            @(_audioListenEnabled && !_arpeggioModeEnabled ? "Автопроверка вкл." : "Автопроверка по звуку")
+                        </button>
+                        <button type="button"
+                                class="vg-chip @(_arpeggioModeEnabled ? "is-selected" : null)"
+                                @onclick="ToggleArpeggioCheckAsync">
+                            Арпеджио (6→1)
+                        </button>
+                        <button type="button"
+                                class="vg-chip @(_audioVerificationMode == AudioVerificationMode.Fast ? "is-selected" : null)"
+                                @onclick="() => SetAudioVerificationMode(AudioVerificationMode.Fast)">
+                            Быстрая
+                        </button>
+                        <button type="button"
+                                class="vg-chip @(_audioVerificationMode == AudioVerificationMode.Strict ? "is-selected" : null)"
+                                @onclick="() => SetAudioVerificationMode(AudioVerificationMode.Strict)">
+                            Строгая
+                        </button>
+                    </div>
+                }
+                <button type="button" class="vg-btn vg-btn-primary" @onclick="() => _showModeModal = false">Готово</button>
+            </section>
+        </div>
+    }
+
+    @if (_showHelpModal)
+    {
+        <div class="vg-overlay-backdrop" @onclick="() => _showHelpModal = false">
+            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Справка по аккордам" @onclick:stopPropagation="true">
+                <header class="vg-dialog-header">
+                    <h2 class="vg-dialog-title">О модуле «Аккорды»</h2>
+                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showHelpModal = false">
+                        <UiIcon Name="close" Size="20" />
+                    </button>
+                </header>
+                <p class="vg-card-muted">
+                    В «Каталоге» доступны варианты аппликатур, прослушивание, приоритет и исключение аккордов.
+                    В «Тренировке» — 5 режимов запоминания и проверка по звуку или арпеджио.
+                </p>
+            </section>
+        </div>
+    }
+</div>
+
+@code {
+    private enum ChordsTab
+    {
+        Catalog = 0,
+        Trainer = 1
+    }
+
+    private static readonly (ChordType Type, string Label)[] TypeFilters =
+    [
+        (ChordType.Major, "Мажор"),
+        (ChordType.Minor, "Минор"),
+        (ChordType.Dominant7, "Септ (7)"),
+        (ChordType.Major7, "Maj7"),
+        (ChordType.Minor7, "m7"),
+        (ChordType.Sus2, "Sus2"),
+        (ChordType.Sus4, "Sus4"),
+        (ChordType.Power, "Power")
+    ];
+
+    private static readonly (ChordTrainerMode Mode, string Label)[] TrainerModes =
+    [
+        (ChordTrainerMode.NameToChord, "А: Название → Аккорд"),
+        (ChordTrainerMode.ShapeToName, "Б: Схема → Название"),
+        (ChordTrainerMode.RussianToSymbol, "В: Рус. → Символ"),
+        (ChordTrainerMode.SymbolToRussian, "Г: Символ → Рус."),
+        (ChordTrainerMode.AdaptiveRandom, "Д: Адаптивный")
+    ];
+
+    [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    [Inject] private TrainingAudioSessionBridge AudioBridge { get; set; } = default!;
+
+    [SupplyParameterFromQuery(Name = "chordId")]
+    public string? QueryChordId { get; set; }
+
+    private ChordsTab _activeTab = ChordsTab.Catalog;
+    private bool _showFiltersModal;
+    private bool _showModeModal;
+    private bool _showHelpModal;
+    private string? _lastAppliedQueryChordId;
+    private bool _isLoading = true;
+    private Guid _userId;
+    private UserSettings _userSettings = new();
+    private IReadOnlyList<Chord> _allChords = [];
+    private Dictionary<string, ChordSkill> _skillsByChord = new(StringComparer.OrdinalIgnoreCase);
+    private IReadOnlyCollection<string> _activeSongChordIds = [];
+
+    // Catalog state
+    private string _searchQuery = string.Empty;
+    private ChordType? _filterType;
+    private int? _filterMaxDifficulty;
+    private Chord? _selectedCatalogChord;
+    private int _selectedShapeIndex;
+    private ChordDotLabelMode _dotLabelMode = ChordDotLabelMode.Fingers;
+    private ChordDiagramOrientation _diagramOrientation = ChordDiagramOrientation.Vertical;
+    private string? _catalogNotice;
+
+    // Trainer state
+    private ChordTrainerMode _trainerMode = ChordTrainerMode.NameToChord;
+    private ChordTrainerSessionEngine? _trainerEngine;
+    private ChordHint? _activeHint;
+    private string? _trainerFeedback;
+    private ChordAttemptResult? _lastAttemptResult;
+    private bool _awaitingAdvance;
+    private long _questionStartTimestamp;
+
+    // Audio verification state
+    private bool _audioListenEnabled;
+    private bool _arpeggioModeEnabled;
+    private AudioVerificationMode _audioVerificationMode = AudioVerificationMode.Fast;
+    private ChordRecognitionResult? _lastChordAudioResult;
+    private ArpeggioCheckState? _arpeggioState;
+    private Dictionary<int, StringFeedbackStatus>? _arpeggioFeedback;
+    private bool _subscribedAudioEvents;
+
+    private IEnumerable<Chord> FilteredChords =>
+        _allChords.Where(c =>
+            (!_filterType.HasValue || c.Type == _filterType.Value) &&
+            (!_filterMaxDifficulty.HasValue || c.Difficulty <= _filterMaxDifficulty.Value) &&
+            (string.IsNullOrWhiteSpace(_searchQuery) ||
+             c.Symbol.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             c.RussianName.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase) ||
+             c.EnglishName.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    protected override async Task OnInitializedAsync()
+    {
+        _userId = await DataAccess.EnsureInitializedAsync();
+        _userSettings = await DataAccess.GetUserSettingsAsync();
+        _diagramOrientation = _userSettings.DiagramOrientation;
+        _dotLabelMode = _userSettings.ShowNoteNamesInDiagrams ? ChordDotLabelMode.Notes : ChordDotLabelMode.Fingers;
+        _audioVerificationMode = _userSettings.DefaultVerificationMode == CoreVerificationMode.Strict
+            ? AudioVerificationMode.Strict
+            : AudioVerificationMode.Fast;
+
+        _allChords = await DataAccess.GetChordsAsync();
+        await ReloadSkillsAsync();
+        _activeSongChordIds = await DataAccess.GetActiveSongChordIdsAsync();
+
+        _lastAppliedQueryChordId = QueryChordId;
+        if (!ApplyQueryChordSelection())
+        {
+            _selectedCatalogChord = _allChords.FirstOrDefault();
+        }
+
+        _isLoading = false;
+    }
+
+    protected override Task OnParametersSetAsync()
+    {
+        if (_allChords.Count > 0 && !string.Equals(_lastAppliedQueryChordId, QueryChordId, StringComparison.OrdinalIgnoreCase))
+        {
+            _lastAppliedQueryChordId = QueryChordId;
+            ApplyQueryChordSelection();
+        }
+
+        return Task.CompletedTask;
+    }
+
+    private bool ApplyQueryChordSelection()
+    {
+        if (string.IsNullOrWhiteSpace(QueryChordId) || _allChords.Count == 0)
+        {
+            return false;
+        }
+
+        string target = QueryChordId.Trim();
+        Chord? match = _allChords.FirstOrDefault(c =>
+            string.Equals(c.Id, target, StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(c.Symbol, target, StringComparison.OrdinalIgnoreCase));
+
+        if (match is null)
+        {
+            return false;
+        }
+
+        _activeTab = ChordsTab.Catalog;
+        if (!FilteredChords.Any(c => string.Equals(c.Id, match.Id, StringComparison.OrdinalIgnoreCase)))
+        {
+            _searchQuery = string.Empty;
+            _filterType = null;
+            _filterMaxDifficulty = null;
+        }
+
+        SelectCatalogChord(match);
+        return true;
+    }
+
+    private async Task ReloadSkillsAsync()
+    {
+        var skills = await DataAccess.GetChordSkillsAsync();
+        _skillsByChord = skills.ToDictionary(s => s.ChordId, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private ChordSkill? GetSkill(string chordId) => _skillsByChord.GetValueOrDefault(chordId);
+
+    private bool IsChordExcluded(string chordId) =>
+        _userSettings.ExcludedChordIds.Contains(chordId, StringComparer.OrdinalIgnoreCase)
+        || (_skillsByChord.TryGetValue(chordId, out var sk) && sk.IsExcluded);
+
+    private bool IsChordPrioritized(string chordId) =>
+        _userSettings.PrioritizedChordIds.Contains(chordId, StringComparer.OrdinalIgnoreCase)
+        || (_skillsByChord.TryGetValue(chordId, out var sk) && sk.ManualPriority > 0);
+
+    private void HandleSearchInput(ChangeEventArgs args) => _searchQuery = args.Value?.ToString() ?? string.Empty;
+
+    private void SelectCatalogChord(Chord chord)
+    {
+        _selectedCatalogChord = chord;
+        _selectedShapeIndex = 0;
+        _catalogNotice = null;
+    }
+
+    private void ToggleOrientation()
+    {
+        _diagramOrientation = _diagramOrientation == ChordDiagramOrientation.Vertical
+            ? ChordDiagramOrientation.Horizontal
+            : ChordDiagramOrientation.Vertical;
+    }
+
+    private Task PreviewCatalogChordAsync(Chord chord, ChordShape? shape)
+        => PreviewChordWithFeedbackAsync(chord, shape, isTrainer: false);
+
+    private Task PreviewTrainerChordAsync(Chord chord, ChordShape? shape)
+        => PreviewChordWithFeedbackAsync(chord, shape, isTrainer: true);
+
+    private async Task PreviewChordWithFeedbackAsync(Chord chord, ChordShape? shape, bool isTrainer)
+    {
+        void SetFeedback(string? message)
+        {
+            if (isTrainer)
+            {
+                _trainerFeedback = message;
+            }
+            else
+            {
+                _catalogNotice = message;
+            }
+        }
+
+        if (!AudioBridge.HasAudioOutput)
+        {
+            SetFeedback("Аудиовывод не зарегистрирован в текущей среде — используйте мобильное приложение для звука.");
+            return;
+        }
+
+        if (shape is null)
+        {
+            SetFeedback("Для этого аккорда не выбрана аппликатура для озвучивания.");
+            return;
+        }
+
+        try
+        {
+            await AudioBridge.PreviewChordShapeAsync(chord, shape, capoFret: _userSettings.CapoFret);
+            SetFeedback(isTrainer ? $"Проигран пример аккорда {chord.Symbol}." : null);
+        }
+        catch (Exception ex)
+        {
+            SetFeedback($"Не удалось воспроизвести аккорд: {ex.Message}");
+        }
+    }
+
+    private async Task ToggleExcludeAsync(string chordId)
+    {
+        var excluded = !IsChordExcluded(chordId);
+        if (excluded)
+        {
+            if (!_userSettings.ExcludedChordIds.Contains(chordId, StringComparer.OrdinalIgnoreCase))
+            {
+                _userSettings.ExcludedChordIds.Add(chordId);
+            }
+        }
+        else
+        {
+            _userSettings.ExcludedChordIds.RemoveAll(id => string.Equals(id, chordId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        await DataAccess.SaveUserSettingsAsync(_userSettings);
+
+        var skill = GetOrCreateLocalSkill(chordId);
+        skill.IsExcluded = excluded;
+        await DataAccess.UpsertChordSkillAsync(skill);
+    }
+
+    private async Task TogglePriorityAsync(string chordId)
+    {
+        var prioritized = !IsChordPrioritized(chordId);
+        if (prioritized)
+        {
+            if (!_userSettings.PrioritizedChordIds.Contains(chordId, StringComparer.OrdinalIgnoreCase))
+            {
+                _userSettings.PrioritizedChordIds.Add(chordId);
+            }
+        }
+        else
+        {
+            _userSettings.PrioritizedChordIds.RemoveAll(id => string.Equals(id, chordId, StringComparison.OrdinalIgnoreCase));
+        }
+
+        await DataAccess.SaveUserSettingsAsync(_userSettings);
+
+        var skill = GetOrCreateLocalSkill(chordId);
+        skill.ManualPriority = prioritized ? 2 : 0;
+        await DataAccess.UpsertChordSkillAsync(skill);
+    }
+
+    private ChordSkill GetOrCreateLocalSkill(string chordId)
+    {
+        if (_skillsByChord.TryGetValue(chordId, out var existing))
+        {
+            return existing;
+        }
+
+        var created = new ChordSkill
+        {
+            Id = Guid.NewGuid(),
+            UserId = _userId,
+            ChordId = chordId
+        };
+        _skillsByChord[chordId] = created;
+        return created;
+    }
+
+    private async Task SwitchTabAsync(ChordsTab tab)
+    {
+        _activeTab = tab;
+        if (tab == ChordsTab.Trainer && _trainerEngine is null)
+        {
+            await StartNewSessionAsync(_trainerMode);
+        }
+        else if (tab == ChordsTab.Catalog)
+        {
+            await StopAudioMonitoringAsync();
+        }
+    }
+
+    private async Task StartTrainingWithChordAsync(Chord chord, ChordShape? shape)
+    {
+        _activeTab = ChordsTab.Trainer;
+        _trainerMode = ChordTrainerMode.NameToChord;
+        await StartNewSessionAsync(_trainerMode, initialChord: chord, initialShape: shape);
+    }
+
+    private Task ChangeTrainerModeAsync(ChordTrainerMode mode)
+    {
+        _trainerMode = mode;
+        return StartNewSessionAsync(mode);
+    }
+
+    private async Task StartNewSessionAsync(
+        ChordTrainerMode mode,
+        Chord? initialChord = null,
+        ChordShape? initialShape = null)
+    {
+        await StopAudioMonitoringAsync();
+
+        var options = new ChordTrainerSessionOptions
+        {
+            UserId = _userId,
+            Mode = mode,
+            ChordPool = _allChords,
+            ExcludedChordIds = _userSettings.ExcludedChordIds,
+            ActiveSongChordIds = _activeSongChordIds,
+            CapoFret = _userSettings.CapoFret
+        };
+
+        _trainerEngine = new ChordTrainerSessionEngine(options, _skillsByChord.Values);
+        await DataAccess.StartSessionAsync(_trainerEngine.Session);
+
+        if (initialChord is not null)
+        {
+            _trainerEngine.PresentChord(initialChord, initialShape, mode);
+        }
+        else
+        {
+            _trainerEngine.NextQuestion();
+        }
+
+        ResetPerQuestionUi();
+    }
+
+    private void ResetPerQuestionUi()
+    {
+        _activeHint = null;
+        _trainerFeedback = null;
+        _lastAttemptResult = null;
+        _awaitingAdvance = false;
+        _lastChordAudioResult = null;
+        _arpeggioState = null;
+        _arpeggioFeedback = null;
+        _questionStartTimestamp = Stopwatch.GetTimestamp();
+    }
+
+    private ChordDiagramVisibility ResolveDiagramVisibility(ChordTrainerQuestion question)
+    {
+        if (_arpeggioModeEnabled)
+        {
+            return ChordDiagramVisibility.Full;
+        }
+
+        if (!question.ShouldHideChordShape)
+        {
+            return ChordDiagramVisibility.Full;
+        }
+
+        return _trainerEngine?.CurrentHintLevel switch
+        {
+            ChordHintLevel.SoundingMutedAndBass => ChordDiagramVisibility.StringsAndRootOnly,
+            ChordHintLevel.PartialShape => ChordDiagramVisibility.PartialHint,
+            ChordHintLevel.FullShape or ChordHintLevel.AudioPreview => ChordDiagramVisibility.Full,
+            _ => ChordDiagramVisibility.Hidden
+        };
+    }
+
+    private async Task RevealHintAsync()
+    {
+        if (_trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused)
+        {
+            return;
+        }
+
+        _trainerFeedback = null;
+        _activeHint = _trainerEngine.RevealNextHint();
+        if (_activeHint.Level == ChordHintLevel.AudioPreview)
+        {
+            var q = _trainerEngine.CurrentQuestion;
+            await PreviewTrainerChordAsync(q.Chord, q.Shape);
+        }
+    }
+
+    private async Task SubmitChoiceAttemptAsync(ChordOptionChoice choice)
+    {
+        if (_trainerEngine?.CurrentQuestion is null || _awaitingAdvance)
+        {
+            return;
+        }
+
+        var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(_questionStartTimestamp).TotalMilliseconds);
+        _lastAttemptResult = _trainerEngine.SubmitAnswer(
+            choice.ChordId,
+            VerificationMethod.InteractiveUi,
+            elapsedMs);
+
+        await PersistAttemptAndSyncAsync(_lastAttemptResult);
+    }
+
+    private async Task SubmitManualAttemptAsync(AttemptOutcome outcome)
+    {
+        if (_trainerEngine?.CurrentQuestion is null || _awaitingAdvance)
+        {
+            return;
+        }
+
+        var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(_questionStartTimestamp).TotalMilliseconds);
+        _lastAttemptResult = _trainerEngine.SubmitAnswer(
+            userAnswerOrChordId: null,
+            verificationMethod: VerificationMethod.ManualConfirmation,
+            responseTimeMs: elapsedMs,
+            forcedOutcome: outcome);
+
+        await PersistAttemptAndSyncAsync(_lastAttemptResult);
+    }
+
+    private async Task PersistAttemptAndSyncAsync(ChordAttemptResult result)
+    {
+        _awaitingAdvance = true;
+        _skillsByChord[result.UpdatedSkill.ChordId] = result.UpdatedSkill;
+        await DataAccess.RecordAttemptAsync(result.Attempt);
+        await DataAccess.UpdateSessionAsync(_trainerEngine!.Session);
+    }
+
+    private async Task AdvanceToNextQuestionAsync()
+    {
+        if (_trainerEngine is null)
+        {
+            return;
+        }
+
+        _trainerEngine.NextQuestion();
+        ResetPerQuestionUi();
+        await SyncActiveAudioTargetAsync();
+    }
+
+    private void TogglePause()
+    {
+        if (_trainerEngine is null)
+        {
+            return;
+        }
+
+        if (_trainerEngine.IsPaused)
+        {
+            _trainerEngine.Resume();
+        }
+        else
+        {
+            _trainerEngine.Pause();
+        }
+    }
+
+    private async Task RepeatCurrentAsync()
+    {
+        if (_trainerEngine is null)
+        {
+            return;
+        }
+
+        _trainerEngine.RepeatCurrent();
+        ResetPerQuestionUi();
+        await SyncActiveAudioTargetAsync();
+    }
+
+    private async Task SkipCurrentAsync()
+    {
+        if (_trainerEngine?.CurrentQuestion is null)
+        {
+            return;
+        }
+
+        var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(_questionStartTimestamp).TotalMilliseconds);
+        var skipped = _trainerEngine.SkipCurrent(elapsedMs);
+        await DataAccess.RecordAttemptAsync(skipped.Attempt);
+        await AdvanceToNextQuestionAsync();
+    }
+
+    private async Task FinishSessionAsync()
+    {
+        if (_trainerEngine is null)
+        {
+            return;
+        }
+
+        await StopAudioMonitoringAsync();
+        var session = _trainerEngine.FinishSession();
+        await DataAccess.UpdateSessionAsync(session);
+        await ReloadSkillsAsync();
+    }
+
+    private async Task ToggleChordAudioVerificationAsync()
+    {
+        if (_audioListenEnabled && !_arpeggioModeEnabled)
+        {
+            await StopAudioMonitoringAsync();
+            return;
+        }
+
+        _arpeggioModeEnabled = false;
+        _arpeggioState = null;
+        _arpeggioFeedback = null;
+        _audioListenEnabled = true;
+        await SyncActiveAudioTargetAsync();
+    }
+
+    private async Task ToggleArpeggioCheckAsync()
+    {
+        if (_arpeggioModeEnabled)
+        {
+            await StopAudioMonitoringAsync();
+            return;
+        }
+
+        _arpeggioModeEnabled = true;
+        _audioListenEnabled = true;
+        await SyncActiveAudioTargetAsync();
+    }
+
+    private async Task SetAudioVerificationMode(AudioVerificationMode mode)
+    {
+        _audioVerificationMode = mode;
+        await SyncActiveAudioTargetAsync();
+    }
+
+    private async Task SyncActiveAudioTargetAsync()
+    {
+        if (!_audioListenEnabled || _trainerEngine?.CurrentQuestion is null || !AudioBridge.HasAudioInput)
+        {
+            return;
+        }
+
+        var q = _trainerEngine.CurrentQuestion;
+        if (q.EffectiveSubMode != ChordTrainerMode.NameToChord)
+        {
+            await StopAudioMonitoringAsync();
+            return;
+        }
+
+        if (_arpeggioModeEnabled)
+        {
+            var checker = AudioBridge.CreateArpeggioChecker(q.Chord, q.Shape, capoFret: _userSettings.CapoFret);
+            _arpeggioState = checker.GetState();
+            _arpeggioFeedback = BuildArpeggioFeedback(_arpeggioState);
+
+            var session = await AudioBridge.StartSessionAsync(
+                AudioAnalysisMode.ArpeggioCheck,
+                arpeggioChecker: checker);
+            if (session is null)
+            {
+                _audioListenEnabled = false;
+                _arpeggioModeEnabled = false;
+                return;
+            }
+
+            AttachAudioHandlers(session);
+        }
+        else
+        {
+            var target = TrainingAudioSessionBridge.BuildChordTarget(q.Chord, q.Shape, capoFret: _userSettings.CapoFret);
+            var session = await AudioBridge.StartSessionAsync(
+                AudioAnalysisMode.ChordVerification,
+                targetChord: target,
+                verificationMode: _audioVerificationMode);
+            if (session is null)
+            {
+                _audioListenEnabled = false;
+                return;
+            }
+
+            AttachAudioHandlers(session);
+        }
+    }
+
+    private void AttachAudioHandlers(LiveAudioAnalysisSession? session)
+    {
+        if (session is null || _subscribedAudioEvents)
+        {
+            return;
+        }
+
+        session.ChordEvaluated += HandleChordEvaluated;
+        session.ArpeggioUpdated += HandleArpeggioUpdated;
+        _subscribedAudioEvents = true;
+    }
+
+    private async Task StopAudioMonitoringAsync()
+    {
+        _audioListenEnabled = false;
+        _arpeggioModeEnabled = false;
+        _arpeggioState = null;
+        _arpeggioFeedback = null;
+
+        if (_subscribedAudioEvents && AudioBridge.LiveSession is not null)
+        {
+            AudioBridge.LiveSession.ChordEvaluated -= HandleChordEvaluated;
+            AudioBridge.LiveSession.ArpeggioUpdated -= HandleArpeggioUpdated;
+            _subscribedAudioEvents = false;
+        }
+
+        await AudioBridge.StopSessionAsync();
+    }
+
+    private void HandleChordEvaluated(LiveChordVerificationResult result)
+    {
+        InvokeAsync(async () =>
+        {
+            if (_trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused || _awaitingAdvance || _arpeggioModeEnabled)
+            {
+                return;
+            }
+
+            _lastChordAudioResult = result.Recognition;
+            if (result.Recognition.Status == ChordRecognitionStatus.Confirmed && result.Recognition.IsFreshConfirmation)
+            {
+                var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(_questionStartTimestamp).TotalMilliseconds);
+                _lastAttemptResult = _trainerEngine.SubmitAnswer(
+                    _trainerEngine.CurrentQuestion.Chord.Id,
+                    VerificationMethod.AudioVerified,
+                    elapsedMs,
+                    audioConfidence: result.Recognition.Confidence,
+                    forcedOutcome: AttemptOutcome.Correct);
+                await PersistAttemptAndSyncAsync(_lastAttemptResult);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private void HandleArpeggioUpdated(ArpeggioCheckState state)
+    {
+        InvokeAsync(async () =>
+        {
+            if (_trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused || !_arpeggioModeEnabled)
+            {
+                return;
+            }
+
+            _arpeggioState = state;
+            _arpeggioFeedback = BuildArpeggioFeedback(state);
+
+            if (state.IsComplete && state.IsSuccess && !_awaitingAdvance)
+            {
+                var elapsedMs = (int)Math.Round(Stopwatch.GetElapsedTime(_questionStartTimestamp).TotalMilliseconds);
+                _lastAttemptResult = _trainerEngine.SubmitAnswer(
+                    _trainerEngine.CurrentQuestion.Chord.Id,
+                    VerificationMethod.AudioVerified,
+                    elapsedMs,
+                    audioConfidence: 1.0,
+                    forcedOutcome: AttemptOutcome.Correct);
+                await PersistAttemptAndSyncAsync(_lastAttemptResult);
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private static Dictionary<int, StringFeedbackStatus> BuildArpeggioFeedback(ArpeggioCheckState state)
+    {
+        var map = new Dictionary<int, StringFeedbackStatus>(6);
+        foreach (var item in state.StringsLowToHigh)
+        {
+            map[item.StringNumber] = item.Status switch
+            {
+                ArpeggioStringStatus.Clean => StringFeedbackStatus.Clean,
+                ArpeggioStringStatus.WrongNote or ArpeggioStringStatus.MutedOrMissing => StringFeedbackStatus.MutedOrWrong,
+                _ => StringFeedbackStatus.Neutral
+            };
+        }
+
+        return map;
+    }
+
+    private static string GetSubModeTitle(ChordTrainerMode mode) => mode switch
+    {
+        ChordTrainerMode.NameToChord => "Режим А: Название → Аккорд",
+        ChordTrainerMode.ShapeToName => "Режим Б: Аппликатура → Название",
+        ChordTrainerMode.RussianToSymbol => "Режим В: Русское → Символ",
+        ChordTrainerMode.SymbolToRussian => "Режим Г: Символ → Русское",
+        _ => "Режим Д: Адаптивный"
+    };
+
+    private static string FormatPct(double value) => $"{(int)Math.Round(Math.Clamp(value, 0, 1) * 100)}%";
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAudioMonitoringAsync();
+    }
+}

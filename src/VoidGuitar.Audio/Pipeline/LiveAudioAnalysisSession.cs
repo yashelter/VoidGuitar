@@ -1,0 +1,433 @@
+using System.Diagnostics;
+using VoidGuitar.Audio.Abstractions;
+
+namespace VoidGuitar.Audio;
+
+public enum AudioAnalysisMode
+{
+    TunerOnly = 0,
+    SingleNote = 1,
+    ChordVerification = 2,
+    ArpeggioCheck = 3
+}
+
+public readonly record struct LivePitchReading(
+    bool HasPitch,
+    float FrequencyHz,
+    int MidiNote,
+    string NoteName,
+    string PitchClass,
+    float CentsOffset,
+    float Confidence,
+    double ProcessingTimeMs,
+    long SamplePosition);
+
+public readonly record struct LiveChordVerificationResult(
+    ChordRecognitionResult Recognition,
+    ReadOnlyMemory<float> ChromaSnapshot,
+    double ProcessingTimeMs,
+    long SamplePosition);
+
+/// <summary>
+/// Unified real-time audio analysis pipeline connecting <see cref="IAudioInputService"/> with
+/// <see cref="SignalLevelAnalyzer"/>, <see cref="NoiseFloorCalibrator"/>, <see cref="SpectralFluxOnsetDetector"/>
+/// (with <see cref="MetronomeBlankingWindow"/>), <see cref="YinPitchDetector"/>,
+/// <see cref="ChordRecognitionEngine"/>, and <see cref="ArpeggioChordChecker"/>.
+/// Pre-allocates ring and analysis buffers so hot frame processing performs zero heap allocations.
+/// </summary>
+public sealed class LiveAudioAnalysisSession : IAsyncDisposable
+{
+    private readonly IAudioInputService _inputService;
+    private readonly SignalLevelAnalyzer _levelAnalyzer;
+    private readonly NoiseFloorCalibrator _noiseCalibrator;
+    private readonly SpectralFluxOnsetDetector _onsetDetector;
+    private readonly YinPitchDetector _pitchDetector;
+    private readonly ChromaFeatureExtractor _chromaExtractor;
+    private readonly ChordRecognitionEngine _chordEngine;
+
+    private readonly float[] _ringBuffer;
+    private readonly float[] _analysisLinearBuffer;
+    private readonly float[] _chromaSnapshotBuffer = new float[12];
+    private readonly Lock _sync = new();
+
+    private int _ringWriteIndex;
+    private int _samplesFilled;
+    private int _samplesSinceLastAnalysis;
+    private bool _isAttached;
+    private bool _chordConfirmedForCurrentOnset;
+    private string? _lastConfirmedTargetName;
+
+    public LiveAudioAnalysisSession(
+        IAudioInputService inputService,
+        MetronomeBlankingWindow? blankingWindow = null,
+        NoiseFloorCalibrator? noiseCalibrator = null,
+        int analysisFftSize = 8192,
+        int analysisHopSamples = 1024)
+    {
+        ArgumentNullException.ThrowIfNull(inputService);
+        if (analysisFftSize is not (4096 or 8192))
+        {
+            throw new ArgumentOutOfRangeException(nameof(analysisFftSize), "Use 4096 or 8192.");
+        }
+
+        if (analysisHopSamples <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(analysisHopSamples));
+        }
+
+        _inputService = inputService;
+        _levelAnalyzer = new SignalLevelAnalyzer();
+        _noiseCalibrator = noiseCalibrator ?? new NoiseFloorCalibrator();
+        BlankingWindow = blankingWindow ?? new MetronomeBlankingWindow();
+        _onsetDetector = new SpectralFluxOnsetDetector(1024, 512, _noiseCalibrator, BlankingWindow);
+        _pitchDetector = new YinPitchDetector();
+        _chromaExtractor = new ChromaFeatureExtractor(analysisFftSize);
+        _chordEngine = new ChordRecognitionEngine(analysisFftSize, noiseGate: _noiseCalibrator, blankingWindow: BlankingWindow);
+
+        AnalysisHopSamples = analysisHopSamples;
+        _ringBuffer = new float[analysisFftSize];
+        _analysisLinearBuffer = new float[analysisFftSize];
+    }
+
+    public IAudioInputService InputService => _inputService;
+    public NoiseFloorCalibrator NoiseCalibrator => _noiseCalibrator;
+    public MetronomeBlankingWindow BlankingWindow { get; }
+    public YinPitchDetector PitchDetector => _pitchDetector;
+    public ChordRecognitionEngine ChordEngine => _chordEngine;
+    public int AnalysisHopSamples { get; }
+
+    public AudioAnalysisMode Mode { get; set; } = AudioAnalysisMode.TunerOnly;
+    public ChordRecognitionTarget? TargetChord { get; set; }
+    public ChordVerificationMode VerificationMode { get; set; } = ChordVerificationMode.Fast;
+    public ArpeggioChordChecker? ArpeggioChecker { get; set; }
+
+    public bool IsAttached
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _isAttached;
+            }
+        }
+    }
+
+    public double LastProcessingTimeMs { get; private set; }
+    public SignalLevelMetrics LatestLevel { get; private set; } = SignalLevelMetrics.Silence;
+    public LivePitchReading LatestPitch { get; private set; }
+    public ChordRecognitionResult? LatestChordResult { get; private set; }
+
+    public event Action<SignalLevelMetrics>? LevelUpdated;
+    public event Action<OnsetDetectionResult>? OnsetDetected;
+    public event Action<LivePitchReading>? PitchDetected;
+    public event Action<LiveChordVerificationResult>? ChordEvaluated;
+    public event Action<ArpeggioCheckState>? ArpeggioUpdated;
+    public event Action<float>? NoiseFloorCalibrated;
+
+    public void Attach()
+    {
+        lock (_sync)
+        {
+            if (_isAttached)
+            {
+                return;
+            }
+
+            _inputService.AudioFrameReceived += OnAudioFrameReceived;
+            _isAttached = true;
+        }
+    }
+
+    public void Detach()
+    {
+        lock (_sync)
+        {
+            if (!_isAttached)
+            {
+                return;
+            }
+
+            _inputService.AudioFrameReceived -= OnAudioFrameReceived;
+            _isAttached = false;
+        }
+    }
+
+    public async Task StartAsync(int preferredSampleRate = 48000, CancellationToken cancellationToken = default)
+    {
+        Attach();
+        await _inputService.StartAsync(preferredSampleRate, cancellationToken);
+    }
+
+    public async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        await _inputService.StopAsync(cancellationToken);
+        Detach();
+    }
+
+    public void BeginNoiseFloorCalibration(double durationSeconds = 3.0)
+    {
+        int sr = _inputService.SampleRate > 0 ? _inputService.SampleRate : 48000;
+        lock (_sync)
+        {
+            _noiseCalibrator.BeginCalibration(durationSeconds, sr);
+        }
+    }
+
+    public void ApplyCalibration(
+        double noiseFloorDb,
+        double gateMarginDb,
+        double onsetSensitivity,
+        double confidenceThreshold,
+        bool useMetronomeBlanking)
+    {
+        float clampedSensitivity = Math.Clamp((float)onsetSensitivity, 0.1f, 1.0f);
+        float clampedConfidence = Math.Clamp((float)confidenceThreshold, 0.40f, 0.95f);
+
+        lock (_sync)
+        {
+            _noiseCalibrator.ApplyManualCalibration((float)noiseFloorDb, (float)gateMarginDb);
+            float gateDb = _noiseCalibrator.NoiseGateDb;
+
+            _pitchDetector.NoiseGateDb = gateDb;
+            _chromaExtractor.NoiseGateDb = gateDb;
+            _chordEngine.NoiseGateDb = gateDb;
+
+            _onsetDetector.SensitivityMultiplier = 2.8f - clampedSensitivity * 1.4f;
+            _onsetDetector.MinimumFluxThreshold = 3.0f - clampedSensitivity * 1.6f;
+
+            _chordEngine.FastConfidenceThreshold = clampedConfidence;
+            _chordEngine.StrictConfidenceThreshold = Math.Clamp(clampedConfidence + 0.06f, 0.45f, 0.98f);
+
+            BlankingWindow.Enabled = useMetronomeBlanking;
+        }
+    }
+
+    public void Reset()
+    {
+        lock (_sync)
+        {
+            Array.Clear(_ringBuffer);
+            Array.Clear(_chromaSnapshotBuffer);
+            _ringWriteIndex = 0;
+            _samplesFilled = 0;
+            _samplesSinceLastAnalysis = 0;
+            _onsetDetector.Reset();
+            _chordEngine.Reset();
+            ArpeggioChecker?.Reset();
+            LatestLevel = SignalLevelMetrics.Silence;
+            LatestPitch = default;
+            LatestChordResult = null;
+            LastProcessingTimeMs = 0.0;
+            _chordConfirmedForCurrentOnset = false;
+            _lastConfirmedTargetName = null;
+        }
+    }
+
+    /// <summary>
+    /// Feeds an audio frame directly into the pipeline (can be invoked by <see cref="IAudioInputService"/> or deterministic tests).
+    /// </summary>
+    public void ProcessFrame(ReadOnlySpan<float> samples, int sampleRate, long samplePosition = -1)
+    {
+        if (samples.IsEmpty || sampleRate <= 0)
+        {
+            return;
+        }
+
+        long startTimestamp = Stopwatch.GetTimestamp();
+
+        SignalLevelMetrics level;
+        bool calibrationCompleted = false;
+        float calibratedGateDb = 0f;
+
+        OnsetDetectionResult onsetResult = default;
+        bool hasOnsetEvent = false;
+
+        LivePitchReading pitchEvent = default;
+        bool hasPitchEvent = false;
+
+        LiveChordVerificationResult chordEvent = default;
+        bool hasChordEvent = false;
+
+        ArpeggioCheckState? arpeggioState = null;
+
+        lock (_sync)
+        {
+            level = _levelAnalyzer.Analyze(samples);
+            LatestLevel = level;
+
+            if (_noiseCalibrator.IsCalibrating)
+            {
+                calibrationCompleted = _noiseCalibrator.ProcessCalibrationFrame(samples);
+                if (calibrationCompleted)
+                {
+                    calibratedGateDb = _noiseCalibrator.NoiseGateDb;
+                    _pitchDetector.NoiseGateDb = calibratedGateDb;
+                    _chromaExtractor.NoiseGateDb = calibratedGateDb;
+                    _chordEngine.NoiseGateDb = calibratedGateDb;
+                }
+            }
+
+            // Append into sliding ring buffer
+            for (int i = 0; i < samples.Length; i++)
+            {
+                _ringBuffer[_ringWriteIndex] = samples[i];
+                _ringWriteIndex = (_ringWriteIndex + 1) % _ringBuffer.Length;
+                if (_samplesFilled < _ringBuffer.Length)
+                {
+                    _samplesFilled++;
+                }
+            }
+
+            _samplesSinceLastAnalysis += samples.Length;
+
+            if (Mode is AudioAnalysisMode.SingleNote or AudioAnalysisMode.ChordVerification)
+            {
+                onsetResult = _onsetDetector.ProcessFrame(samples, sampleRate, samplePosition);
+                if (onsetResult.IsOnset)
+                {
+                    hasOnsetEvent = true;
+                    if (Mode == AudioAnalysisMode.ChordVerification)
+                    {
+                        _chordEngine.ResetSustainGuard();
+                        _chordConfirmedForCurrentOnset = false;
+                    }
+                }
+            }
+
+            if (Mode == AudioAnalysisMode.ArpeggioCheck && ArpeggioChecker is not null)
+            {
+                arpeggioState = ArpeggioChecker.ProcessFrame(samples, sampleRate, samplePosition);
+            }
+            else if (_samplesSinceLastAnalysis >= AnalysisHopSamples)
+            {
+                _samplesSinceLastAnalysis = 0;
+
+                if (Mode is AudioAnalysisMode.TunerOnly or AudioAnalysisMode.SingleNote)
+                {
+                    int pitchWindowLen = Math.Min(4096, _samplesFilled);
+                    if (pitchWindowLen >= 2048)
+                    {
+                        CopyTailToLinearLocked(pitchWindowLen);
+                        _pitchDetector.NoiseGateDb = _noiseCalibrator.NoiseGateDb;
+                        PitchDetectionResult pitch = _pitchDetector.Detect(
+                            _analysisLinearBuffer.AsSpan(0, pitchWindowLen),
+                            sampleRate);
+
+                        double elapsedMs = GetElapsedMs(startTimestamp);
+                        pitchEvent = new LivePitchReading(
+                            pitch.HasPitch,
+                            pitch.FrequencyHz,
+                            pitch.MidiNote,
+                            pitch.NoteName,
+                            pitch.PitchClass,
+                            pitch.CentsOffset,
+                            pitch.Confidence,
+                            elapsedMs,
+                            samplePosition);
+                        LatestPitch = pitchEvent;
+                        hasPitchEvent = true;
+                    }
+                }
+                else if (Mode == AudioAnalysisMode.ChordVerification && _samplesFilled >= Math.Min(_ringBuffer.Length, 4096))
+                {
+                    int chordWindowLen = _samplesFilled >= _ringBuffer.Length ? _ringBuffer.Length : 4096;
+                    CopyTailToLinearLocked(chordWindowLen);
+                    ReadOnlySpan<float> win = _analysisLinearBuffer.AsSpan(0, chordWindowLen);
+
+                    _chromaExtractor.NoiseGateDb = _noiseCalibrator.NoiseGateDb;
+                    _ = _chromaExtractor.Extract(win, sampleRate, _chromaSnapshotBuffer);
+
+                    ChordRecognitionResult rec = TargetChord is not null
+                        ? _chordEngine.EvaluateWindow(win, sampleRate, TargetChord, VerificationMode)
+                        : _chordEngine.ClassifyWindow(win, sampleRate, VerificationMode);
+
+                    if (TargetChord is not null &&
+                        !string.Equals(_lastConfirmedTargetName, TargetChord.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        _chordConfirmedForCurrentOnset = false;
+                    }
+
+                    if (rec.Status == ChordRecognitionStatus.NoSignal)
+                    {
+                        _chordConfirmedForCurrentOnset = false;
+                        _lastConfirmedTargetName = null;
+                    }
+                    else if (rec.Status == ChordRecognitionStatus.Confirmed)
+                    {
+                        bool isFresh = !_chordConfirmedForCurrentOnset;
+                        _chordConfirmedForCurrentOnset = true;
+                        _lastConfirmedTargetName = rec.ExpectedChordName ?? rec.RecognizedChordName;
+                        rec = rec with
+                        {
+                            IsFreshConfirmation = isFresh,
+                            SustainGuardActive = !isFresh,
+                            IsNewOnset = hasOnsetEvent
+                        };
+                    }
+
+                    double elapsedMs = GetElapsedMs(startTimestamp);
+                    LatestChordResult = rec;
+                    chordEvent = new LiveChordVerificationResult(
+                        rec,
+                        _chromaSnapshotBuffer,
+                        elapsedMs,
+                        samplePosition);
+                    hasChordEvent = true;
+                }
+            }
+
+            LastProcessingTimeMs = GetElapsedMs(startTimestamp);
+        }
+
+        // Dispatch events outside lock
+        LevelUpdated?.Invoke(level);
+        if (calibrationCompleted)
+        {
+            NoiseFloorCalibrated?.Invoke(calibratedGateDb);
+        }
+
+        if (hasOnsetEvent)
+        {
+            OnsetDetected?.Invoke(onsetResult);
+        }
+
+        if (hasPitchEvent)
+        {
+            PitchDetected?.Invoke(pitchEvent);
+        }
+
+        if (hasChordEvent)
+        {
+            ChordEvaluated?.Invoke(chordEvent);
+        }
+
+        if (arpeggioState is not null)
+        {
+            ArpeggioUpdated?.Invoke(arpeggioState);
+        }
+    }
+
+    private void OnAudioFrameReceived(AudioFrame frame)
+    {
+        ProcessFrame(frame.Samples.Span, frame.SampleRate, frame.SamplePosition);
+    }
+
+    private void CopyTailToLinearLocked(int length)
+    {
+        int start = (_ringWriteIndex - length + _ringBuffer.Length) % _ringBuffer.Length;
+        int firstPart = Math.Min(length, _ringBuffer.Length - start);
+        _ringBuffer.AsSpan(start, firstPart).CopyTo(_analysisLinearBuffer.AsSpan(0, firstPart));
+        if (firstPart < length)
+        {
+            _ringBuffer.AsSpan(0, length - firstPart).CopyTo(_analysisLinearBuffer.AsSpan(firstPart, length - firstPart));
+        }
+    }
+
+    private static double GetElapsedMs(long startTimestamp)
+        => (double)(Stopwatch.GetTimestamp() - startTimestamp) * 1000.0 / Stopwatch.Frequency;
+
+    public async ValueTask DisposeAsync()
+    {
+        await StopAsync();
+    }
+}

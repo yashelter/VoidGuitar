@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <title>VoidGuitar</title>
+    <base href="/" />
+    <script>
+        (function () {
+            try {
+                var saved = window.localStorage ? window.localStorage.getItem('voidguitar.theme') : null;
+                var theme = saved === 'dark' || saved === 'light' || saved === 'system' ? saved : 'system';
+                var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+                document.documentElement.dataset.theme = theme;
+                document.documentElement.style.colorScheme = theme === 'system' ? (prefersDark ? 'dark' : 'light') : theme;
+            } catch (e) { }
+        })();
+    </script>
+    <link rel="stylesheet" href="_content/VoidGuitar.UI/css/voidguitar.css" />
+    <link rel="stylesheet" href="VoidGuitar.Mobile.styles.css" />
+    <link rel="icon" href="data:,">
+</head>
+
+<body>
+    <div id="app">
+        <div class="vg-boot-loading">Загрузка VoidGuitar...</div>
+    </div>
+
+    <div id="blazor-error-ui" data-nosnippet>
+        Произошла непредвиденная ошибка.
+        <a href="." class="reload">Перезагрузить</a>
+        <span class="dismiss">✕</span>
+    </div>
+
+    <script src="_framework/blazor.webview.js" autostart="false"></script>
+</body>
+
+</html>
