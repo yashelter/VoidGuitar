@@ -121,7 +121,7 @@ jobs:
           } finally {
             $cert.Dispose()
           }
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: windows-installer
           path: artifacts/VoidGuitarSetup-*-win-x64.exe
@@ -191,7 +191,7 @@ jobs:
       - name: Remove signing key
         if: always()
         run: rm -f "$RUNNER_TEMP/voidguitar.keystore"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: android-apk
           path: artifacts/VoidGuitar-*-android.apk
