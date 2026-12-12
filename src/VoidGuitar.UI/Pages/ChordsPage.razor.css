@@ -9,29 +9,15 @@
     flex: 0 0 auto;
 }
 
-.vg-tabs {
-    display: inline-flex;
-    gap: 0.2rem;
-    padding: 0.2rem;
-    border-radius: var(--vg-radius-sm);
-    background-color: var(--vg-surface-subtle);
-    border: 1px solid var(--vg-border);
-}
 
 .vg-tab-btn {
-    min-height: 34px;
     padding: 0.25rem 0.75rem;
-    border: none;
-    border-radius: 8px;
-    background: transparent;
-    color: var(--vg-text-muted);
-    font-weight: 700;
     font-size: 0.85rem;
 }
 
 .vg-tab-btn.is-active {
     background-color: var(--vg-surface);
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.10);
 }
 
@@ -65,6 +51,7 @@
 }
 
 .vg-chord-detail-card {
+    overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
     padding: 0.65rem 0.75rem;
@@ -79,13 +66,6 @@
     min-height: 0;
 }
 
-.vg-chip-sm {
-    min-height: 34px;
-    padding: 0.2rem 0.55rem;
-    font-size: 0.8rem;
-    white-space: nowrap;
-    flex: 0 0 auto;
-}
 
 .vg-input-compact {
     min-height: 38px;
@@ -102,6 +82,7 @@
 }
 
 .vg-trainer-stage {
+    overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
     display: grid;
@@ -142,8 +123,8 @@
         overflow: hidden;
     }
 
-    .vg-chord-detail-card {
-        height: 100%;
+    .vg-trainer-stage {
+        grid-template-rows: minmax(0, 1fr);
     }
 
     .vg-trainer-stage {
@@ -159,13 +140,8 @@
 }
 
 .vg-input {
-    width: 100%;
     min-height: 46px;
     padding: 0.5rem 0.75rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-border);
-    background-color: var(--vg-surface-subtle);
-    color: var(--vg-text);
     font-weight: 600;
 }
 
@@ -187,8 +163,10 @@
     text-align: left;
 }
 
-.vg-chord-tile:hover {
-    background-color: var(--vg-surface-hover);
+@media (hover: hover) {
+    .vg-chord-tile:hover {
+        background-color: var(--vg-surface-hover);
+    }
 }
 
 .vg-chord-tile.is-selected {
@@ -234,9 +212,6 @@
 
 .vg-hint-banner {
     padding: 0.75rem 0.9rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-accent);
-    background-color: var(--vg-accent-soft);
     display: flex;
     flex-direction: column;
     gap: 0.35rem;
@@ -256,8 +231,6 @@
 
 .vg-feedback-box {
     padding: 0.8rem 0.95rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-border);
 }
 
 .vg-feedback-box.is-correct {

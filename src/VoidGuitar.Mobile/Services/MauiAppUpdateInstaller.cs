@@ -7,6 +7,33 @@ public sealed class MauiAppUpdateInstaller : IAppUpdateInstaller
 {
     private const string APK_CONTENT_TYPE = "application/vnd.android.package-archive";
 
+    public MauiAppUpdateInstaller()
+    {
+        if (!Directory.Exists(DownloadDirectory))
+        {
+            return;
+        }
+
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(DownloadDirectory, "VoidGuitar*"))
+            {
+                if (Path.GetExtension(file) is ".apk" or ".exe" or ".download")
+                {
+                    File.Delete(file);
+                }
+            }
+        }
+        catch (IOException)
+        {
+            // The Windows installer may still hold the previous download during startup.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Cache cleanup must not prevent startup.
+        }
+    }
+
     public string DownloadDirectory => Path.Combine(FileSystem.CacheDirectory, "updates");
 
     public async Task<bool> EnsureCanInstallAsync(CancellationToken cancellationToken)

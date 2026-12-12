@@ -9,6 +9,7 @@ public sealed class SongFile
     public Guid SongId { get; set; }
     public string FileName { get; set; } = string.Empty;
     public string FileExtension { get; set; } = string.Empty;
+    public byte[]? Content { get; set; }
     public string StoragePath { get; set; } = string.Empty;
     public long FileSizeBytes { get; set; }
     public string? ContentHashSha256 { get; set; }

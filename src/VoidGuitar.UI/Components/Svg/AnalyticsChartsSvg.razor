@@ -40,6 +40,11 @@
             }
         </div>
 
+        @if (_tooltip is not null)
+        {
+            <output class="vg-badge vg-chart-detail">@_tooltip</output>
+        }
+
         <div class="vg-charts-grid">
             @* 1. SpeedOverTime: AudioVerified vs ManualConfirmation *@
             <article class="vg-chart-card">
@@ -71,24 +76,24 @@
 
                         @if (!string.IsNullOrEmpty(speedModel.PolylineB))
                         {
-                            <polyline points="@speedModel.PolylineB" class="vg-line-manual" />
+                            <polyline pathLength="1" points="@speedModel.PolylineB" class="vg-line-manual" />
                         }
                         @foreach (var pt in speedModel.PointsB)
                         {
                             <rect x="@Inv(pt.X - 4)" y="@Inv(pt.Y - 4)" width="8" height="8"
                                   transform="@($"rotate(45 {Inv(pt.X)} {Inv(pt.Y)})")"
-                                  class="vg-pt-manual">
+                                  class="vg-pt-manual" role="button" tabindex="0" @onclick="() => _tooltip = pt.Tooltip" @onfocus="() => _tooltip = pt.Tooltip">
                                 <title>@pt.Tooltip</title>
                             </rect>
                         }
 
                         @if (!string.IsNullOrEmpty(speedModel.PolylineA))
                         {
-                            <polyline points="@speedModel.PolylineA" class="vg-line-audio" />
+                            <polyline pathLength="1" points="@speedModel.PolylineA" class="vg-line-audio" />
                         }
                         @foreach (var pt in speedModel.PointsA)
                         {
-                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-audio">
+                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-audio" role="button" tabindex="0" @onclick="() => _tooltip = pt.Tooltip" @onfocus="() => _tooltip = pt.Tooltip">
                                 <title>@pt.Tooltip</title>
                             </circle>
                         }
@@ -146,24 +151,24 @@
 
                         @if (!string.IsNullOrEmpty(accModel.PolylineB))
                         {
-                            <polyline points="@accModel.PolylineB" class="vg-line-manual" />
+                            <polyline pathLength="1" points="@accModel.PolylineB" class="vg-line-manual" />
                         }
                         @foreach (var pt in accModel.PointsB)
                         {
                             <rect x="@Inv(pt.X - 4)" y="@Inv(pt.Y - 4)" width="8" height="8"
                                   transform="@($"rotate(45 {Inv(pt.X)} {Inv(pt.Y)})")"
-                                  class="vg-pt-manual">
+                                  class="vg-pt-manual" role="button" tabindex="0" @onclick="() => _tooltip = pt.Tooltip" @onfocus="() => _tooltip = pt.Tooltip">
                                 <title>@pt.Tooltip</title>
                             </rect>
                         }
 
                         @if (!string.IsNullOrEmpty(accModel.PolylineA))
                         {
-                            <polyline points="@accModel.PolylineA" class="vg-line-audio" />
+                            <polyline pathLength="1" points="@accModel.PolylineA" class="vg-line-audio" />
                         }
                         @foreach (var pt in accModel.PointsA)
                         {
-                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-audio">
+                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-audio" role="button" tabindex="0" @onclick="() => _tooltip = pt.Tooltip" @onfocus="() => _tooltip = pt.Tooltip">
                                 <title>@pt.Tooltip</title>
                             </circle>
                         }
@@ -222,12 +227,12 @@
                         @if (!string.IsNullOrEmpty(bpmModel.AreaPoints))
                         {
                             <polygon points="@bpmModel.AreaPoints" class="vg-area-accent" />
-                            <polyline points="@bpmModel.LinePoints" class="vg-line-accent" />
+                            <polyline pathLength="1" points="@bpmModel.LinePoints" class="vg-line-accent" />
                         }
 
                         @foreach (var pt in bpmModel.Points)
                         {
-                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-accent">
+                            <circle cx="@Inv(pt.X)" cy="@Inv(pt.Y)" r="4.5" class="vg-pt-accent" role="button" tabindex="0" @onclick="() => _tooltip = pt.Tooltip" @onfocus="() => _tooltip = pt.Tooltip">
                                 <title>@pt.Tooltip</title>
                             </circle>
                         }
@@ -279,7 +284,7 @@
 
                         @foreach (var bar in minutesModel.Bars)
                         {
-                            <rect x="@Inv(bar.X)" y="@Inv(bar.Y)" width="@Inv(bar.Width)" height="@Inv(bar.Height)" rx="3" class="vg-bar-accent">
+                            <rect x="@Inv(bar.X)" y="@Inv(bar.Y)" width="@Inv(bar.Width)" height="@Inv(bar.Height)" rx="3" class="vg-bar-accent" role="button" tabindex="0" @onclick="() => _tooltip = bar.Tooltip" @onfocus="() => _tooltip = bar.Tooltip">
                                 <title>@bar.Tooltip</title>
                             </rect>
                         }
@@ -328,7 +333,7 @@
 
                         @foreach (var bar in chordsModel.Bars)
                         {
-                            <rect x="@Inv(bar.X)" y="@Inv(bar.Y)" width="@Inv(bar.Width)" height="@Inv(bar.Height)" rx="3" class="vg-bar-success">
+                            <rect x="@Inv(bar.X)" y="@Inv(bar.Y)" width="@Inv(bar.Width)" height="@Inv(bar.Height)" rx="3" class="vg-bar-success" role="button" tabindex="0" @onclick="() => _tooltip = bar.Tooltip" @onfocus="() => _tooltip = bar.Tooltip">
                                 <title>@bar.Tooltip</title>
                             </rect>
                         }
@@ -388,6 +393,7 @@
 </div>
 
 @code {
+    private string? _tooltip;
     private const double ChartW = 420;
     private const double ChartH = 200;
     private const double PadL = 44;

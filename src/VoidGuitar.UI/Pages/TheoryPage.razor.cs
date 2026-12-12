@@ -63,6 +63,11 @@ public partial class TheoryPage
     private Guid _userId;
     private UserSettings _userSettings = new();
     private DeviceSettings _deviceSettings = new();
+    private const int NOTE_COOLDOWN_MS = 350;
+    private const int ATTACK_SETTLE_MS = 45;
+    private long _onsetTimestamp;
+    private long _lastAttemptTimestamp;
+    private Tuning _activeTuning = Tuning.Standard;
     private TheoryTrainerEngine _engine = new();
     private MetronomeUiController? _metronome;
 
@@ -128,6 +133,8 @@ public partial class TheoryPage
         _metronome = Services.GetService<MetronomeUiController>();
         _userId = await DataAccess.EnsureInitializedAsync();
         _userSettings = await DataAccess.GetUserSettingsAsync();
+        _activeTuning = await DataAccess.ResolveTuningAsync(_userSettings.ActiveTuningId);
+        _engine = new TheoryTrainerEngine(_activeTuning);
         var settingsRepo = Services.GetService<ISettingsRepository>();
         if (settingsRepo is not null)
         {
@@ -143,6 +150,11 @@ public partial class TheoryPage
     private async Task RefreshProgressionAsync()
     {
         var skills = await DataAccess.GetTheorySkillsAsync();
+        foreach (TheorySkill skill in skills)
+        {
+            _engine.RestoreCoverage(skill);
+        }
+
         _skillsByTopic = skills.ToDictionary(s => s.TheoryTopicId, StringComparer.OrdinalIgnoreCase);
         _progression = _engine.GetTopicProgression(skills);
         var firstIncomplete = _progression
@@ -714,6 +726,7 @@ public partial class TheoryPage
         _singleNoteMicEnabled = true;
         if (!_subscribedPitch)
         {
+            session.OnsetDetected += HandleOnset;
             session.PitchDetected += HandlePitchDetected;
             _subscribedPitch = true;
         }
@@ -724,11 +737,26 @@ public partial class TheoryPage
         _singleNoteMicEnabled = false;
         if (_subscribedPitch && AudioBridge.LiveSession is not null)
         {
+            AudioBridge.LiveSession.OnsetDetected -= HandleOnset;
+            _onsetTimestamp = 0;
             AudioBridge.LiveSession.PitchDetected -= HandlePitchDetected;
             _subscribedPitch = false;
         }
 
         await AudioBridge.StopSessionAsync();
+    }
+
+    private void HandleOnset(OnsetDetectionResult onset)
+    {
+        long timestamp = Stopwatch.GetTimestamp();
+        _ = InvokeAsync(() =>
+        {
+            if (_singleNoteMicEnabled && !_isPaused && !_awaitingNext &&
+                (_lastAttemptTimestamp == 0 || Stopwatch.GetElapsedTime(_lastAttemptTimestamp, timestamp).TotalMilliseconds >= NOTE_COOLDOWN_MS))
+            {
+                _onsetTimestamp = timestamp;
+            }
+        });
     }
 
     private void HandlePitchDetected(LivePitchReading reading)
@@ -742,8 +770,15 @@ public partial class TheoryPage
 
             _livePitchReading = reading;
             var minConfidence = (float)Math.Clamp(_deviceSettings.ConfidenceThreshold, 0.40, 0.95);
-            if (reading.HasPitch && reading.Confidence >= minConfidence)
+            if (reading.HasPitch && reading.Confidence >= minConfidence && _onsetTimestamp != 0 &&
+                Stopwatch.GetElapsedTime(_onsetTimestamp).TotalMilliseconds is >= ATTACK_SETTLE_MS and < NOTE_COOLDOWN_MS)
             {
+                _onsetTimestamp = 0;
+                _lastAttemptTimestamp = Stopwatch.GetTimestamp();
+                _playedNotePosition = Enumerable.Range(1, _activeTuning.StringCount)
+                    .OrderByDescending(number => number == _currentQuestion.HighlightedStringNumber)
+                    .Select(number => new FretboardPosition(number, reading.MidiNote - _activeTuning.GetMidiNote(number, 0), reading.MidiNote))
+                    .FirstOrDefault(position => position.Fret is >= 0 and <= 12);
                 var validation = await EvaluateAndPersistAsync(
                     TheoryAnswer.PlayedAudio(reading.FrequencyHz, reading.Confidence),
                     VerificationMethod.AudioVerified);

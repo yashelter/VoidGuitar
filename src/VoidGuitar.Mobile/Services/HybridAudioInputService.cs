@@ -13,7 +13,7 @@ public sealed class HybridAudioInputService : IAudioInputService
 {
     private readonly IAudioInputService _native;
     private readonly SimulatedAudioInputService _simulated;
-    private readonly Lock _sync = new();
+    private readonly SemaphoreSlim _transition = new(1, 1);
 
     private IAudioInputService _active;
     private int _preferredSampleRate = 48000;
@@ -84,52 +84,73 @@ public sealed class HybridAudioInputService : IAudioInputService
 
     public async Task<bool> SelectDeviceAsync(string deviceId, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        if (string.IsNullOrWhiteSpace(deviceId))
+        await _transition.WaitAsync(cancellationToken);
+        IAudioInputService previous = _active;
+        AudioInputStatus before = previous.Status;
+        try
         {
-            return false;
-        }
-
-        IReadOnlyList<AudioDeviceInfo> simulatedDevices = await _simulated.GetInputDevicesAsync(cancellationToken);
-        bool isSimulatedTarget = simulatedDevices.Any(d => string.Equals(d.Id, deviceId, StringComparison.Ordinal));
-
-        if (isSimulatedTarget)
-        {
-            bool selected = await _simulated.SelectDeviceAsync(deviceId, cancellationToken);
-            if (!selected)
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (string.IsNullOrWhiteSpace(deviceId))
             {
                 return false;
             }
 
-            await SwitchActiveServiceAsync(_simulated, cancellationToken);
+            IReadOnlyList<AudioDeviceInfo> simulatedDevices = await _simulated.GetInputDevicesAsync(cancellationToken);
+            bool isSimulatedTarget = simulatedDevices.Any(d => string.Equals(d.Id, deviceId, StringComparison.Ordinal));
+
+            if (isSimulatedTarget)
+            {
+                bool selected = await _simulated.SelectDeviceAsync(deviceId, cancellationToken);
+                if (!selected)
+                {
+                    return false;
+                }
+
+                await SwitchActiveServiceAsync(_simulated, cancellationToken);
+                return true;
+            }
+
+            if (ReferenceEquals(_native, _simulated))
+            {
+                return false;
+            }
+
+            bool nativeSelected = await _native.SelectDeviceAsync(deviceId, cancellationToken);
+            if (!nativeSelected)
+            {
+                return false;
+            }
+
+            await SwitchActiveServiceAsync(_native, cancellationToken);
             return true;
         }
-
-        if (ReferenceEquals(_native, _simulated))
+        finally
         {
-            return false;
+            EndTransition(previous, before);
         }
-
-        bool nativeSelected = await _native.SelectDeviceAsync(deviceId, cancellationToken);
-        if (!nativeSelected)
-        {
-            return false;
-        }
-
-        await SwitchActiveServiceAsync(_native, cancellationToken);
-        return true;
     }
 
     /// <summary>
     /// Explicitly toggles between native hardware audio capture and <see cref="SimulatedAudioInputService"/>.
     /// </summary>
-    public Task SetSimulatedModeAsync(bool useSimulated, CancellationToken cancellationToken = default)
+    public async Task SetSimulatedModeAsync(bool useSimulated, CancellationToken cancellationToken = default)
     {
-        IAudioInputService target = useSimulated || ReferenceEquals(_native, _simulated)
-            ? _simulated
-            : _native;
+        await _transition.WaitAsync(cancellationToken);
+        IAudioInputService previous = _active;
+        AudioInputStatus before = previous.Status;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            IAudioInputService target = useSimulated || ReferenceEquals(_native, _simulated)
+                ? _simulated
+                : _native;
 
-        return SwitchActiveServiceAsync(target, cancellationToken);
+            await SwitchActiveServiceAsync(target, cancellationToken);
+        }
+        finally
+        {
+            EndTransition(previous, before);
+        }
     }
 
     /// <summary>
@@ -168,54 +189,68 @@ public sealed class HybridAudioInputService : IAudioInputService
         await SetSimulatedModeAsync(false, cancellationToken);
     }
 
-    public Task StartAsync(int preferredSampleRate = 48000, CancellationToken cancellationToken = default)
+    public async Task StartAsync(int preferredSampleRate = 48000, CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        _preferredSampleRate = preferredSampleRate;
-        return Volatile.Read(ref _active).StartAsync(preferredSampleRate, cancellationToken);
+        await _transition.WaitAsync(cancellationToken);
+        IAudioInputService previous = _active;
+        AudioInputStatus before = previous.Status;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _preferredSampleRate = preferredSampleRate;
+            await Volatile.Read(ref _active).StartAsync(preferredSampleRate, cancellationToken);
+        }
+        finally
+        {
+            EndTransition(previous, before);
+        }
     }
 
-    public Task StopAsync(CancellationToken cancellationToken = default)
+    public async Task StopAsync(CancellationToken cancellationToken = default)
     {
-        cancellationToken.ThrowIfCancellationRequested();
-        return Volatile.Read(ref _active).StopAsync(cancellationToken);
+        await _transition.WaitAsync(cancellationToken);
+        IAudioInputService previous = _active;
+        AudioInputStatus before = previous.Status;
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            await Volatile.Read(ref _active).StopAsync(cancellationToken);
+        }
+        finally
+        {
+            EndTransition(previous, before);
+        }
     }
 
     private async Task SwitchActiveServiceAsync(IAudioInputService target, CancellationToken cancellationToken)
     {
-        IAudioInputService previous;
-        bool wasRunning;
-        int sampleRate;
-
-        lock (_sync)
+        IAudioInputService previous = _active;
+        if (ReferenceEquals(previous, target))
         {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-
-            previous = _active;
-            if (ReferenceEquals(previous, target))
-            {
-                return;
-            }
-
-            wasRunning = previous.Status == AudioInputStatus.Running;
-            sampleRate = _preferredSampleRate;
+            return;
         }
 
-        if (previous.Status == AudioInputStatus.Running)
+        bool wasRunning = previous.Status == AudioInputStatus.Running;
+        if (wasRunning)
         {
             await previous.StopAsync(cancellationToken);
         }
 
-        lock (_sync)
-        {
-            _active = target;
-        }
-
-        StatusChanged?.Invoke(target.Status);
-
+        Volatile.Write(ref _active, target);
         if (wasRunning)
         {
-            await target.StartAsync(sampleRate, cancellationToken);
+            await target.StartAsync(_preferredSampleRate, cancellationToken);
+        }
+    }
+
+    private void EndTransition(IAudioInputService previous, AudioInputStatus before)
+    {
+        IAudioInputService current = _active;
+        AudioInputStatus after = current.Status;
+        _transition.Release();
+        if (!ReferenceEquals(previous, current) || before != after)
+        {
+            StatusChanged?.Invoke(after);
         }
     }
 
@@ -237,7 +272,7 @@ public sealed class HybridAudioInputService : IAudioInputService
 
     private void OnNativeStatusChanged(AudioInputStatus status)
     {
-        if (ReferenceEquals(Volatile.Read(ref _active), _native))
+        if (_transition.CurrentCount != 0 && ReferenceEquals(Volatile.Read(ref _active), _native))
         {
             StatusChanged?.Invoke(status);
         }
@@ -245,7 +280,7 @@ public sealed class HybridAudioInputService : IAudioInputService
 
     private void OnSimulatedStatusChanged(AudioInputStatus status)
     {
-        if (ReferenceEquals(Volatile.Read(ref _active), _simulated))
+        if (_transition.CurrentCount != 0 && ReferenceEquals(Volatile.Read(ref _active), _simulated))
         {
             StatusChanged?.Invoke(status);
         }
@@ -253,12 +288,20 @@ public sealed class HybridAudioInputService : IAudioInputService
 
     public async ValueTask DisposeAsync()
     {
-        if (_disposed)
+        await _transition.WaitAsync();
+        try
         {
-            return;
-        }
+            if (_disposed)
+            {
+                return;
+            }
 
-        _disposed = true;
+            _disposed = true;
+        }
+        finally
+        {
+            _transition.Release();
+        }
 
         _native.AudioFrameReceived -= OnNativeFrameReceived;
         _native.StatusChanged -= OnNativeStatusChanged;

@@ -1,3 +1,4 @@
+using VoidGuitar.Core.Training;
 using System.Text.Json;
 using VoidGuitar.Core.Entities;
 using VoidGuitar.Core.Enums;
@@ -37,6 +38,7 @@ internal static class SkillAggregateCalculator
 
     public static void ResetChordSkillAggregates(ChordSkill skill)
     {
+        skill.MasteredAtUtc = null;
         skill.SymbolKnowledge = 0;
         skill.RussianNameKnowledge = 0;
         skill.ShapeRecognition = 0;
@@ -131,6 +133,9 @@ internal static class SkillAggregateCalculator
                 skill.RussianNameKnowledge = Clamp01(skill.RussianNameKnowledge + recallDelta);
                 break;
         }
+
+        new SpacedRepetitionScheduler().UpdateChordSkill(skill, attempt.Outcome, attempt.ResponseTimeMs, attempt.HintsUsed, attempt.CreatedAtUtc);
+        skill.TrackMastery(attempt.CreatedAtUtc);
     }
 
     public static void ResetTransitionSkillAggregates(ChordTransitionSkill skill)
@@ -163,6 +168,7 @@ internal static class SkillAggregateCalculator
         skill.TotalAttempts++;
         skill.LastPracticedAtUtc = attempt.CreatedAtUtc;
 
+        new SpacedRepetitionScheduler().UpdateTransitionSkill(skill, attempt.Outcome, ResolveTransitionTimeMs(attempt) ?? 0, attempt.RhythmOffsetMs, attempt.CreatedAtUtc);
         if (attempt.Bpm is > 0)
         {
             skill.CurrentWorkingBpm = Math.Clamp(attempt.Bpm.Value, MinBpm, MaxBpm);
@@ -224,9 +230,14 @@ internal static class SkillAggregateCalculator
 
     public static void ResetTheorySkillAggregates(TheorySkill skill, bool preserveSkipped)
     {
-        skill.Status = preserveSkipped && skill.Status == TheoryTopicStatus.Skipped
-            ? TheoryTopicStatus.Skipped
-            : TheoryTopicStatus.NotStarted;
+        // Pre-coverage attempts cannot reconstruct lessons already completed on older versions.
+        if (skill.Status != TheoryTopicStatus.Completed && !(preserveSkipped && skill.Status == TheoryTopicStatus.Skipped))
+        {
+            skill.Status = TheoryTopicStatus.NotStarted;
+        }
+        skill.CoveredItemsJson = "[]";
+        skill.EaseFactor = SpacedRepetitionScheduler.DefaultEaseFactor;
+        skill.IntervalDays = 0;
         skill.MasteryScore = 0;
         skill.TotalAttempts = 0;
         skill.CorrectAttempts = 0;
@@ -237,38 +248,7 @@ internal static class SkillAggregateCalculator
     }
 
     public static void ApplyTheoryAttempt(TheorySkill skill, PracticeAttempt attempt)
-    {
-        if (attempt.Outcome is not (AttemptOutcome.Correct or AttemptOutcome.Incorrect))
-        {
-            return;
-        }
-
-        var previousAttempts = skill.TotalAttempts;
-        skill.TotalAttempts++;
-        skill.LastPracticedAtUtc = attempt.CreatedAtUtc;
-
-        if (attempt.ResponseTimeMs > 0)
-        {
-            skill.AverageResponseTimeMs = previousAttempts == 0
-                ? attempt.ResponseTimeMs
-                : ((skill.AverageResponseTimeMs * previousAttempts) + attempt.ResponseTimeMs) / skill.TotalAttempts;
-        }
-
-        if (attempt.Outcome == AttemptOutcome.Correct)
-        {
-            var score = Math.Clamp(TryReadDoubleDetail(attempt.DetailsJson, "score") ?? 1.0, 0.0, 1.0);
-            skill.CorrectAttempts++;
-            skill.MasteryScore = Clamp01(skill.MasteryScore + (0.20 * score));
-        }
-        else
-        {
-            skill.MasteryScore = Clamp01(skill.MasteryScore - 0.10);
-        }
-
-        skill.Status = skill.MasteryScore >= 0.80 && skill.CorrectAttempts >= 3
-            ? TheoryTopicStatus.Completed
-            : TheoryTopicStatus.InProgress;
-    }
+        => TheoryTrainerEngine.ApplyAttempt(skill, attempt);
 
     public static void ResetExerciseProgressAggregates(ExerciseProgress progress, int defaultStartBpm)
     {
@@ -388,31 +368,6 @@ internal static class SkillAggregateCalculator
         return null;
     }
 
-    private static double? TryReadDoubleDetail(string? detailsJson, string propertyName)
-    {
-        if (string.IsNullOrWhiteSpace(detailsJson))
-        {
-            return null;
-        }
-
-        try
-        {
-            using var doc = JsonDocument.Parse(detailsJson);
-            if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                doc.RootElement.TryGetProperty(propertyName, out var prop) &&
-                prop.TryGetDouble(out var value))
-            {
-                return value;
-            }
-        }
-        catch (JsonException)
-        {
-            // Ignore malformed custom metadata without failing practice logging
-        }
-
-        return null;
-    }
-
     private static int? TryReadIntDetail(string? detailsJson, string propertyName)
     {
         if (string.IsNullOrWhiteSpace(detailsJson))
@@ -425,7 +380,7 @@ internal static class SkillAggregateCalculator
             using var doc = JsonDocument.Parse(detailsJson);
             if (doc.RootElement.ValueKind == JsonValueKind.Object &&
                 doc.RootElement.TryGetProperty(propertyName, out var prop) &&
-                prop.TryGetInt32(out var value))
+                prop.ValueKind == JsonValueKind.Number && prop.TryGetInt32(out var value))
             {
                 return value;
             }

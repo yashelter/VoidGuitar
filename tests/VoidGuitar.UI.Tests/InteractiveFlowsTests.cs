@@ -88,6 +88,8 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
         nav.NavigateTo("/transitions?from=C&to=G");
 
         var cut = _ctx.Render<TransitionsPage>();
+        Assert.Empty(cut.FindAll(".vg-overlay-backdrop"));
+        cut.Find(".vg-compact-bar .vg-btn-compact").Click();
 
         cut.WaitForAssertion(() =>
         {
@@ -205,6 +207,23 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task TunerTemporarilyOwnsInputAndReturnsItToTrainingAsync()
+    {
+        TrainingAudioSessionBridge bridge = _ctx.Services.GetRequiredService<TrainingAudioSessionBridge>();
+        TunerUiController tuner = _ctx.Services.GetRequiredService<TunerUiController>();
+        LiveAudioAnalysisSession? training = await bridge.StartSessionAsync(AudioAnalysisMode.ChordVerification);
+        Assert.True(bridge.IsLiveRunning);
+        await tuner.StartListeningAsync();
+        Assert.True(tuner.IsListening);
+        Assert.False(bridge.IsLiveRunning);
+        await tuner.StopListeningAsync();
+        Assert.True(bridge.IsLiveRunning);
+        Assert.Same(training, await bridge.StartSessionAsync(AudioAnalysisMode.ChordVerification));
+        await bridge.StopSessionAsync();
+        Assert.False(bridge.IsLiveRunning);
+    }
+
+    [Fact]
     public async Task TunerModal_SaveCustomTuning_PersistsAndReloadsInPresets()
     {
         var cut = _ctx.Render<TunerModal>();
@@ -280,11 +299,11 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
             Assert.Contains("Настроено 2/6", cut.Markup, StringComparison.Ordinal);
             var updatedPeg6 = cut.Find("button.vg-tuner-peg[data-string='6']");
             Assert.Contains("is-tuned", updatedPeg6.ClassName, StringComparison.Ordinal);
-            Assert.Contains("✓", updatedPeg6.TextContent, StringComparison.Ordinal);
+            Assert.NotNull(updatedPeg6.QuerySelector(".vg-tuner-peg-check svg"));
         }, timeout: TimeSpan.FromSeconds(5));
 
         // 5. Reset tuned checkmarks
-        cut.FindAll("button").First(b => b.TextContent.Contains("Сбросить ✓", StringComparison.Ordinal)).Click();
+        cut.FindAll("button").First(b => b.TextContent.Contains("Сбросить", StringComparison.Ordinal)).Click();
         Assert.Empty(controller.TunedStrings);
         Assert.Contains("Настроено 0/6", cut.Markup, StringComparison.Ordinal);
     }
@@ -469,9 +488,15 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
             Assert.Contains("Слайд 1 из", cut.Markup, StringComparison.Ordinal);
             Assert.Contains("Потрогай и послушай", cut.Markup, StringComparison.Ordinal);
             Assert.Contains("← К карте уроков", cut.Markup, StringComparison.Ordinal);
-            Assert.Contains("Перейти к проверке урока →", cut.Markup, StringComparison.Ordinal);
+            Assert.NotEmpty(cut.FindAll("[data-slide=next]"));
         }, timeout: TimeSpan.FromSeconds(5));
 
+        while (cut.FindAll("[data-slide=next]").Count != 0)
+        {
+            await cut.Find("[data-slide=next]").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+        }
+
+        Assert.Contains("Перейти к проверке урока →", cut.Markup, StringComparison.Ordinal);
         await cut.Find(".vg-theory-cta-btn")
             .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 

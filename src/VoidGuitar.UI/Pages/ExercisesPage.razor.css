@@ -12,13 +12,6 @@
     overflow-x: auto;
 }
 
-.vg-chip-sm {
-    min-height: 34px;
-    padding: 0.2rem 0.55rem;
-    font-size: 0.8rem;
-    white-space: nowrap;
-    flex: 0 0 auto;
-}
 
 .vg-input-compact {
     min-height: 38px;
@@ -66,13 +59,8 @@
 }
 
 .vg-input {
-    width: 100%;
     min-height: 46px;
     padding: 0.5rem 0.75rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-border);
-    background-color: var(--vg-surface-subtle);
-    color: var(--vg-text);
     font-weight: 600;
 }
 
@@ -114,7 +102,7 @@
 .vg-exercise-cat-label {
     font-size: 0.78rem;
     font-weight: 700;
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
 }
 
 .vg-exercise-bpm-meta,
@@ -137,13 +125,7 @@
 }
 
 .vg-stat-pill {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
     padding: 0.45rem 0.55rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1px solid var(--vg-border);
-    background-color: var(--vg-surface-subtle);
 }
 
 .vg-stat-label {
@@ -289,7 +271,8 @@
 .vg-timer-bar-fill {
     height: 100%;
     background-color: var(--vg-accent);
-    transition: width 0.25s linear;
+    transform-origin: left center;
+    transition: transform 0.25s linear;
 }
 
 .vg-streak-row {
@@ -327,9 +310,6 @@
 
 .vg-hint-banner {
     padding: 0.7rem 0.9rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-accent);
-    background-color: var(--vg-accent-soft);
     font-weight: 700;
 }
 

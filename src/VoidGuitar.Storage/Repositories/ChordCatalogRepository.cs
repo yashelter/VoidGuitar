@@ -1,3 +1,4 @@
+using VoidGuitar.Core.Catalogs;
 using Microsoft.EntityFrameworkCore;
 using VoidGuitar.Core.Entities;
 using VoidGuitar.Core.Enums;
@@ -37,7 +38,7 @@ public sealed class ChordCatalogRepository : IChordCatalogRepository
             return null;
         }
 
-        var normalized = chordId.Trim();
+        string normalized = DefaultChordCatalog.NormalizeSymbol(chordId);
         var chord = await _dbContext.Chords
             .AsNoTracking()
             .Include(c => c.Shapes)
@@ -67,7 +68,7 @@ public sealed class ChordCatalogRepository : IChordCatalogRepository
             return null;
         }
 
-        var normalized = symbol.Trim();
+        string normalized = DefaultChordCatalog.NormalizeSymbol(symbol);
         var chord = await _dbContext.Chords
             .AsNoTracking()
             .Include(c => c.Shapes)
@@ -144,6 +145,7 @@ public sealed class ChordCatalogRepository : IChordCatalogRepository
         }
 
         chord.IsCustom = true;
+        chord.UserId ??= StorageDefaults.DefaultLocalUserId;
         foreach (var shape in chord.Shapes)
         {
             shape.ChordId = chord.Id;
@@ -163,6 +165,11 @@ public sealed class ChordCatalogRepository : IChordCatalogRepository
         }
         else
         {
+            if (!existing.IsCustom || existing.UserId != chord.UserId)
+            {
+                throw new InvalidDataException("Chord identifier belongs to another profile or the built-in catalog.");
+            }
+            existing.UpdatedAtUtc = DateTimeOffset.UtcNow;
             existing.Symbol = chord.Symbol;
             existing.RussianName = chord.RussianName;
             existing.EnglishName = chord.EnglishName;
@@ -258,6 +265,7 @@ public sealed class ChordCatalogRepository : IChordCatalogRepository
         }
         else
         {
+            existing.MasteredAtUtc = skill.MasteredAtUtc;
             existing.SymbolKnowledge = skill.SymbolKnowledge;
             existing.RussianNameKnowledge = skill.RussianNameKnowledge;
             existing.ShapeRecognition = skill.ShapeRecognition;
@@ -278,6 +286,13 @@ public sealed class ChordCatalogRepository : IChordCatalogRepository
 
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
+
+    public async Task<IReadOnlyList<TransitionSample>> GetTransitionSamplesAsync(Guid userId, CancellationToken cancellationToken = default) =>
+        await _dbContext.PracticeAttempts.AsNoTracking()
+            .Where(a => a.UserId == userId && a.Outcome == AttemptOutcome.Correct &&
+                        a.FromChordId != null && a.ToChordId != null && a.TransitionTimeMs != null)
+            .Select(a => new TransitionSample(a.FromChordId!, a.ToChordId!, a.TransitionTimeMs!.Value))
+            .ToListAsync(cancellationToken);
 
     public async Task<IReadOnlyList<ChordTransitionSkill>> GetTransitionSkillsAsync(
         Guid userId,

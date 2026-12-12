@@ -36,7 +36,7 @@
 
             @if (!string.IsNullOrWhiteSpace(Diagnostics.LastError))
             {
-                <div class="vg-list-row" style="border-color: var(--vg-danger); color: var(--vg-danger);">
+                <div class="vg-error-row vg-list-row">
                     <span>@Diagnostics.LastError</span>
                 </div>
             }
@@ -54,10 +54,9 @@
                                 ? "[SIM]"
                                 : "[WASAPI]";
                         <button type="button"
-                                class="vg-chip @(isSelected ? "is-selected" : null)"
-                                style="display: inline-flex; align-items: center; gap: 0.4rem;"
+                                class="vg-inline-controls vg-chip @(isSelected ? "is-selected" : null)"
                                 @onclick="() => Diagnostics.SelectExternalDeviceAsync(dev.Id)">
-                            <span class="vg-badge @(isAsio ? "is-accent" : null) vg-mono" style="padding: 0.1rem 0.4rem; font-size: 0.75rem;">@kindBadge</span>
+                            <span class="vg-tiny-badge vg-badge @(isAsio ? "is-accent" : null) vg-mono">@kindBadge</span>
                             <span>@dev.Name</span>
                         </button>
                     }
@@ -96,7 +95,7 @@
             </div>
 
             <div>
-                <div class="vg-card-muted" style="margin-bottom: 0.35rem;">Подать тестовый сигнал в DSP:</div>
+                <div class="vg-field-space vg-card-muted">Подать тестовый сигнал в DSP:</div>
                 <div class="vg-chip-group">
                     <button type="button" class="vg-chip" @onclick='() => Diagnostics.InjectSimulatedNoteAsync("E2", 82.41)'>Нота E2 (82.4 Hz)</button>
                     <button type="button" class="vg-chip" @onclick='() => Diagnostics.InjectSimulatedNoteAsync("A2", 110.0)'>Нота A2 (110 Hz)</button>
@@ -120,7 +119,7 @@
             }
 
             <div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 0.3rem;">
+                <div class="vg-split-caption">
                     <span class="vg-mono">RMS: <strong>@($"{snap.Level.RmsDb:F1} dBFS")</strong></span>
                     <span class="vg-mono">Peak: <strong>@($"{snap.Level.PeakDb:F1} dBFS")</strong></span>
                     @if (snap.Level.Clipping)
@@ -142,7 +141,7 @@
                             : "Одиночная нота не выделена")
                     </div>
                 </div>
-                <div style="display: flex; flex-direction: column; gap: 0.35rem; align-items: flex-end;">
+                <div class="vg-stack-end">
                     <span class="vg-badge vg-mono">Уверенность YIN: @($"{snap.Pitch.Confidence * 100f:F0}%")</span>
                     <span class="vg-badge is-accent vg-mono">Задержка DSP: @($"{snap.ProcessingLatencyMs:F2} мс")</span>
                     @if (snap.IsNewOnset)
@@ -157,7 +156,7 @@
             </div>
 
             <div class="vg-chroma-box">
-                <div class="vg-card-muted" style="margin-bottom: 0.35rem;">12-мерный вектор Chroma (C – B):</div>
+                <div class="vg-field-space vg-card-muted">12-мерный вектор Chroma (C – B):</div>
                 <div class="vg-chroma-grid">
                     @for (var pc = 0; pc < 12; pc++)
                     {
@@ -179,9 +178,9 @@
             <h2 class="vg-card-title">3. Распознавание аккорда (Chroma + Верификатор)</h2>
 
             <div class="vg-diag-chord-layout">
-                <div style="display: flex; flex-direction: column; gap: 0.75rem; flex: 1 1 320px;">
+                <div class="vg-analysis-stack">
                     <div>
-                        <div class="vg-card-muted" style="margin-bottom: 0.35rem;">Ожидаемый аккорд:</div>
+                        <div class="vg-field-space vg-card-muted">Ожидаемый аккорд:</div>
                         <div class="vg-chip-group">
                             @foreach (var targetName in TargetChords)
                             {
@@ -219,15 +218,15 @@
                         };
                     }
 
-                    <div class="vg-list-row" style="flex-wrap: wrap;">
+                    <div class="vg-wrap vg-list-row">
                         <div>
                             <div class="vg-card-muted">Результат распознавания</div>
-                            <strong style="font-size: 1.25rem;" class="vg-mono">
+                            <strong class="vg-large-metric vg-mono">
                                 @(res.RecognizedChordName ?? "—")
                             </strong>
                             <span class="vg-card-muted"> (@res.Reason)</span>
                         </div>
-                        <div style="display: flex; gap: 0.45rem; flex-wrap: wrap;">
+                        <div class="vg-compact-actions">
                             <span class="vg-badge @statusBadgeClass">@res.Status</span>
                             <span class="vg-badge vg-mono">Confidence: @($"{res.Confidence * 100f:F0}%")</span>
                             <span class="vg-badge vg-mono">Cosine: @($"{res.CosineSimilarity:F2}")</span>
@@ -237,7 +236,7 @@
 
                 @if (DefaultChordCatalog.FindBySymbol(Diagnostics.TargetChordName) is { } targetChordModel)
                 {
-                    <div style="flex: 0 0 auto; display: flex; justify-content: center;">
+                    <div class="vg-centered-item">
                         <ChordDiagramSvg Chord="targetChordModel" ShowTitle="true" />
                     </div>
                 }
@@ -248,7 +247,7 @@
         <section class="vg-card vg-span-full">
             <h2 class="vg-card-title">4. Офлайн-проигрыватель табулатур AlphaTab + C# парсер</h2>
 
-            <div class="vg-btn-row" style="align-items: center;">
+            <div class="vg-align-center vg-btn-row">
                 <button type="button"
                         class="vg-chip @(_activeSampleUrl == SampleEtudeUrl && _uploadedScoreBytes is null ? "is-selected" : null)"
                         @onclick="() => SelectBuiltInSampleAsync(SampleEtudeUrl, SampleEtudeTitle)">
@@ -259,19 +258,18 @@
                         @onclick="() => SelectBuiltInSampleAsync(SampleChromaticUrl, SampleChromaticTitle)">
                     Хроматическая разминка 1–2–3–4
                 </button>
-                <label class="vg-btn" style="cursor: pointer;">
+                <label class="vg-pointer vg-btn">
                     <span>Загрузить .gp / .musicxml</span>
                     <InputFile OnChange="HandleTabFileSelectedAsync"
-                               accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex"
-                               style="display: none;" />
+                               accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex" class="vg-hidden-control" />
                 </label>
             </div>
 
             @if (_parsedMetadata is not null)
             {
-                <div class="vg-list-row" style="flex-wrap: wrap;">
+                <div class="vg-wrap vg-list-row">
                     <span><strong>@_parsedMetadata.Title</strong> (@_parsedMetadata.Artist)</span>
-                    <div style="display: flex; gap: 0.4rem; flex-wrap: wrap;">
+                    <div class="vg-source-actions">
                         <span class="vg-badge vg-mono">@_parsedMetadata.InitialTempoBpm BPM</span>
                         <span class="vg-badge vg-mono">@_parsedMetadata.TimeSignature</span>
                         <span class="vg-badge vg-mono">@_parsedMetadata.TotalBars тактов</span>
@@ -286,7 +284,7 @@
 
             @if (!string.IsNullOrWhiteSpace(_tabParseError))
             {
-                <div class="vg-list-row" style="border-color: var(--vg-danger); color: var(--vg-danger);">
+                <div class="vg-error-row vg-list-row">
                     <span>@_tabParseError</span>
                 </div>
             }
@@ -510,6 +508,7 @@
     {
         if (_diagnostics is not null)
         {
+            await _diagnostics.StopLiveInputAsync();
             _diagnostics.StateChanged -= HandleDiagnosticsChanged;
             if (_ownsDiagnostics)
             {

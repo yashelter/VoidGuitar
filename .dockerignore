@@ -1,0 +1,13 @@
+**
+!Directory.Build.props
+!Directory.Packages.props
+!NuGet.Config
+!src/
+!src/VoidGuitar.Core/
+!src/VoidGuitar.Storage/
+!src/VoidGuitar.Server/
+**/bin/
+**/obj/
+**/*.db*
+**/*.pfx
+**/.env*

@@ -28,7 +28,7 @@ public class RepositoriesTests
 
                 var chords = scope1.ServiceProvider.GetRequiredService<IChordCatalogRepository>();
                 var allChords = await chords.GetAllAsync();
-                Assert.Equal(25, allChords.Count);
+                Assert.Equal(35, allChords.Count);
 
                 var settingsRepo = scope1.ServiceProvider.GetRequiredService<ISettingsRepository>();
                 var user = await settingsRepo.GetDefaultUserAsync();

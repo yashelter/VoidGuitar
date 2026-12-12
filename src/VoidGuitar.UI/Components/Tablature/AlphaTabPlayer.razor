@@ -94,19 +94,19 @@
                 </div>
             </div>
 
-            <div class="vg-at-control-group">
-                <span class="vg-card-muted">Отображение:</span>
+            <details class="vg-at-control-group">
+                <summary>Отображение</summary>
                 <div class="vg-chip-group">
                     <button type="button" class="vg-chip @(_staveProfile == "ScoreTab" ? "is-selected" : null)" @onclick='() => SetStaveProfileAsync("ScoreTab")'>Табы + Ноты</button>
                     <button type="button" class="vg-chip @(_staveProfile == "Tab" ? "is-selected" : null)" @onclick='() => SetStaveProfileAsync("Tab")'>Только табы</button>
                     <button type="button" class="vg-chip @(_staveProfile == "Score" ? "is-selected" : null)" @onclick='() => SetStaveProfileAsync("Score")'>Только ноты</button>
                 </div>
-            </div>
+            </details>
 
             @if (_loadedScore is not null && _loadedScore.BarCount > 0)
             {
-                <div class="vg-at-control-group">
-                    <span class="vg-card-muted">Петля A–B (такты):</span>
+                <details class="vg-at-control-group">
+                    <summary>Петля A–B (такты)</summary>
                     <div class="vg-at-loop-row">
                         <label class="vg-at-bar-label">
                             <span>От</span>
@@ -133,14 +133,14 @@
                             @(_loopEnabled ? "Петля вкл." : "Петля выкл.")
                         </button>
                     </div>
-                </div>
+                </details>
             }
         </div>
 
         @if (_tracks.Count > 0)
         {
-            <div class="vg-at-tracks">
-                <span class="vg-card-muted">Дорожки:</span>
+            <details class="vg-at-tracks">
+                <summary>Дорожки</summary>
                 <div class="vg-at-track-list">
                     @foreach (var track in _tracks)
                     {
@@ -166,7 +166,7 @@
                         </div>
                     }
                 </div>
-            </div>
+            </details>
         }
     </div>
 
@@ -237,7 +237,7 @@
         _metronomeController = Services.GetService<MetronomeUiController>();
         if (_metronomeController is not null)
         {
-            _metronomeCoordinator = new MetronomeCoordinator(_metronomeController.Engine);
+            _metronomeCoordinator = _metronomeController.Coordinator;
             _metronomeController.StateChanged += HandleExternalMetronomeStateChanged;
         }
     }
@@ -625,6 +625,14 @@
         if (_metronomeController is not null && _metronomeController.IsPlaying && _isPlaying)
         {
             _ = InvokeAsync(PauseAsync);
+        }
+    }
+
+    public void HandleMetronomeBeat()
+    {
+        if (_isPlaying && _metronomeEnabled)
+        {
+            _metronomeController?.BlankingWindow.RecordLiveBeat();
         }
     }
 

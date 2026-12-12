@@ -38,7 +38,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IAppUpdateInstaller, MauiAppUpdateInstaller>();
         builder.Services.AddVoidGuitarUi();
         builder.Services.AddVoidGuitarStorage(Path.Combine(FileSystem.AppDataDirectory, "voidguitar.db"));
-        builder.Services.AddVoidGuitarSyncClient(new Uri("http://localhost:5000"));
+        builder.Services.AddSingleton<VoidGuitar.UI.Interfaces.ISyncCredentials, SyncCredentials>();
 
         RegisterAudioServices(builder.Services);
 
@@ -67,7 +67,7 @@ public static class MauiProgram
             sp.GetRequiredService<SimulatedAudioInputService>()));
         services.AddSingleton<IAudioOutputService, Platforms.Android.AndroidAudioOutputService>();
         services.AddSingleton<IAsioControlService, UnsupportedAsioControlService>();
-#elif IOS
+#elif IOS || MACCATALYST
         services.AddSingleton<Platforms.iOS.IosAudioInputService>();
         services.AddSingleton<HybridAudioInputService>(sp => new HybridAudioInputService(
             sp.GetRequiredService<Platforms.iOS.IosAudioInputService>(),

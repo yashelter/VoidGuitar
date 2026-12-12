@@ -7,6 +7,48 @@ namespace VoidGuitar.Audio;
 public sealed class MetronomeBlankingWindow
 {
     private const int Capacity = 128;
+    private readonly TimeProvider? _clock;
+    private long _latencyTicks;
+
+    public TimeSpan MeasuredLatency
+    {
+        get => TimeSpan.FromTicks(Interlocked.Read(ref _latencyTicks));
+        set => Interlocked.Exchange(ref _latencyTicks, value.Ticks);
+    }
+
+    private TimeSpan Now => _clock!.GetElapsedTime(0, _clock.GetTimestamp());
+
+    public void RecordLiveBeat(TimeSpan offset = default)
+    {
+        if (_clock is not null)
+        {
+            RecordBeatTimestamp(Now + offset + MeasuredLatency);
+        }
+    }
+
+    internal void RecordOutputBeat(long beat, long bufferStart, int sampleRate)
+    {
+        if (_clock is null)
+        {
+            RecordBeat(beat, sampleRate);
+        }
+        else
+        {
+            RecordLiveBeat(TimeSpan.FromSeconds((beat - bufferStart) / (double)sampleRate));
+        }
+    }
+
+    internal bool IsInputBlanked(long sample, int length, int sampleRate, int remainingSamples)
+    {
+        if (_clock is null)
+        {
+            return IsBlanked(sample, length, sampleRate);
+        }
+
+        TimeSpan duration = TimeSpan.FromSeconds(length / (double)sampleRate);
+        TimeSpan end = Now - TimeSpan.FromSeconds(remainingSamples / (double)sampleRate);
+        return IsBlanked(end - duration, duration);
+    }
 
     private readonly long[] _beatSamplePositions = new long[Capacity];
     private readonly int[] _beatSampleRates = new int[Capacity];
@@ -18,13 +60,14 @@ public sealed class MetronomeBlankingWindow
     private int _timestampHead;
     private int _timestampCount;
 
-    public MetronomeBlankingWindow(double halfWindowMs = 25.0)
+    public MetronomeBlankingWindow(double halfWindowMs = 25.0, TimeProvider? clock = null)
     {
         if (halfWindowMs < 0.0)
         {
             throw new ArgumentOutOfRangeException(nameof(halfWindowMs));
         }
 
+        _clock = clock;
         HalfWindowMs = halfWindowMs;
     }
 

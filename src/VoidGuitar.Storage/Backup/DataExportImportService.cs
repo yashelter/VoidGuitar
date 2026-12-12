@@ -57,7 +57,7 @@ public sealed class DataExportImportService : IDataExportImportService
         var customChords = await _dbContext.Chords
             .AsNoTracking()
             .Include(c => c.Shapes)
-            .Where(c => c.IsCustom)
+            .Where(c => c.IsCustom && c.UserId == userId)
             .OrderBy(c => c.SortOrder)
             .ThenBy(c => c.Symbol)
             .ToListAsync(cancellationToken);
@@ -103,6 +103,7 @@ public sealed class DataExportImportService : IDataExportImportService
 
         foreach (var song in songs)
         {
+            await TablatureFiles.PackAsync(song, cancellationToken);
             song.Sections = song.Sections.OrderBy(sec => sec.StartBar).ToList();
         }
 
@@ -222,7 +223,7 @@ public sealed class DataExportImportService : IDataExportImportService
         try
         {
             await RestoreUserAndSettingsAsync(validPackage, effectiveUserId, cancellationToken);
-            var importedChords = await RestoreCustomChordsAsync(validPackage.CustomChords, cancellationToken);
+            var importedChords = await RestoreCustomChordsAsync(validPackage.CustomChords, effectiveUserId, cancellationToken);
             var importedSongs = await RestoreSongsAsync(validPackage.Songs, effectiveUserId, cancellationToken);
             var importedSessions = await RestoreSessionsAsync(validPackage.PracticeSessions, effectiveUserId, cancellationToken);
             var importedPlans = await RestorePlansAsync(validPackage.PracticePlans, effectiveUserId, cancellationToken);
@@ -327,10 +328,11 @@ public sealed class DataExportImportService : IDataExportImportService
                 .Where(s => s.UserId == userId)
                 .ToListAsync(cancellationToken);
             _dbContext.Songs.RemoveRange(songs);
+            await _dbContext.DeletedSongs.Where(d => d.UserId == userId).ExecuteDeleteAsync(cancellationToken);
 
             var customChords = await _dbContext.Chords
                 .Include(c => c.Shapes)
-                .Where(c => c.IsCustom)
+                .Where(c => c.IsCustom && c.UserId == userId)
                 .ToListAsync(cancellationToken);
             _dbContext.Chords.RemoveRange(customChords);
 
@@ -494,6 +496,7 @@ public sealed class DataExportImportService : IDataExportImportService
 
     private async Task<int> RestoreCustomChordsAsync(
         List<Chord> customChords,
+        Guid effectiveUserId,
         CancellationToken cancellationToken)
     {
         var count = 0;
@@ -502,6 +505,7 @@ public sealed class DataExportImportService : IDataExportImportService
             await _chordCatalogRepository.UpsertCustomChordAsync(new Chord
             {
                 Id = chord.Id,
+                UserId = effectiveUserId,
                 Symbol = chord.Symbol,
                 RussianName = chord.RussianName,
                 EnglishName = chord.EnglishName,
@@ -540,7 +544,8 @@ public sealed class DataExportImportService : IDataExportImportService
         foreach (var song in songs)
         {
             var songId = song.Id == Guid.Empty ? Guid.NewGuid() : song.Id;
-            await _songRepository.UpsertSongAsync(new Song
+            await TablatureFiles.RestoreAsync(song, cancellationToken);
+            await _songRepository.MergeSongAsync(new Song
             {
                 Id = songId,
                 UserId = effectiveUserId,
@@ -765,7 +770,7 @@ public sealed class DataExportImportService : IDataExportImportService
             }
         }
 
-        foreach (var theorySkill in package.TheorySkills.Where(s => s.Status == TheoryTopicStatus.Skipped))
+        foreach (var theorySkill in package.TheorySkills.Where(s => s.Status is TheoryTopicStatus.Skipped or TheoryTopicStatus.Completed))
         {
             var existing = await _dbContext.TheorySkills
                 .FirstOrDefaultAsync(s => s.UserId == effectiveUserId && s.TheoryTopicId == theorySkill.TheoryTopicId, cancellationToken);
@@ -776,8 +781,12 @@ public sealed class DataExportImportService : IDataExportImportService
                     Id = theorySkill.Id == Guid.Empty ? Guid.NewGuid() : theorySkill.Id,
                     UserId = effectiveUserId,
                     TheoryTopicId = theorySkill.TheoryTopicId,
-                    Status = TheoryTopicStatus.Skipped
+                    Status = theorySkill.Status
                 });
+            }
+            else if (theorySkill.Status == TheoryTopicStatus.Completed)
+            {
+                existing.Status = TheoryTopicStatus.Completed;
             }
         }
 
@@ -787,48 +796,6 @@ public sealed class DataExportImportService : IDataExportImportService
         }
 
         await _practiceRepository.RecalculateAggregatesAsync(effectiveUserId, cancellationToken);
-
-        // Restore SRS metadata and manual status overrides from backup skills when consistent
-        foreach (var backupChord in package.ChordSkills)
-        {
-            var current = await _dbContext.ChordSkills
-                .FirstOrDefaultAsync(s => s.UserId == effectiveUserId && s.ChordId == backupChord.ChordId, cancellationToken);
-            if (current is not null && current.TotalAttempts == backupChord.TotalAttempts)
-            {
-                current.RepetitionStage = backupChord.RepetitionStage;
-                current.EaseFactor = backupChord.EaseFactor;
-                current.IntervalDays = backupChord.IntervalDays;
-                current.NextReviewAtUtc = backupChord.NextReviewAtUtc;
-            }
-        }
-
-        foreach (var backupTrans in package.ChordTransitionSkills)
-        {
-            var current = await _dbContext.ChordTransitionSkills
-                .FirstOrDefaultAsync(t =>
-                    t.UserId == effectiveUserId &&
-                    t.FromChordId == backupTrans.FromChordId &&
-                    t.ToChordId == backupTrans.ToChordId,
-                    cancellationToken);
-            if (current is not null && current.TotalAttempts == backupTrans.TotalAttempts)
-            {
-                current.RepetitionStage = backupTrans.RepetitionStage;
-                current.EaseFactor = backupTrans.EaseFactor;
-                current.IntervalDays = backupTrans.IntervalDays;
-                current.NextReviewAtUtc = backupTrans.NextReviewAtUtc;
-            }
-        }
-
-        foreach (var backupTheory in package.TheorySkills)
-        {
-            var current = await _dbContext.TheorySkills
-                .FirstOrDefaultAsync(s => s.UserId == effectiveUserId && s.TheoryTopicId == backupTheory.TheoryTopicId, cancellationToken);
-            if (current is not null && current.TotalAttempts == backupTheory.TotalAttempts)
-            {
-                current.RepetitionStage = backupTheory.RepetitionStage;
-                current.NextReviewAtUtc = backupTheory.NextReviewAtUtc;
-            }
-        }
 
         foreach (var backupEx in package.ExerciseProgresses)
         {

@@ -44,169 +44,172 @@
     }
     else
     {
-        <div class="vg-overlay-backdrop @(_showConfigPanel ? null : "vg-hidden")" @onclick="() => _showConfigPanel = false">
-            <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Параметры тренировки переходов" @onclick:stopPropagation="true">
-                <header class="vg-dialog-header">
-                    <h2 class="vg-dialog-title">Режим и параметры</h2>
-                    <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showConfigPanel = false">
-                        <UiIcon Name="close" Size="20" />
-                    </button>
-                </header>
-
-                <div class="vg-chip-group" role="tablist" aria-label="Режим переходов">
-                    @foreach (var mode in s_modes)
-                    {
-                        <button type="button"
-                                role="tab"
-                                class="vg-chip @(_selectedMode == mode.Mode ? "is-selected" : null)"
-                                aria-selected="@(_selectedMode == mode.Mode)"
-                                @onclick="() => SelectModeAsync(mode.Mode)">
-                            @mode.Label
+        @if (_showConfigPanel)
+        {
+            <div class="vg-overlay-backdrop" @onclick="() => _showConfigPanel = false">
+                <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Параметры тренировки переходов" @onclick:stopPropagation="true">
+                    <header class="vg-dialog-header">
+                        <h2 class="vg-dialog-title">Режим и параметры</h2>
+                        <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showConfigPanel = false">
+                            <UiIcon Name="close" Size="20" />
                         </button>
+                    </header>
+
+                    <div class="vg-chip-group" role="tablist" aria-label="Режим переходов">
+                        @foreach (var mode in s_modes)
+                        {
+                            <button type="button"
+                                    role="tab"
+                                    class="vg-chip @(_selectedMode == mode.Mode ? "is-selected" : null)"
+                                    aria-selected="@(_selectedMode == mode.Mode)"
+                                    @onclick="() => SelectModeAsync(mode.Mode)">
+                                @mode.Label
+                            </button>
+                        }
+                    </div>
+
+                    @if (_selectedMode == TransitionTrainerMode.SpecificPair)
+                    {
+                        <div class="vg-pair-config-grid">
+                            <label class="vg-field">
+                                <span class="vg-field-label">Аккорд A</span>
+                                <select class="vg-input" @bind="_pairChordAId">
+                                    @foreach (var chord in _allChords)
+                                    {
+                                        <option value="@chord.Id">@chord.Symbol — @chord.RussianName</option>
+                                    }
+                                </select>
+                            </label>
+
+                            <label class="vg-field">
+                                <span class="vg-field-label">Направление</span>
+                                <select class="vg-input" @bind="_pairDirection">
+                                    <option value="@PairDirectionMode.Alternating">A &harr; B (в обе стороны)</option>
+                                    <option value="@PairDirectionMode.ForwardOnly">Только A &rarr; B</option>
+                                    <option value="@PairDirectionMode.ReverseOnly">Только B &rarr; A</option>
+                                </select>
+                            </label>
+
+                            <label class="vg-field">
+                                <span class="vg-field-label">Аккорд B</span>
+                                <select class="vg-input" @bind="_pairChordBId">
+                                    @foreach (var chord in _allChords)
+                                    {
+                                        <option value="@chord.Id">@chord.Symbol — @chord.RussianName</option>
+                                    }
+                                </select>
+                            </label>
+                        </div>
                     }
-                </div>
-
-                @if (_selectedMode == TransitionTrainerMode.SpecificPair)
-                {
-                    <div class="vg-pair-config-grid">
-                        <label class="vg-field">
-                            <span class="vg-field-label">Аккорд A</span>
-                            <select class="vg-input" @bind="_pairChordAId">
-                                @foreach (var chord in _allChords)
-                                {
-                                    <option value="@chord.Id">@chord.Symbol — @chord.RussianName</option>
-                                }
-                            </select>
-                        </label>
-
-                        <label class="vg-field">
-                            <span class="vg-field-label">Направление</span>
-                            <select class="vg-input" @bind="_pairDirection">
-                                <option value="@PairDirectionMode.Alternating">A &harr; B (в обе стороны)</option>
-                                <option value="@PairDirectionMode.ForwardOnly">Только A &rarr; B</option>
-                                <option value="@PairDirectionMode.ReverseOnly">Только B &rarr; A</option>
-                            </select>
-                        </label>
-
-                        <label class="vg-field">
-                            <span class="vg-field-label">Аккорд B</span>
-                            <select class="vg-input" @bind="_pairChordBId">
-                                @foreach (var chord in _allChords)
-                                {
-                                    <option value="@chord.Id">@chord.Symbol — @chord.RussianName</option>
-                                }
-                            </select>
-                        </label>
-                    </div>
-                }
-                else if (_selectedMode == TransitionTrainerMode.Sequence || _selectedMode == TransitionTrainerMode.MetronomePaced)
-                {
-                    <div class="vg-field">
-                        <span class="vg-field-label">Готовая прогрессия или свой набор аккордов (выбрано @_sequenceChordIds.Count):</span>
-                        <div class="vg-chip-group">
-                            @foreach (var preset in s_sequencePresets)
-                            {
-                                <button type="button"
-                                        class="vg-chip"
-                                        @onclick="() => ApplySequencePreset(preset.ChordIds)">
-                                    @preset.Title
-                                </button>
-                            }
-                        </div>
-                        <div class="vg-chip-group" style="margin-top: 0.45rem;">
-                            @foreach (var chord in _allChords)
-                            {
-                                var inSeq = _sequenceChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
-                                <button type="button"
-                                        class="vg-chip @(inSeq ? "is-selected" : null)"
-                                        @onclick="() => ToggleSequenceChord(chord.Id)">
-                                    @chord.Symbol
-                                </button>
-                            }
-                        </div>
-                    </div>
-                }
-
-                @if (_selectedMode == TransitionTrainerMode.MetronomePaced)
-                {
-                    <div class="vg-metronome-config-row">
+                    else if (_selectedMode == TransitionTrainerMode.Sequence || _selectedMode == TransitionTrainerMode.MetronomePaced)
+                    {
                         <div class="vg-field">
-                            <span class="vg-field-label">Начальный темп (BPM)</span>
-                            <div class="vg-btn-row">
-                                <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(-5)">-5</button>
-                                <strong class="vg-mono vg-bpm-badge">@_configuredBpm BPM</strong>
-                                <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(5)">+5</button>
-                            </div>
-                        </div>
-
-                        <div class="vg-field">
-                            <span class="vg-field-label">Ударов на аккорд</span>
+                            <span class="vg-field-label">Готовая прогрессия или свой набор аккордов (выбрано @_sequenceChordIds.Count):</span>
                             <div class="vg-chip-group">
-                                @foreach (var beats in s_beatsOptions)
+                                @foreach (var preset in s_sequencePresets)
                                 {
                                     <button type="button"
-                                            class="vg-chip @(_beatsPerChord == beats ? "is-selected" : null)"
-                                            @onclick="() => _beatsPerChord = beats">
-                                        @beats
+                                            class="vg-chip"
+                                            @onclick="() => ApplySequencePreset(preset.ChordIds)">
+                                        @preset.Title
+                                    </button>
+                                }
+                            </div>
+                            <div class="vg-chip-group" style="margin-top: 0.45rem;">
+                                @foreach (var chord in _allChords)
+                                {
+                                    var inSeq = _sequenceChordIds.Contains(chord.Id, StringComparer.OrdinalIgnoreCase);
+                                    <button type="button"
+                                            class="vg-chip @(inSeq ? "is-selected" : null)"
+                                            @onclick="() => ToggleSequenceChord(chord.Id)">
+                                        @chord.Symbol
                                     </button>
                                 }
                             </div>
                         </div>
+                    }
 
-                        <label class="vg-toggle-pill">
-                            <input type="checkbox" @bind="_autoAdjustBpm" />
-                            <span>Предлагать смену BPM (&plusmn;5)</span>
-                        </label>
-                    </div>
-                }
+                    @if (_selectedMode == TransitionTrainerMode.MetronomePaced)
+                    {
+                        <div class="vg-metronome-config-row">
+                            <div class="vg-field">
+                                <span class="vg-field-label">Начальный темп (BPM)</span>
+                                <div class="vg-btn-row">
+                                    <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(-5)">-5</button>
+                                    <strong class="vg-mono vg-bpm-badge">@_configuredBpm BPM</strong>
+                                    <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(5)">+5</button>
+                                </div>
+                            </div>
 
-                <div class="vg-verification-row">
-                    <div class="vg-field">
-                        <span class="vg-field-label">Режим распознавания аккорда</span>
-                        <div class="vg-chip-group">
-                            <button type="button"
-                                    class="vg-chip @(_verificationMode == CoreVerificationMode.Fast ? "is-selected" : null)"
-                                    @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Fast)">
-                                Fast (быстрая)
-                            </button>
-                            <button type="button"
-                                    class="vg-chip @(_verificationMode == CoreVerificationMode.Strict ? "is-selected" : null)"
-                                    @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Strict)">
-                                Strict (строгая)
-                            </button>
+                            <div class="vg-field">
+                                <span class="vg-field-label">Ударов на аккорд</span>
+                                <div class="vg-chip-group">
+                                    @foreach (var beats in s_beatsOptions)
+                                    {
+                                        <button type="button"
+                                                class="vg-chip @(_beatsPerChord == beats ? "is-selected" : null)"
+                                                @onclick="() => _beatsPerChord = beats">
+                                            @beats
+                                        </button>
+                                    }
+                                </div>
+                            </div>
+
+                            <label class="vg-toggle-pill">
+                                <input type="checkbox" @bind="_autoAdjustBpm" />
+                                <span>Предлагать смену BPM (&plusmn;5)</span>
+                            </label>
+                        </div>
+                    }
+
+                    <div class="vg-verification-row">
+                        <div class="vg-field">
+                            <span class="vg-field-label">Режим распознавания аккорда</span>
+                            <div class="vg-chip-group">
+                                <button type="button"
+                                        class="vg-chip @(_verificationMode == CoreVerificationMode.Fast ? "is-selected" : null)"
+                                        @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Fast)">
+                                    Fast (быстрая)
+                                </button>
+                                <button type="button"
+                                        class="vg-chip @(_verificationMode == CoreVerificationMode.Strict ? "is-selected" : null)"
+                                        @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Strict)">
+                                    Strict (строгая)
+                                </button>
+                            </div>
+                        </div>
+
+                        <div class="vg-toggles-column">
+                            <label class="vg-toggle-pill">
+                                <input type="checkbox"
+                                       checked="@_arpeggioCheckEnabled"
+                                       @onchange="ToggleArpeggioModeAsync" />
+                                <span>Проверка перебором (6&rarr;1)</span>
+                            </label>
+
+                            @if (AudioBridge.HasAudioInput && !_isManualOnlyInputMode)
+                            {
+                                <button type="button"
+                                        class="vg-btn @(_isAudioListening ? "vg-btn-primary" : null)"
+                                        @onclick="ToggleAudioListeningAsync">
+                                    <UiIcon Name="@(_isAudioListening ? "pause" : "play")" Size="18" />
+                                    <span>@(_isAudioListening ? "Микрофон активен" : "Авто-прослушивание")</span>
+                                </button>
+                            }
+                            else
+                            {
+                                <span class="vg-badge">@(_isManualOnlyInputMode ? "Ручной режим" : "Нет микрофона — вручную")</span>
+                            }
                         </div>
                     </div>
 
-                    <div class="vg-toggles-column">
-                        <label class="vg-toggle-pill">
-                            <input type="checkbox"
-                                   checked="@_arpeggioCheckEnabled"
-                                   @onchange="ToggleArpeggioModeAsync" />
-                            <span>Проверка перебором (6&rarr;1)</span>
-                        </label>
-
-                        @if (AudioBridge.HasAudioInput && !_isManualOnlyInputMode)
-                        {
-                            <button type="button"
-                                    class="vg-btn @(_isAudioListening ? "vg-btn-primary" : null)"
-                                    @onclick="ToggleAudioListeningAsync">
-                                <UiIcon Name="@(_isAudioListening ? "pause" : "play")" Size="18" />
-                                <span>@(_isAudioListening ? "Микрофон активен" : "Авто-прослушивание")</span>
-                            </button>
-                        }
-                        else
-                        {
-                            <span class="vg-badge">@(_isManualOnlyInputMode ? "Ручной режим" : "Нет микрофона — вручную")</span>
-                        }
-                    </div>
-                </div>
-
-                <button type="button" class="vg-btn vg-btn-primary" @onclick="async () => { _showConfigPanel = false; await StartOrResetEngineAsync(); }">
-                    <UiIcon Name="play" Size="18" />
-                    <span>Применить и начать</span>
-                </button>
-            </section>
-        </div>
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="async () => { _showConfigPanel = false; await StartOrResetEngineAsync(); }">
+                        <UiIcon Name="play" Size="18" />
+                        <span>Применить и начать</span>
+                    </button>
+                </section>
+            </div>
+        }
 
         @if (_sessionSummary is not null)
         {
@@ -264,7 +267,11 @@
                     </div>
                 </div>
 
-                <div class="vg-stage-grid">
+                @if (_isAudioListening)
+                {
+                    <LiveLevel Session="_liveSession" />
+                }
+                <div class="vg-stage-grid @_feedbackCssClass" @key="_prompt.CurrentChord.Id">
                     <aside class="vg-stage-side vg-stage-prev">
                         <span class="vg-stage-caption">Предыдущий</span>
                         @if (prev is not null)
@@ -438,7 +445,7 @@
                     </div>
                 }
 
-                <div class="vg-manual-actions">
+                <div class="vg-manual-actions @(_isAudioListening ? "is-compact" : null)">
                     <button type="button"
                             class="vg-btn vg-manual-ok"
                             disabled="@(_isPaused || _isProcessingAttempt)"
@@ -593,17 +600,12 @@
         _activeSongChordIds = await DataAccess.GetActiveSongChordIdsAsync();
 
         var userSettings = await DataAccess.GetUserSettingsAsync();
-        _activeTuning = Tuning.FindById(userSettings.ActiveTuningId);
+        _activeTuning = await DataAccess.ResolveTuningAsync(userSettings.ActiveTuningId);
         _capoFret = userSettings.CapoFret;
         _diagramOrientation = userSettings.DiagramOrientation;
         _dotLabelMode = userSettings.ShowNoteNamesInDiagrams ? ChordDotLabelMode.Notes : ChordDotLabelMode.Fingers;
         _verificationMode = userSettings.DefaultVerificationMode;
         _autoAdjustBpm = userSettings.AutoAdjustBpmInTransitions;
-
-        if (_settingsRepo is not null)
-        {
-            ApplyDeviceSettings(await _settingsRepo.GetDeviceSettingsAsync(_activeUserId));
-        }
 
         if (_settingsRepo is not null)
         {
@@ -795,7 +797,8 @@
             ActiveSongChordIds = _activeSongChordIds
         };
 
-        _engine = new ChordTransitionTrainerEngine(options, _transitionSkills);
+        IReadOnlyList<TransitionSample> history = _chordRepo is null ? [] : await _chordRepo.GetTransitionSamplesAsync(_activeUserId);
+        _engine = new ChordTransitionTrainerEngine(options, _transitionSkills, history);
         _prompt = _engine.GetPromptState();
         _promptStartedTimestamp = Stopwatch.GetTimestamp();
 
@@ -1038,7 +1041,9 @@
             if (_engine.Mode == TransitionTrainerMode.MetronomePaced && _prompt.IsMeasuredTransition)
             {
                 var expectedMs = _prompt.BeatsPerChord * (60000.0 / Math.Max(30, _engine.CurrentBpm));
-                rhythmOffset = (int)Math.Round(elapsedMs - expectedMs);
+                double beatMs = expectedMs / _prompt.BeatsPerChord;
+                double startPhase = _metronomeController?.GetBeatOffsetMs(_promptStartedTimestamp, beatMs) ?? 0;
+                rhythmOffset = (int)Math.Round(elapsedMs + startPhase - expectedMs);
             }
 
             var result = _engine.ProcessDetection(
@@ -1212,14 +1217,19 @@
                 _engine.QueueNextChordInFreeMode(nextChoice.Id);
             }
         }
-        else if (_sequenceChordIds.Count >= 2)
-        {
-            var first = _sequenceChordIds[0];
-            _sequenceChordIds.RemoveAt(0);
-            _sequenceChordIds.Add(first);
-        }
 
-        await StartOrResetEngineAsync();
+        _prompt = _engine.SkipCurrent();
+        _promptStartedTimestamp = Stopwatch.GetTimestamp();
+        _showShapeHint = false;
+        _arpeggioState = null;
+        _stringFeedback = null;
+        _feedbackTitle = "Аккорд пропущен";
+        _feedbackMessage = "Сыграйте новый начальный аккорд.";
+        _feedbackCssClass = "is-neutral";
+        if (_isAudioListening)
+        {
+            await ConfigureAndStartLiveAudioAsync();
+        }
     }
 
     private void ToggleHint() => _showShapeHint = !_showShapeHint;
@@ -1282,7 +1292,16 @@
     };
 
     private static string FormatFingerPositions(IReadOnlyList<StringFretFinger> positions) =>
-        string.Join(", ", positions.Select(p => $"стр.{p.StringNumber} л.{p.Fret} ({p.FingerDisplay})"));
+        string.Join(", ", positions.Select(p => $"{p.StringNumber}-я струна, {p.Fret}-й лад · {FingerName(p.FingerDisplay)}"));
+
+    private static string FingerName(string finger) => finger switch
+    {
+        "1" => "указательный палец",
+        "2" => "средний палец",
+        "3" => "безымянный палец",
+        "4" => "мизинец",
+        _ => finger
+    };
 
     public async ValueTask DisposeAsync()
     {

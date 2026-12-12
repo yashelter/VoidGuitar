@@ -12,7 +12,7 @@ public sealed class SimulatedAudioInputService : IAudioInputService
     private readonly SignalLevelAnalyzer _levelAnalyzer = new();
     private readonly List<AudioDeviceInfo> _devices;
     private readonly Queue<float> _sampleQueue = new();
-    private readonly object _sync = new();
+    private readonly Lock _sync = new();
 
     private CancellationTokenSource? _streamCts;
     private Task? _streamTask;
@@ -100,7 +100,7 @@ public sealed class SimulatedAudioInputService : IAudioInputService
             throw new ArgumentOutOfRangeException(nameof(preferredSampleRate));
         }
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             if (Status == AudioInputStatus.PermissionDenied)
             {
@@ -113,7 +113,7 @@ public sealed class SimulatedAudioInputService : IAudioInputService
                 return Task.CompletedTask;
             }
 
-            SetStatusLocked(AudioInputStatus.Running);
+            Status = AudioInputStatus.Running;
 
             if (_options.RealTimePacing)
             {
@@ -130,7 +130,7 @@ public sealed class SimulatedAudioInputService : IAudioInputService
         CancellationTokenSource? cts;
         Task? loopTask;
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             cts = _streamCts;
             loopTask = _streamTask;
@@ -139,7 +139,7 @@ public sealed class SimulatedAudioInputService : IAudioInputService
 
             if (Status == AudioInputStatus.Running)
             {
-                SetStatusLocked(AudioInputStatus.Stopped);
+                Status = AudioInputStatus.Stopped;
             }
 
             CurrentLevel = SignalLevelMetrics.Silence;
@@ -275,9 +275,9 @@ public sealed class SimulatedAudioInputService : IAudioInputService
     /// </summary>
     public void SimulateStatus(AudioInputStatus status)
     {
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
-            SetStatusLocked(status);
+            Status = status;
         }
     }
 
@@ -371,17 +371,6 @@ public sealed class SimulatedAudioInputService : IAudioInputService
             float normalized = ((_noiseSeed >> 8) & 0xFFFF) / 32768f - 1f;
             destination[i] = normalized * amp;
         }
-    }
-
-    private void SetStatusLocked(AudioInputStatus newStatus)
-    {
-        if (Status == newStatus)
-        {
-            return;
-        }
-
-        Status = newStatus;
-        StatusChanged?.Invoke(newStatus);
     }
 
     public async ValueTask DisposeAsync()

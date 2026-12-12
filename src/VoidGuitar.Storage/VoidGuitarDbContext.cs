@@ -12,6 +12,7 @@ namespace VoidGuitar.Storage;
 /// </summary>
 public sealed class VoidGuitarDbContext : DbContext
 {
+    internal DbSet<DeletedSong> DeletedSongs => Set<DeletedSong>();
     public DbSet<User> Users => Set<User>();
     public DbSet<UserSettings> UserSettings => Set<UserSettings>();
     public DbSet<DeviceSettings> DeviceSettings => Set<DeviceSettings>();
@@ -51,6 +52,7 @@ public sealed class VoidGuitarDbContext : DbContext
         modelBuilder.Ignore<BarreDefinition>();
         modelBuilder.Ignore<ExerciseStep>();
         modelBuilder.Ignore<PracticePlanBlock>();
+        modelBuilder.Entity<SongFile>().Ignore(file => file.Content);
         modelBuilder.Ignore<Tuning>();
 
         ConfigureUsers(modelBuilder);
@@ -396,13 +398,13 @@ public sealed class VoidGuitarDbContext : DbContext
             var hasDomainMutation = entry.State == EntityState.Added || HasNonSyncPropertyModifications(entry);
             if (updatedProp.Metadata.IsShadowProperty())
             {
-                if ((entry.State == EntityState.Modified && hasDomainMutation) ||
+                if ((entry.State == EntityState.Modified && hasDomainMutation && !updatedProp.IsModified) ||
                     (updatedProp.CurrentValue is DateTimeOffset dto && dto == default))
                 {
                     updatedProp.CurrentValue = now;
                 }
             }
-            else if ((entry.State == EntityState.Modified && hasDomainMutation) ||
+            else if ((entry.State == EntityState.Modified && hasDomainMutation && !updatedProp.IsModified) ||
                      (updatedProp.CurrentValue is DateTimeOffset clrDto && clrDto == default))
             {
                 updatedProp.CurrentValue = now;

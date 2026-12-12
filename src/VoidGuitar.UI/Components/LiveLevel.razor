@@ -1,0 +1,50 @@
+@using System.Diagnostics
+@using VoidGuitar.Audio
+@using VoidGuitar.Audio.Abstractions
+@implements IDisposable
+
+@if (Session is not null)
+{
+    <meter class="vg-live-meter" aria-label="Уровень микрофона, дБ" min="-90" max="0" low="@Session.NoiseCalibrator.NoiseGateDb"
+           high="-3" optimum="-6" value="@Session.LatestLevel.RmsDb"></meter>
+}
+
+@code {
+    [Parameter] public LiveAudioAnalysisSession? Session { get; set; }
+    private LiveAudioAnalysisSession? _subscribed;
+    private long _lastDraw;
+    private const int REDRAW_INTERVAL_MS = 60;
+
+    protected override void OnParametersSet()
+    {
+        if (_subscribed == Session)
+        {
+            return;
+        }
+
+        Dispose();
+        _subscribed = Session;
+        if (_subscribed is not null)
+        {
+            _subscribed.LevelUpdated += OnLevel;
+        }
+    }
+
+    private void OnLevel(SignalLevelMetrics level)
+    {
+        if (Stopwatch.GetElapsedTime(_lastDraw).TotalMilliseconds >= REDRAW_INTERVAL_MS)
+        {
+            _lastDraw = Stopwatch.GetTimestamp();
+            _ = InvokeAsync(StateHasChanged);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_subscribed is not null)
+        {
+            _subscribed.LevelUpdated -= OnLevel;
+            _subscribed = null;
+        }
+    }
+}

@@ -1,8 +1,8 @@
 # Инструкции для ИИ-агентов (VoidGuitar)
 
 ## Документация проекта
-- **Дорожная карта и задачи для агентов:** [ROADMAP.md](file:///c:/Users/yashelter/Desktop/Void_Gutar/ROADMAP.md)
-- **Полное техническое задание (ТЗ):** [docs/SPECIFICATION.md](file:///c:/Users/yashelter/Desktop/Void_Gutar/docs/SPECIFICATION.md)
+- **Дорожная карта и задачи для агентов:** [ROADMAP.md](ROADMAP.md)
+- **Полное техническое задание (ТЗ):** [docs/SPECIFICATION.md](docs/SPECIFICATION.md)
 
 ## Технологический стек
 - **Платформа:** `.NET 10.0` (`C# 13`)
@@ -20,4 +20,4 @@
 5. **Детерминированное тестирование аудио:** Любой алгоритм DSP (тюнер `YIN`, детектор атаки `Onset`, распознавание аккордов `Chroma`, сэмпл-точный метроном) должен покрываться быстрыми unit-тестами в `VoidGuitar.Audio.Tests` с использованием синтезатора сигнала `GuitarSignalSynthesizer`.
 6. **Zero-Allocation в горячем аудио-цикле:** В обработчиках аудиопотока используйте `Span<float>`, `ReadOnlySpan<float>` и `ArrayPool<float>.Shared`.
 7. **Фокус на функциональность (этапы T0/T1):** Сейчас дизайн вторичен, главное — рабочая функциональность, корректная логика и удобная мобильная адаптация UI (работа одной рукой, крупная читаемость).
-8. **Критерий закрытия задачи:** Задача `TX.Y` в [ROADMAP.md](file:///c:/Users/yashelter/Desktop/Void_Gutar/ROADMAP.md) помечается `[x]` только после того, как `dotnet build VoidGuitar.slnx` и `dotnet test VoidGuitar.slnx` проходят без ошибок.
+8. **Критерий закрытия задачи:** Задача `TX.Y` в [ROADMAP.md](ROADMAP.md) помечается `[x]` только после того, как `dotnet build VoidGuitar.slnx` и `dotnet test VoidGuitar.slnx` проходят без ошибок.

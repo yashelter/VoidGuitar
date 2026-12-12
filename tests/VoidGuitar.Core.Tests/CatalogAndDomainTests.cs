@@ -15,6 +15,14 @@ public class CatalogAndDomainTests
     ];
 
     [Fact]
+    public void GermanNoteNames_MapToBAndBMinor()
+    {
+        Assert.True(NoteNameHelper.TryParsePitchClass("H", out PitchClass note));
+        Assert.Equal(PitchClass.B, note);
+        Assert.Equal("Bm", DefaultChordCatalog.FindBySymbol("Hm")?.Id);
+    }
+
+    [Fact]
     public void DomainEntities_All18EntitiesCanBeInstantiated()
     {
         var user = new User { Id = Guid.NewGuid(), DisplayName = "Tester" };

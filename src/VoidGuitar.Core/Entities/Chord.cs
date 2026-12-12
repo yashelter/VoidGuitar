@@ -8,6 +8,8 @@ namespace VoidGuitar.Core.Entities;
 /// </summary>
 public sealed class Chord
 {
+    public DateTimeOffset UpdatedAtUtc { get; set; }
+    public Guid? UserId { get; set; }
     public string Id { get; set; } = string.Empty;
     public string Symbol { get; set; } = string.Empty;
     public string RussianName { get; set; } = string.Empty;

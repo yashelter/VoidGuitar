@@ -516,20 +516,16 @@ public sealed class PracticeRepository : IPracticeRepository
             var key = (attempt.UserId, fromId, toId);
             if (transitionTimesCache is null || !transitionTimesCache.TryGetValue(key, out var validTimes))
             {
-                var priorAttempts = await _dbContext.PracticeAttempts
+                validTimes = await _dbContext.PracticeAttempts
                     .AsNoTracking()
                     .Where(a =>
                         a.UserId == attempt.UserId &&
                         a.FromChordId == fromId &&
                         a.ToChordId == toId &&
                         a.Outcome == AttemptOutcome.Correct)
+                    .Select(a => a.TransitionTimeMs > 0 ? a.TransitionTimeMs.Value : a.ResponseTimeMs)
+                    .Where(ms => ms > 0)
                     .ToListAsync(cancellationToken);
-
-                validTimes = priorAttempts
-                    .Select(SkillAggregateCalculator.ResolveTransitionTimeMs)
-                    .Where(ms => ms is > 0)
-                    .Select(ms => ms!.Value)
-                    .ToList();
 
                 if (transitionTimesCache is not null)
                 {
@@ -778,7 +774,7 @@ public sealed class PracticeRepository : IPracticeRepository
 
         foreach (var row in existingRows)
         {
-            if (row.TotalAttempts == 0 && row.Status != TheoryTopicStatus.Skipped)
+            if (row.TotalAttempts == 0 && row.Status is not (TheoryTopicStatus.Skipped or TheoryTopicStatus.Completed))
             {
                 _dbContext.TheorySkills.Remove(row);
             }

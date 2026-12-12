@@ -23,6 +23,8 @@ public interface IChordCatalogRepository
     Task<ChordSkill?> GetSkillAsync(Guid userId, string chordId, CancellationToken cancellationToken = default);
     Task UpsertSkillAsync(ChordSkill skill, CancellationToken cancellationToken = default);
 
+    Task<IReadOnlyList<TransitionSample>> GetTransitionSamplesAsync(Guid userId, CancellationToken cancellationToken = default);
+
     Task<IReadOnlyList<ChordTransitionSkill>> GetTransitionSkillsAsync(Guid userId, CancellationToken cancellationToken = default);
     Task<ChordTransitionSkill?> GetTransitionSkillAsync(
         Guid userId,

@@ -124,6 +124,42 @@ public sealed class GitHubReleaseClientTests
         Assert.False(File.Exists(path + ".download"));
     }
 
+    [Fact]
+    public async Task CheckAsync_ReusesCachedReleaseOnNotModifiedAsync()
+    {
+        const string SUFFIX = GitHubReleaseClient.ANDROID_ASSET_SUFFIX;
+        using HttpClient http = new(new ConditionalHandler());
+        GitHubReleaseClient client = new(http, new AppUpdateOptions(REPOSITORY, CURRENT_VERSION, SUFFIX));
+        AvailableAppUpdate? update = await client.CheckAsync(CancellationToken.None);
+        Assert.NotNull(update);
+        Assert.Same(update, await client.CheckAsync(CancellationToken.None));
+    }
+
+    private sealed class ConditionalHandler : HttpMessageHandler
+    {
+        private const string TAG = "\"stable\"";
+        private bool _sent;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            if (_sent)
+            {
+                Assert.Equal(TAG, Assert.Single(request.Headers.IfNoneMatch).Tag);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotModified));
+            }
+
+            _sent = true;
+            object[] releases = [Release("v1.1.0", GitHubReleaseClient.ANDROID_ASSET_SUFFIX)];
+            HttpResponseMessage response = new(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(releases))
+            };
+            response.Headers.ETag = new System.Net.Http.Headers.EntityTagHeaderValue(TAG);
+            return Task.FromResult(response);
+        }
+    }
+
     private static object Release(string tag, string suffix, bool draft = false, bool prerelease = false,
         bool withAsset = true, string urlRepository = REPOSITORY)
     {

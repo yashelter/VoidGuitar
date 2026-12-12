@@ -147,7 +147,7 @@
              aria-valuemin="0"
              aria-valuemax="@active.RecommendedDurationSeconds">
             <div class="vg-timer-bar-fill"
-                 style="width: @durationRatio.ToString("0.#", CultureInfo.InvariantCulture)%;"></div>
+                 style="transform: scaleX(calc(@durationRatio.ToString("0.#", CultureInfo.InvariantCulture) / 100));"></div>
         </div>
 
         <div class="vg-exercise-player-body vg-scroll-y">
@@ -198,7 +198,7 @@
                             if (chord is not null)
                             {
                                 <div class="vg-exercise-chord-box">
-                                    <ChordDiagramSvg Chord="chord" ShowTitle="true" />
+                                    <ChordDiagramSvg Tuning="_activeTuning" Chord="chord" ShowTitle="true" />
                                 </div>
                             }
                             else
@@ -211,7 +211,7 @@
 
                 @if (hasFretboardSteps)
                 {
-                    <InteractiveFretboardSvg StartFret="@startFret"
+                    <InteractiveFretboardSvg Tuning="_activeTuning" StartFret="@startFret"
                                            EndFret="@endFret"
                                            Interactive="false"
                                            Markers="@fretboardMarkers" />
@@ -338,6 +338,7 @@
     ];
 
     [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
+    private Tuning _activeTuning = Tuning.Standard;
     [Inject] private TrainingAudioSessionBridge AudioBridge { get; set; } = default!;
     [Inject] private IServiceProvider Services { get; set; } = default!;
 
@@ -394,6 +395,7 @@
         }
 
         _activeUserId = await DataAccess.EnsureInitializedAsync();
+        _activeTuning = await DataAccess.ResolveTuningAsync((await DataAccess.GetUserSettingsAsync()).ActiveTuningId);
         _allExercises = await DataAccess.GetExercisesAsync();
         await ReloadProgressMapAsync();
         _isLoading = false;
@@ -560,7 +562,7 @@
     {
         if (chord.PrimaryShape is not null)
         {
-            await AudioBridge.PreviewChordShapeAsync(chord, chord.PrimaryShape);
+            await AudioBridge.PreviewChordShapeAsync(chord, chord.PrimaryShape, _activeTuning);
         }
     }
 
@@ -583,7 +585,7 @@
             var chord = DefaultChordCatalog.FindBySymbol(step.ChordSymbol);
             if (chord?.PrimaryShape is not null)
             {
-                await AudioBridge.PreviewChordShapeAsync(chord, chord.PrimaryShape);
+                await AudioBridge.PreviewChordShapeAsync(chord, chord.PrimaryShape, _activeTuning);
             }
 
             return;
@@ -591,7 +593,7 @@
 
         if (!step.IsMuted && step.StringNumber is >= 1 and <= 6 && step.Fret >= 0)
         {
-            var hz = Tuning.Standard.GetFrequencyHz(step.StringNumber, step.Fret);
+            var hz = _activeTuning.GetFrequencyHz(step.StringNumber, step.Fret);
             await AudioBridge.PreviewNoteHzAsync(hz);
         }
     }
@@ -888,7 +890,7 @@
         .Distinct(StringComparer.OrdinalIgnoreCase)
         .ToArray();
 
-    private static IReadOnlyList<double> BuildPreviewFrequencies(Exercise exercise)
+    private IReadOnlyList<double> BuildPreviewFrequencies(Exercise exercise)
     {
         var list = new List<double>();
         foreach (var step in exercise.Steps)
@@ -900,7 +902,7 @@
 
             if (step.StringNumber is >= 1 and <= 6 && step.Fret >= 0)
             {
-                list.Add(Tuning.Standard.GetFrequencyHz(step.StringNumber, step.Fret));
+                list.Add(_activeTuning.GetFrequencyHz(step.StringNumber, step.Fret));
                 continue;
             }
 
@@ -910,7 +912,7 @@
                 var shape = chord?.PrimaryShape;
                 if (shape is not null)
                 {
-                    var chordFreqs = shape.GetFrequenciesHz(Tuning.Standard);
+                    var chordFreqs = shape.GetFrequenciesHz(_activeTuning);
                     if (chordFreqs.Count > 0)
                     {
                         list.Add(chordFreqs[0]);

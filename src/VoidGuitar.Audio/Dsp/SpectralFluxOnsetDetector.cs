@@ -150,7 +150,7 @@ public sealed class SpectralFluxOnsetDetector
                 long hopEndSample = baseSample + i + 1;
                 long hopStartSample = hopEndSample - HopSize;
 
-                OnsetDetectionResult hopResult = EvaluateHop(sampleRate, hopStartSample, gateDb);
+                OnsetDetectionResult hopResult = EvaluateHop(sampleRate, hopStartSample, gateDb, samples.Length - i - 1);
                 if (hopResult.SpectralFlux > maxFlux)
                 {
                     maxFlux = hopResult.SpectralFlux;
@@ -178,7 +178,7 @@ public sealed class SpectralFluxOnsetDetector
         return new OnsetDetectionResult(anyOnset, anyBlanked, maxFlux, lastThreshold, maxRmsDb, detectedSamplePos);
     }
 
-    private OnsetDetectionResult EvaluateHop(int sampleRate, long hopStartSample, float gateDb)
+    private OnsetDetectionResult EvaluateHop(int sampleRate, long hopStartSample, float gateDb, int remainingSamples)
     {
         float[] window = _windowBuffer;
         float[] magnitudes = _magnitudeBuffer;
@@ -240,7 +240,7 @@ public sealed class SpectralFluxOnsetDetector
         float threshold = ComputeAdaptiveThreshold();
         PushFluxHistory(flux);
 
-        bool isBlanked = BlankingWindow is not null && BlankingWindow.IsBlanked(hopStartSample, HopSize, sampleRate);
+        bool isBlanked = BlankingWindow is not null && BlankingWindow.IsInputBlanked(hopStartSample, HopSize, sampleRate, remainingSamples);
         long cooldownSamples = (long)Math.Round(AntiRetriggerMs * sampleRate / 1000.0);
         bool inCooldown = (hopStartSample - _lastOnsetSample) < cooldownSamples;
 

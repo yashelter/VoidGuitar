@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using VoidGuitar.Core.Catalogs;
 using VoidGuitar.Core.Entities;
+using VoidGuitar.Core.Music;
 using VoidGuitar.Core.Enums;
 using VoidGuitar.Storage;
 using VoidGuitar.Storage.Repositories;
@@ -72,6 +73,18 @@ public sealed class UiDataAccessService
         {
             _initLock.Release();
         }
+    }
+
+    public async Task<Tuning> ResolveTuningAsync(string? id, CancellationToken cancellationToken = default)
+    {
+        if (_settingsRepo is not null && id?.StartsWith("custom-", StringComparison.OrdinalIgnoreCase) == true)
+        {
+            Guid userId = await EnsureInitializedAsync(cancellationToken);
+            IReadOnlyList<Tuning> tunings = await _settingsRepo.GetCustomTuningsAsync(userId, cancellationToken);
+            return tunings.FirstOrDefault(tuning => tuning.Id == id) ?? Tuning.Standard;
+        }
+
+        return Tuning.FindById(id);
     }
 
     public async Task<UserSettings> GetUserSettingsAsync(CancellationToken cancellationToken = default)

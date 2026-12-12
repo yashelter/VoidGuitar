@@ -387,7 +387,7 @@ public sealed class AcceptanceCriteriaTests : IAsyncLifetime
         };
 
         var summaryBuilder = new DailyWorkoutSummaryBuilder();
-        var summary = summaryBuilder.Build(plan, sessionAttempts, historicalAttempts: []);
+        var summary = summaryBuilder.Build(plan, sessionAttempts, historicalAttempts: [], activeDurationSeconds: 20 * 60);
         Assert.Equal(20, summary.ActualDurationMinutes);
         Assert.Equal(100.0, summary.OverallAccuracyPercent);
 

@@ -78,7 +78,7 @@
                     <UiIcon Name="metronome" Size="18" />
                     <span class="vg-tool-btn-short" aria-hidden="true">М</span>
                     <span class="vg-tool-btn-label">Метроном</span>
-                    <span class="vg-tool-btn-bpm">@_overlayState.MetronomeBpm</span>
+                    <span @key="_overlayState.MetronomeCurrentBeat" class="vg-tool-btn-bpm">@_overlayState.MetronomeBpm</span>
                     <kbd class="vg-kbd-badge" aria-hidden="true">M</kbd>
                 </button>
 
@@ -204,6 +204,7 @@
     [Inject] private NavigationManager NavigationManager { get; set; } = default!;
     [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
 
+    private UiDataAccessService DataAccess => Services.GetService<UiDataAccessService>() ?? new UiDataAccessService(Services);
     private ThemeState _themeState = default!;
     private ShellOverlayState _overlayState = default!;
     private ThemeJsInterop _themeJs = default!;
@@ -352,7 +353,7 @@
 
         try
         {
-            _deviceSettings = await _settingsRepo.GetDeviceSettingsAsync(StorageDefaults.DefaultLocalUserId);
+            _deviceSettings = await _settingsRepo.GetDeviceSettingsAsync(await DataAccess.EnsureInitializedAsync());
         }
         catch
         {
@@ -366,6 +367,14 @@
     {
         _themeState.CycleTheme();
         await _themeJs.ApplyThemeAsync(_themeState.Mode);
+        UserSettings settings = await DataAccess.GetUserSettingsAsync();
+        settings.Theme = _themeState.Mode switch
+        {
+            ThemeMode.Light => ThemePreference.Light,
+            ThemeMode.Dark => ThemePreference.Dark,
+            _ => ThemePreference.System
+        };
+        await DataAccess.SaveUserSettingsAsync(settings);
     }
 
     private void HandleSheetKeyDown(KeyboardEventArgs args)

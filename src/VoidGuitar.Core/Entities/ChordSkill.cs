@@ -39,6 +39,18 @@ public sealed class ChordSkill
     public DateTimeOffset? LastPracticedAtUtc { get; set; }
     public DateTimeOffset? NextReviewAtUtc { get; set; }
 
+    public DateTimeOffset? MasteredAtUtc { get; set; }
+
+    public void TrackMastery(DateTimeOffset now)
+    {
+        const double MASTERY_THRESHOLD = 0.70;
+        const int LEARNED_STAGE = 2;
+        if (OverallMastery >= MASTERY_THRESHOLD || RepetitionStage >= LEARNED_STAGE)
+        {
+            MasteredAtUtc ??= now;
+        }
+    }
+
     public double OverallMastery =>
         (SymbolKnowledge + RussianNameKnowledge + ShapeRecognition + ShapeRecall + AudioExecution) / 5.0;
 }

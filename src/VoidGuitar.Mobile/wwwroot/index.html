@@ -2,9 +2,16 @@
 <html lang="ru">
 <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>VoidGuitar</title>
     <base href="/" />
+    <style>
+        html, body { background: #f6f8fc; }
+        html[data-theme="dark"], html[data-theme="dark"] body { background: #111827; }
+        @media (prefers-color-scheme: dark) {
+            html:not([data-theme="light"]), html:not([data-theme="light"]) body { background: #111827; }
+        }
+    </style>
     <script>
         (function () {
             try {

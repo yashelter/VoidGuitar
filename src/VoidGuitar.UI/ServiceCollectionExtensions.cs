@@ -30,10 +30,13 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ShellOverlayState>();
         services.AddScoped<ThemeJsInterop>();
         services.AddSingleton<ITablatureParserService, AlphaTabParserService>();
-        services.AddSingleton(_ => new SongsterrApiClient());
+        services.TryAddSingleton(new SongsterrEndpoints());
+        services.AddSingleton(provider => new SongsterrApiClient(endpoints: provider.GetRequiredService<SongsterrEndpoints>()));
         services.AddSingleton<SongsterrToAlphaTabScoreMapper>();
         services.AddSingleton<ISongsterrImportService, SongsterrImportService>();
+        services.AddSingleton<AudioInputCoordinator>();
         services.AddScoped<MetronomeUiController>();
+        services.AddScoped(provider => provider.GetRequiredService<MetronomeUiController>().Coordinator);
         services.AddScoped<TunerUiController>();
         services.AddScoped<AudioDiagnosticsController>();
         services.AddScoped<TrainingAudioSessionBridge>();

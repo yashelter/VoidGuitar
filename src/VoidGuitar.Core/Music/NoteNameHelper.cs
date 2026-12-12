@@ -45,7 +45,7 @@ public static class NoteNameHelper
         ["A"] = PitchClass.A, ["Ля"] = PitchClass.A,
         ["A#"] = PitchClass.ASharp, ["A♯"] = PitchClass.ASharp, ["Ля-диез"] = PitchClass.ASharp, ["Ля диез"] = PitchClass.ASharp,
         ["Bb"] = PitchClass.ASharp, ["B♭"] = PitchClass.ASharp, ["Си-бемоль"] = PitchClass.ASharp, ["Си бемоль"] = PitchClass.ASharp,
-        ["B"] = PitchClass.B, ["Си"] = PitchClass.B
+        ["H"] = PitchClass.B, ["B"] = PitchClass.B, ["Си"] = PitchClass.B
     };
 
     /// <summary>

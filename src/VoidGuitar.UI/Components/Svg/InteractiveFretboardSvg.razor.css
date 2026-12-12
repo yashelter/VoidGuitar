@@ -13,6 +13,7 @@
 }
 
 .vg-fretboard-svg {
+    min-width: 580px;
     display: block;
     width: 100%;
     height: auto;
@@ -84,8 +85,10 @@
     fill: transparent;
 }
 
-.vg-fb-cell.is-clickable:hover .vg-fb-hitbox {
-    fill: var(--vg-accent-soft);
+@media (hover: hover) {
+    .vg-fb-cell.is-clickable:hover .vg-fb-hitbox {
+        fill: var(--vg-accent-soft);
+    }
 }
 
 .vg-fb-cell.is-clickable:focus-visible {

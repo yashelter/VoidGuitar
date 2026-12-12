@@ -173,7 +173,7 @@ public sealed class IosAudioInputService : IAudioInputService
             return;
         }
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -203,7 +203,7 @@ public sealed class IosAudioInputService : IAudioInputService
             if (busFormat.ChannelCount == 0 || busFormat.SampleRate <= 0)
             {
                 engine.Dispose();
-                SetStatusLocked(AudioInputStatus.DeviceDisconnected);
+                Status = AudioInputStatus.DeviceDisconnected;
                 return;
             }
 
@@ -235,12 +235,12 @@ public sealed class IosAudioInputService : IAudioInputService
 
                 _tapInstalled = false;
                 engine.Dispose();
-                SetStatusLocked(AudioInputStatus.Faulted);
+                Status = AudioInputStatus.Faulted;
                 return;
             }
 
             _engine = engine;
-            SetStatusLocked(AudioInputStatus.Running);
+            Status = AudioInputStatus.Running;
         }
     }
 
@@ -255,7 +255,7 @@ public sealed class IosAudioInputService : IAudioInputService
         AVAudioEngine? engine;
         bool removeTap;
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             engine = _engine;
             removeTap = _tapInstalled;
@@ -265,7 +265,7 @@ public sealed class IosAudioInputService : IAudioInputService
 
             if (Status == AudioInputStatus.Running || targetStatus != AudioInputStatus.Stopped)
             {
-                SetStatusLocked(targetStatus);
+                Status = targetStatus;
             }
         }
 
@@ -425,7 +425,7 @@ public sealed class IosAudioInputService : IAudioInputService
     {
         session.SetCategory(
             AVAudioSessionCategory.PlayAndRecord,
-            AVAudioSessionCategoryOptions.DefaultToSpeaker | AVAudioSessionCategoryOptions.AllowBluetooth,
+            AVAudioSessionCategoryOptions.DefaultToSpeaker | AVAudioSessionCategoryOptions.AllowBluetoothA2DP,
             out _);
         session.SetMode(AVAudioSessionMode.Measurement, out _);
         session.SetPreferredSampleRate(preferredSampleRate, out _);
@@ -469,17 +469,6 @@ public sealed class IosAudioInputService : IAudioInputService
         }
 
         return AudioDeviceKind.Microphone;
-    }
-
-    private void SetStatusLocked(AudioInputStatus newStatus)
-    {
-        if (Status == newStatus)
-        {
-            return;
-        }
-
-        Status = newStatus;
-        StatusChanged?.Invoke(newStatus);
     }
 
     public async ValueTask DisposeAsync()

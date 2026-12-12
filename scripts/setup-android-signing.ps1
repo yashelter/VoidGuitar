@@ -40,7 +40,6 @@ if ($hasBackup) {
     ConvertTo-SecureString $password -AsPlainText -Force | Export-Clixml -LiteralPath $passwordPath
 }
 $env:VOIDGUITAR_KEYSTORE_PASS = $password
-$uploaded = $false
 try {
     if (!$hasBackup) {
         & $keytoolPath -genkeypair -keystore $keystorePath -alias voidguitar -keyalg RSA -keysize 2048 -validity 10000 `
@@ -58,12 +57,9 @@ try {
         $values[$name] | & gh secret set $name --repo $Repository
         if ($LASTEXITCODE -ne 0) { throw "Failed to upload GitHub secret: $name" }
     }
-    $uploaded = $true
+    Write-Host "Локальная копия сохранена в $keystorePath и $passwordPath. Сохраните ключ и пароль в защищённом резервном хранилище."
     Write-Host 'Постоянный ключ подписи Android загружен в GitHub Secrets.'
 }
 finally {
     $env:VOIDGUITAR_KEYSTORE_PASS = $null
-    if ($uploaded) {
-        Remove-Item -LiteralPath $keystorePath, $passwordPath -Force
-    }
 }

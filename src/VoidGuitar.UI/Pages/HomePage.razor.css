@@ -14,14 +14,14 @@
 }
 
 .vg-home-srs-due {
-    color: var(--vg-warning);
+    color: var(--vg-warning-text);
     font-weight: 700;
 }
 
 .vg-workout-shell {
     flex: 1 1 auto;
     min-height: 0;
-    overflow: hidden;
+    overflow-y: auto;
     padding: 0.85rem 1rem;
     gap: 0.65rem;
 }
@@ -48,13 +48,15 @@
     white-space: nowrap;
 }
 
-.vg-home-dur-btn:hover {
-    color: var(--vg-text);
+@media (hover: hover) {
+    .vg-home-dur-btn:hover {
+        color: var(--vg-text);
+    }
 }
 
 .vg-home-dur-btn.is-selected {
     background-color: var(--vg-surface);
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
     box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
 }
 
@@ -142,9 +144,11 @@
     border-radius: var(--vg-radius-sm);
 }
 
-.vg-home-sec-link:hover {
-    color: var(--vg-accent);
-    background-color: var(--vg-surface-subtle);
+@media (hover: hover) {
+    .vg-home-sec-link:hover {
+        color: var(--vg-accent-text);
+        background-color: var(--vg-surface-subtle);
+    }
 }
 
 .vg-runner-step-pills {
@@ -241,11 +245,6 @@
     gap: 0.6rem;
 }
 
-.vg-runner-step-pills {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.4rem;
-}
 
 .vg-chip.is-done {
     border-color: var(--vg-success);
@@ -269,7 +268,8 @@
 .vg-progress-fill {
     height: 100%;
     background-color: var(--vg-accent);
-    transition: width 0.25s linear;
+    transform-origin: left center;
+    transition: transform 0.25s linear;
 }
 
 .vg-runner-stage {
@@ -362,9 +362,11 @@
     transition: background-color 0.14s ease, border-color 0.14s ease;
 }
 
-.vg-quick-tile:hover {
-    background-color: var(--vg-surface-hover);
-    border-color: var(--vg-border-strong);
+@media (hover: hover) {
+    .vg-quick-tile:hover {
+        background-color: var(--vg-surface-hover);
+        border-color: var(--vg-border-strong);
+    }
 }
 
 @media (min-width: 960px) {

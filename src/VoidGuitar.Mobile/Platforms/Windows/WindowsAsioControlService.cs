@@ -54,14 +54,14 @@ public sealed class WindowsAsioControlService : IAsioControlService
 
         try
         {
-            if (_inputService.TryShowActiveAsioControlPanel(driverName))
+            if (await _inputService.TryShowActiveAsioControlPanelAsync(driverName, cancellationToken))
             {
                 return true;
             }
 
             return await _asioSta.InvokeAsync(() =>
             {
-                using var asio = new AsioOut(driverName);
+                using AsioOut asio = new(driverName);
                 asio.ShowControlPanel();
                 return true;
             }, cancellationToken);

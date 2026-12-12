@@ -70,7 +70,14 @@ public sealed class SongRepository : ISongRepository
         return song;
     }
 
-    public async Task<Song> UpsertSongAsync(Song song, CancellationToken cancellationToken = default)
+    public Task<Song> UpsertSongAsync(Song song, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(song);
+        song.UpdatedAtUtc = DateTimeOffset.UtcNow;
+        return MergeSongAsync(song, cancellationToken);
+    }
+
+    public async Task<Song> MergeSongAsync(Song song, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(song);
 
@@ -84,7 +91,10 @@ public sealed class SongRepository : ISongRepository
         {
             song.CreatedAtUtc = now;
         }
-        song.UpdatedAtUtc = now;
+        if (song.UpdatedAtUtc == default)
+        {
+            song.UpdatedAtUtc = now;
+        }
 
         foreach (var file in song.Files)
         {
@@ -116,6 +126,15 @@ public sealed class SongRepository : ISongRepository
             return song;
         }
 
+        if (existing.UserId != song.UserId)
+        {
+            throw new InvalidDataException("Song belongs to another user.");
+        }
+        if (existing.UpdatedAtUtc > song.UpdatedAtUtc)
+        {
+            return existing;
+        }
+
         existing.Title = song.Title;
         existing.Artist = song.Artist;
         existing.Genre = song.Genre;
@@ -130,7 +149,7 @@ public sealed class SongRepository : ISongRepository
         existing.Notes = song.Notes;
         existing.ExternalUrl = song.ExternalUrl;
         existing.IsBuiltInDemo = song.IsBuiltInDemo;
-        existing.UpdatedAtUtc = now;
+        existing.UpdatedAtUtc = song.UpdatedAtUtc;
 
         SyncChildFiles(existing, song.Files);
         SyncChildSections(existing, song.Sections);
@@ -165,7 +184,13 @@ public sealed class SongRepository : ISongRepository
         return true;
     }
 
-    public async Task<bool> DeleteSongAsync(Guid songId, CancellationToken cancellationToken = default)
+    public Task<bool> DeleteSongAsync(Guid songId, CancellationToken cancellationToken = default) =>
+        DeleteSongAsync(null, songId, cancellationToken);
+
+    public Task<bool> ApplyRemoteDeletionAsync(Guid userId, Guid songId, CancellationToken cancellationToken = default) =>
+        DeleteSongAsync(userId, songId, cancellationToken);
+
+    private async Task<bool> DeleteSongAsync(Guid? remoteUserId, Guid songId, CancellationToken cancellationToken)
     {
         var song = await _dbContext.Songs.FirstOrDefaultAsync(s => s.Id == songId, cancellationToken);
         if (song is null)
@@ -173,6 +198,14 @@ public sealed class SongRepository : ISongRepository
             return false;
         }
 
+        if (remoteUserId.HasValue && song.UserId != remoteUserId)
+        {
+            return false;
+        }
+        if (!remoteUserId.HasValue)
+        {
+            _dbContext.DeletedSongs.Add(new DeletedSong { Id = song.Id, UserId = song.UserId });
+        }
         _dbContext.Songs.Remove(song);
 
         var progressRows = await _dbContext.SongProgresses
@@ -196,6 +229,7 @@ public sealed class SongRepository : ISongRepository
             section.Id = Guid.NewGuid();
         }
 
+        await TouchSongAsync(section.SongId, cancellationToken);
         var existing = await _dbContext.SongSections
             .FirstOrDefaultAsync(s => s.Id == section.Id, cancellationToken);
 
@@ -230,6 +264,7 @@ public sealed class SongRepository : ISongRepository
             return false;
         }
 
+        await TouchSongAsync(existing.SongId, cancellationToken);
         _dbContext.SongSections.Remove(existing);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return true;
@@ -249,9 +284,16 @@ public sealed class SongRepository : ISongRepository
             file.ImportedAtUtc = DateTimeOffset.UtcNow;
         }
 
+        await TouchSongAsync(file.SongId, cancellationToken);
         _dbContext.SongFiles.Add(file);
         await _dbContext.SaveChangesAsync(cancellationToken);
         return file;
+    }
+
+    private async Task TouchSongAsync(Guid songId, CancellationToken cancellationToken)
+    {
+        Song song = await _dbContext.Songs.SingleAsync(row => row.Id == songId, cancellationToken);
+        song.UpdatedAtUtc = DateTimeOffset.UtcNow;
     }
 
     public async Task<IReadOnlyList<SongProgress>> GetProgressListAsync(
@@ -318,7 +360,10 @@ public sealed class SongRepository : ISongRepository
             {
                 current.FileName = file.FileName;
                 current.FileExtension = file.FileExtension;
-                current.StoragePath = file.StoragePath;
+                if (!string.IsNullOrEmpty(file.StoragePath))
+                {
+                    current.StoragePath = file.StoragePath;
+                }
                 current.FileSizeBytes = file.FileSizeBytes;
                 current.ContentHashSha256 = file.ContentHashSha256;
                 current.DetectedTempoBpm = file.DetectedTempoBpm;

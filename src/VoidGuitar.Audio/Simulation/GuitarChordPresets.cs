@@ -1,3 +1,5 @@
+using VoidGuitar.Core.Catalogs;
+
 namespace VoidGuitar.Audio;
 
 /// <summary>
@@ -6,30 +8,9 @@ namespace VoidGuitar.Audio;
 public static class GuitarChordPresets
 {
     private static readonly Dictionary<string, int[]> StandardVoicings =
-        new(StringComparer.OrdinalIgnoreCase)
-        {
-            ["C"] = [-1, 3, 2, 0, 1, 0],
-            ["D"] = [-1, -1, 0, 2, 3, 2],
-            ["Dm"] = [-1, -1, 0, 2, 3, 1],
-            ["E"] = [0, 2, 2, 1, 0, 0],
-            ["Em"] = [0, 2, 2, 0, 0, 0],
-            ["F"] = [1, 3, 3, 2, 1, 1],
-            ["G"] = [3, 2, 0, 0, 0, 3],
-            ["A"] = [-1, 0, 2, 2, 2, 0],
-            ["Am"] = [-1, 0, 2, 2, 1, 0],
-            ["Bm"] = [-1, 2, 4, 4, 3, 2],
-            ["A7"] = [-1, 0, 2, 0, 2, 0],
-            ["B7"] = [-1, 2, 1, 2, 0, 2],
-            ["C7"] = [-1, 3, 2, 3, 1, 0],
-            ["D7"] = [-1, -1, 0, 2, 1, 2],
-            ["E7"] = [0, 2, 0, 1, 0, 0],
-            ["G7"] = [3, 2, 0, 0, 0, 1],
-            ["Am7"] = [-1, 0, 2, 0, 1, 0],
-            ["Dm7"] = [-1, -1, 0, 2, 1, 1],
-            ["Em7"] = [0, 2, 2, 0, 3, 0],
-            ["Cmaj7"] = [-1, 3, 2, 0, 0, 0],
-            ["Fmaj7"] = [-1, -1, 3, 2, 1, 0]
-        };
+        DefaultChordCatalog.All.ToDictionary(c => c.Symbol,
+            c => c.PrimaryShape!.Positions.OrderByDescending(p => p.StringNumber).Select(p => p.Fret).ToArray(),
+            StringComparer.OrdinalIgnoreCase);
 
     public static IReadOnlyCollection<string> Names => StandardVoicings.Keys;
 

@@ -68,7 +68,7 @@ public sealed class DailyWorkoutGenerator
         }
 
         var now = request.NowUtc ?? DateTimeOffset.UtcNow;
-        var planDate = request.PlanDate ?? DateOnly.FromDateTime(now.UtcDateTime);
+        var planDate = request.PlanDate ?? DateOnly.FromDateTime(now.LocalDateTime);
         var catalogChords = request.CatalogChords is { Count: > 0 } ? request.CatalogChords : DefaultChordCatalog.All;
         var exercises = request.Exercises is { Count: > 0 } ? request.Exercises : DefaultExerciseCatalog.All;
 
@@ -122,7 +122,7 @@ public sealed class DailyWorkoutGenerator
             TargetItemIds: targetChordIds));
 
         // 3. Problem Transitions — included only when weak/due transitions or active song pairs exist; otherwise redistributed!
-        var weakTransitions = SelectWeakTransitions(request.TransitionSkills ?? [], activeSongChords, now);
+        var weakTransitions = SelectWeakTransitions(request.TransitionSkills ?? [], activeSongChords, activeSongs, now);
         if (weakTransitions.Count > 0)
         {
             var pairLabels = weakTransitions.Select(p => $"{p.From}->{p.To}").ToList();
@@ -208,6 +208,7 @@ public sealed class DailyWorkoutGenerator
     private static List<(string From, string To)> SelectWeakTransitions(
         IReadOnlyList<ChordTransitionSkill> transitionSkills,
         List<string> activeSongChords,
+        IReadOnlyList<Song> activeSongs,
         DateTimeOffset now)
     {
         var activeSet = new HashSet<string>(activeSongChords, StringComparer.OrdinalIgnoreCase);
@@ -229,16 +230,13 @@ public sealed class DailyWorkoutGenerator
         }
 
         // If user has active songs with chord sequences not yet practiced, extract pairs from the active songs
-        var derived = new List<(string From, string To)>();
-        for (var i = 0; i < activeSongChords.Count - 1 && derived.Count < 3; i++)
-        {
-            if (!string.Equals(activeSongChords[i], activeSongChords[i + 1], StringComparison.OrdinalIgnoreCase))
-            {
-                derived.Add((activeSongChords[i], activeSongChords[i + 1]));
-            }
-        }
-
-        return derived;
+        const int MAX_PAIRS = 3;
+        return activeSongs.SelectMany(song => song.ChordSymbols.Zip(song.ChordSymbols.Skip(1)))
+            .Where(pair => !string.IsNullOrWhiteSpace(pair.First) && !string.IsNullOrWhiteSpace(pair.Second) &&
+                !string.Equals(pair.First, pair.Second, StringComparison.OrdinalIgnoreCase))
+            .Distinct()
+            .Take(MAX_PAIRS)
+            .ToList();
     }
 
     private static List<TheoryTopic> SelectTheoryTopics(
@@ -353,7 +351,8 @@ public sealed class DailyWorkoutSummaryBuilder
     public DailyWorkoutSummary Build(
         PracticePlan plan,
         IReadOnlyList<PracticeAttempt> sessionAttempts,
-        IReadOnlyList<PracticeAttempt> historicalAttempts)
+        IReadOnlyList<PracticeAttempt> historicalAttempts,
+        int activeDurationSeconds)
     {
         ArgumentNullException.ThrowIfNull(plan);
         ArgumentNullException.ThrowIfNull(sessionAttempts);
@@ -451,7 +450,7 @@ public sealed class DailyWorkoutSummaryBuilder
 
         var completedCount = plan.Blocks.Count(b => b.IsCompleted);
         var skippedCount = plan.Blocks.Count(b => b.IsSkipped);
-        var actualMinutes = plan.Blocks.Where(b => b.IsCompleted).Sum(b => b.DurationMinutes);
+        int actualMinutes = (int)TimeSpan.FromSeconds(Math.Max(0, activeDurationSeconds)).TotalMinutes;
 
         return new DailyWorkoutSummary
         {

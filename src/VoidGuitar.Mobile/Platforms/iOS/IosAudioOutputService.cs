@@ -53,7 +53,7 @@ public sealed class IosAudioOutputService : IAudioOutputService
             AVAudioSession session = AVAudioSession.SharedInstance();
             session.SetCategory(
                 AVAudioSessionCategory.PlayAndRecord,
-                AVAudioSessionCategoryOptions.DefaultToSpeaker | AVAudioSessionCategoryOptions.AllowBluetooth,
+                AVAudioSessionCategoryOptions.DefaultToSpeaker | AVAudioSessionCategoryOptions.AllowBluetoothA2DP,
                 out _);
             session.SetMode(AVAudioSessionMode.Measurement, out _);
             session.SetPreferredSampleRate(sampleRate, out _);

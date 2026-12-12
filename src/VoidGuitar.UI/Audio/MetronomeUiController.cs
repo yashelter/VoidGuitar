@@ -20,8 +20,9 @@ public sealed class MetronomeUiController : IDisposable
         _outputService = services.GetService<IAudioOutputService>();
         _overlayState = overlayState ?? services.GetService<ShellOverlayState>();
 
-        BlankingWindow = new MetronomeBlankingWindow(halfWindowMs: 25.0);
+        BlankingWindow = new MetronomeBlankingWindow(halfWindowMs: 25.0, clock: TimeProvider.System);
         Engine = new MetronomeEngine(new MetronomeOptions { Bpm = 80.0 }, BlankingWindow);
+        Coordinator = new MetronomeCoordinator(Engine);
         TapTempo = new TapTempoCalculator();
         PreviewSynthesizer = new ChordPreviewSynthesizer();
         OutputMixer = new CompositeAudioOutputSource();
@@ -33,6 +34,7 @@ public sealed class MetronomeUiController : IDisposable
     }
 
     public MetronomeBlankingWindow BlankingWindow { get; }
+    public MetronomeCoordinator Coordinator { get; }
     public MetronomeEngine Engine { get; }
     public TapTempoCalculator TapTempo { get; }
     public ChordPreviewSynthesizer PreviewSynthesizer { get; }
@@ -73,7 +75,10 @@ public sealed class MetronomeUiController : IDisposable
 
             CurrentBeatInBar = 1;
             CurrentBarNumber = Engine.Options.CountInBars > 0 ? -Engine.Options.CountInBars : 1;
-            Engine.Start(anchorSample);
+            if (!Coordinator.TryStartStandalone(anchorSample))
+            {
+                LastError = "Сначала остановите воспроизведение табулатуры.";
+            }
             SyncOverlay();
             StateChanged?.Invoke();
         }
@@ -86,7 +91,7 @@ public sealed class MetronomeUiController : IDisposable
 
     public void Stop()
     {
-        Engine.Stop();
+        Coordinator.StopStandalone();
         CurrentBeatInBar = 1;
         CurrentSubdivisionIndex = 0;
         LastBeatIsCountIn = false;
@@ -197,8 +202,23 @@ public sealed class MetronomeUiController : IDisposable
         PreviewSynthesizer.TriggerNote(frequencyHz, _outputService.SampleRate, _outputService.SamplePosition);
     }
 
+    private long _lastBeatTimestamp;
+
+    public double GetBeatOffsetMs(long timestamp, double beatMs)
+    {
+        long lastBeat = Interlocked.Read(ref _lastBeatTimestamp);
+        return IsPlaying && lastBeat != 0
+            ? Math.IEEERemainder(System.Diagnostics.Stopwatch.GetElapsedTime(lastBeat, timestamp).TotalMilliseconds, beatMs)
+            : 0;
+    }
+
     private void HandleBeatTriggered(MetronomeBeatEvent evt)
     {
+        if (evt.SubdivisionIndex == 0)
+        {
+            Interlocked.Exchange(ref _lastBeatTimestamp, System.Diagnostics.Stopwatch.GetTimestamp());
+        }
+
         CurrentBeatInBar = evt.BeatInBar;
         CurrentBarNumber = evt.BarNumber;
         CurrentSubdivisionIndex = evt.SubdivisionIndex;
@@ -222,6 +242,6 @@ public sealed class MetronomeUiController : IDisposable
     public void Dispose()
     {
         Engine.BeatTriggered -= HandleBeatTriggered;
-        Engine.Stop();
+        Coordinator.StopStandalone();
     }
 }

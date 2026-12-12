@@ -18,6 +18,8 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
     private const int DOWNLOAD_TIMEOUT_MINUTES = 15;
     private const int MAX_PROGRESS = 100;
     private const string SHA256_PREFIX = "sha256:";
+    private sealed record ReleaseCache(EntityTagHeaderValue Tag, AvailableAppUpdate? Update);
+    private volatile ReleaseCache? _cache;
     private readonly HttpClient _httpClient = httpClient;
     private readonly AppUpdateOptions _options = options;
 
@@ -41,8 +43,18 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
             $"https://api.github.com/repos/{_options.Repository}/releases?per_page={RELEASES_PER_PAGE}");
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("VoidGuitar", currentVersion.ToString()));
         request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
-        request.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+        ReleaseCache? cached = _cache;
+        if (cached is not null)
+        {
+            request.Headers.IfNoneMatch.Add(cached.Tag);
+        }
+
         using HttpResponseMessage response = await _httpClient.SendAsync(request, timeout.Token);
+        if (response.StatusCode == HttpStatusCode.NotModified && cached is not null)
+        {
+            return cached.Update;
+        }
+
         if (response.StatusCode == HttpStatusCode.NotFound)
         {
             throw new HttpRequestException("Release repository not found or not public.", null, response.StatusCode);
@@ -77,6 +89,7 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
             best = new AvailableAppUpdate(release.Tag, asset.Name, new Uri(asset.Url), asset.Size, asset.Digest);
         }
 
+        _cache = response.Headers.ETag is { } tag ? new ReleaseCache(tag, best) : null;
         return best;
     }
 

@@ -59,11 +59,12 @@
                     <div class="vg-runner-step-pills">
                         @for (var i = 0; i < _activePlan.Blocks.Count; i++)
                         {
+                            int blockIndex = i;
                             var b = _activePlan.Blocks[i];
                             var isCurr = i == _currentBlockIndex;
                             <button type="button"
                                     class="vg-chip @(isCurr ? "is-selected" : null) @(b.IsCompleted ? "is-done" : null)"
-                                    @onclick="() => JumpToBlockAsync(i)">
+                                    @onclick="() => JumpToBlockAsync(blockIndex)">
                                 @($"{b.OrderIndex}. {GetShortModuleLabel(b.ModuleType)} ({b.DurationMinutes}м)")
                             </button>
                         }
@@ -78,7 +79,7 @@
                 </div>
 
                 <div class="vg-progress-track" role="progressbar" aria-valuenow="@((int)blockPct)" aria-valuemin="0" aria-valuemax="100">
-                    <div class="vg-progress-fill" style="width: @blockPct.ToString("0.#", CultureInfo.InvariantCulture)%;"></div>
+                    <div class="vg-progress-fill" style="transform: scaleX(calc(@blockPct.ToString("0.#", CultureInfo.InvariantCulture) / 100));"></div>
                 </div>
 
                 <div class="vg-runner-stage vg-scroll-y">
@@ -87,6 +88,12 @@
                             <span class="vg-badge is-accent">@GetModuleLabel(block.ModuleType) · @block.DurationMinutes мин</span>
                             <h3 class="vg-runner-title">@block.Title</h3>
                         </div>
+                        @if (AudioBridge.HasAudioInput && block.ModuleType is PracticeModuleType.Chords or PracticeModuleType.Transitions or PracticeModuleType.Exercises)
+                        {
+                            <button type="button" class="vg-btn vg-btn-compact" @onclick="ToggleWorkoutAudioAsync">
+                                @(_workoutAudio is null ? "Проверка по звуку" : "Остановить микрофон")
+                            </button>
+                        }
                         <a class="vg-btn vg-btn-compact" href="@GetBlockDeepLink(block)">Модуль →</a>
                     </div>
 
@@ -121,7 +128,7 @@
                                         <button type="button"
                                                 class="vg-btn vg-btn-primary"
                                                 @onclick="() => RecordExerciseAttemptAsync(ex, ExerciseSelfAssessment.CleanAndEasy)">
-                                            Подход чисто ✓
+                                            Подход чисто <UiIcon Name="check" Size="16" />
                                         </button>
                                         <button type="button"
                                                 class="vg-btn vg-btn-danger"
@@ -149,7 +156,7 @@
                                             </button>
                                             @if (AudioBridge.HasAudioOutput && currentChord.PrimaryShape is not null)
                                             {
-                                                <button type="button" class="vg-btn" @onclick="() => AudioBridge.PreviewChordShapeAsync(currentChord, currentChord.PrimaryShape)">
+                                                <button type="button" class="vg-btn" @onclick="() => AudioBridge.PreviewChordShapeAsync(currentChord, currentChord.PrimaryShape, _activeTuning, _userSettings.CapoFret)">
                                                     <UiIcon Name="play" Size="18" />
                                                     <span>Звук</span>
                                                 </button>
@@ -158,7 +165,7 @@
 
                                         <div class="vg-btn-row">
                                             <button type="button" class="vg-btn vg-btn-primary" @onclick="() => RecordChordAttemptAsync(currentChord, AttemptOutcome.Correct, blockChords.Count)">
-                                                Сыграл верно ✓
+                                                Сыграл верно <UiIcon Name="check" Size="16" />
                                             </button>
                                             <button type="button" class="vg-btn vg-btn-danger" @onclick="() => RecordChordAttemptAsync(currentChord, AttemptOutcome.Incorrect, blockChords.Count)">
                                                 Ошибся / повторить
@@ -168,7 +175,7 @@
 
                                     @if (currentChord.PrimaryShape is not null)
                                     {
-                                        <ChordDiagramSvg Chord="currentChord"
+                                        <ChordDiagramSvg Tuning="_activeTuning" Chord="currentChord"
                                                          Shape="currentChord.PrimaryShape"
                                                          Visibility="@(_hideChordDiagram ? ChordDiagramVisibility.Hidden : ChordDiagramVisibility.Full)"
                                                          OnRevealRequested="() => _hideChordDiagram = false" />
@@ -210,14 +217,14 @@
                                     <div class="vg-transition-diagrams">
                                         @if (fromChord?.PrimaryShape is not null)
                                         {
-                                            <ChordDiagramSvg Chord="fromChord"
+                                            <ChordDiagramSvg Tuning="_activeTuning" Chord="fromChord"
                                                              Shape="fromChord.PrimaryShape"
                                                              AnchorToShape="toChord?.PrimaryShape"
                                                              ShowTitle="true" />
                                         }
                                         @if (toChord?.PrimaryShape is not null)
                                         {
-                                            <ChordDiagramSvg Chord="toChord"
+                                            <ChordDiagramSvg Tuning="_activeTuning" Chord="toChord"
                                                              Shape="toChord.PrimaryShape"
                                                              AnchorToShape="fromChord?.PrimaryShape"
                                                              ShowTitle="true" />
@@ -241,7 +248,7 @@
                                         <button type="button"
                                                 class="vg-btn vg-btn-primary"
                                                 @onclick="() => RecordTransitionAttemptAsync(activePair.From, activePair.To, AttemptOutcome.Correct)">
-                                            Переход чистый ✓
+                                            Переход чистый <UiIcon Name="check" Size="16" />
                                         </button>
                                         <button type="button"
                                                 class="vg-btn vg-btn-danger"
@@ -272,7 +279,7 @@
                                         && _inlineTheoryQuestion.HighlightedStringNumber.HasValue
                                         && _inlineTheoryQuestion.HighlightedFret.HasValue)
                                     {
-                                        <InteractiveFretboardSvg StartFret="0"
+                                        <InteractiveFretboardSvg Tuning="_activeTuning" StartFret="0"
                                                                  EndFret="12"
                                                                  Interactive="false"
                                                                  Markers="@BuildInlineTheoryMarkers(_inlineTheoryQuestion)" />
@@ -293,7 +300,7 @@
                                     }
                                     else if (_inlineTheoryQuestion.ExerciseType == TheoryExerciseType.FindNoteOnFretboard)
                                     {
-                                        <InteractiveFretboardSvg StartFret="0"
+                                        <InteractiveFretboardSvg Tuning="_activeTuning" StartFret="0"
                                                                  EndFret="@Math.Max(12, _inlineTheoryQuestion.MaxFret)"
                                                                  RestrictedStringNumber="@_inlineTheoryQuestion.RestrictedStringNumber"
                                                                  Interactive="true"
@@ -340,7 +347,7 @@
                                     <button type="button"
                                             class="vg-btn vg-btn-primary"
                                             @onclick="() => RecordSongBlockAttemptAsync(song, section, AttemptOutcome.Correct)">
-                                        Сыграл чисто ✓
+                                        Сыграл чисто <UiIcon Name="check" Size="16" />
                                     </button>
                                     <button type="button"
                                             class="vg-btn vg-btn-danger"
@@ -604,7 +611,13 @@
 
     private readonly DailyWorkoutGenerator _workoutGenerator = new();
     private readonly DailyWorkoutSummaryBuilder _summaryBuilder = new();
-    private readonly TheoryTrainerEngine _theoryEngine = new();
+    private Tuning _activeTuning = Tuning.Standard;
+    private long _questionStarted;
+    private bool _audioBusy;
+    private bool _transitionStarted;
+    private int _noteIndex;
+    private LiveAudioAnalysisSession? _workoutAudio;
+    private TheoryTrainerEngine _theoryEngine = new();
 
     private ShellOverlayState? Overlay => CascadedOverlay ?? Services.GetService<ShellOverlayState>();
     private MetronomeUiController? _metronomeController;
@@ -680,6 +693,8 @@
     {
         _userId = await DataAccess.EnsureInitializedAsync();
         _userSettings = await DataAccess.GetUserSettingsAsync();
+        _activeTuning = await DataAccess.ResolveTuningAsync(_userSettings.ActiveTuningId);
+        _theoryEngine = new TheoryTrainerEngine(_activeTuning);
         _selectedDurationMinutes = Math.Clamp(_userSettings.DailyGoalMinutes, 5, 120);
 
         _allChords = await DataAccess.GetChordsAsync();
@@ -810,24 +825,26 @@
         _currentBlockIndex = nextIndex >= 0 ? nextIndex : 0;
         _workoutRunnerActive = true;
 
+        await StopWorkoutAudioAsync();
         PrepareCurrentBlockState();
         StartTimerLoop();
     }
 
-    private Task JumpToBlockAsync(int index)
+    private async Task JumpToBlockAsync(int index)
     {
         if (_activePlan is null || index < 0 || index >= _activePlan.Blocks.Count)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         _currentBlockIndex = index;
+        await StopWorkoutAudioAsync();
         PrepareCurrentBlockState();
-        return Task.CompletedTask;
     }
 
     private void PrepareCurrentBlockState()
     {
+        _questionStarted = Stopwatch.GetTimestamp();
         _blockElapsedSeconds = 0;
         _chordCursor = 0;
         _transitionCursor = 0;
@@ -883,7 +900,7 @@
 
     private void LoadInlineTheoryQuestion()
     {
-        _inlineTheoryFeedback = null;
+        _questionStarted = Stopwatch.GetTimestamp();
         var topicId = CurrentBlock?.TargetItemIds.FirstOrDefault() ?? "theory-stage-1";
         var topic = DefaultTheoryCatalog.FindById(topicId) ?? DefaultTheoryCatalog.All[0];
 
@@ -904,7 +921,187 @@
             ? [new FretboardMarker(question.HighlightedStringNumber.Value, question.HighlightedFret.Value, FretboardMarkerState.Target, "?")]
             : [];
 
-    private async Task RecordExerciseAttemptAsync(Exercise ex, ExerciseSelfAssessment assessment)
+    private int ElapsedQuestionMs() => (int)Math.Min(int.MaxValue, Stopwatch.GetElapsedTime(_questionStarted).TotalMilliseconds);
+
+    private async Task ToggleWorkoutAudioAsync()
+    {
+        if (_workoutAudio is not null)
+        {
+            await StopWorkoutAudioAsync();
+            return;
+        }
+
+        _transitionStarted = false;
+        _noteIndex = 0;
+        AudioAnalysisMode mode = CurrentBlock?.ModuleType == PracticeModuleType.Exercises
+            ? AudioAnalysisMode.SingleNote
+            : AudioAnalysisMode.ChordVerification;
+        try
+        {
+            _workoutAudio = await AudioBridge.StartSessionAsync(mode);
+            if (_workoutAudio is null)
+            {
+                _workoutNotice = "Проверьте настройки микрофона.";
+                return;
+            }
+
+            UpdateAudioTarget();
+            _workoutAudio.ChordEvaluated += OnWorkoutChord;
+            _workoutAudio.OnsetDetected += OnWorkoutOnset;
+            _workoutAudio.PitchDetected += OnWorkoutPitch;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or InvalidOperationException)
+        {
+            _workoutNotice = "Микрофон недоступен. Используйте ручное подтверждение.";
+            await StopWorkoutAudioAsync();
+        }
+    }
+
+    private async Task StopWorkoutAudioAsync()
+    {
+        if (_workoutAudio is null)
+        {
+            return;
+        }
+
+        _workoutAudio.ChordEvaluated -= OnWorkoutChord;
+        _workoutAudio.OnsetDetected -= OnWorkoutOnset;
+        _workoutAudio.PitchDetected -= OnWorkoutPitch;
+        _workoutAudio = null;
+        await AudioBridge.StopSessionAsync();
+    }
+
+    private void UpdateAudioTarget()
+    {
+        if (_workoutAudio is null || CurrentBlock is not { } block)
+        {
+            return;
+        }
+
+        Chord? chord = null;
+        if (block.ModuleType == PracticeModuleType.Chords)
+        {
+            chord = ResolveBlockChords(block).ElementAtOrDefault(_chordCursor);
+        }
+        else if (block.ModuleType == PracticeModuleType.Transitions)
+        {
+            (string from, string to) = ParseTransitionPairs(block).ElementAtOrDefault(_transitionCursor);
+            string id = _transitionStarted ? to : from;
+            if (!string.IsNullOrEmpty(id))
+            {
+                chord = DefaultChordCatalog.FindById(id) ?? DefaultChordCatalog.FindBySymbol(id);
+            }
+        }
+
+        if (chord?.PrimaryShape is { } shape)
+        {
+            AudioBridge.UpdateTarget(TrainingAudioSessionBridge.BuildChordTarget(chord, shape, _activeTuning, _userSettings.CapoFret), null);
+        }
+    }
+
+    private void OnWorkoutChord(LiveChordVerificationResult result)
+    {
+        if (!result.Recognition.IsFreshConfirmation || result.Recognition.Status != ChordRecognitionStatus.Confirmed)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            if (_audioBusy || _isWorkoutPaused || _workoutAudio is null || CurrentBlock is not { } block)
+            {
+                return;
+            }
+
+            _audioBusy = true;
+            try
+            {
+                if (block.ModuleType == PracticeModuleType.Chords)
+                {
+                    List<Chord> chords = ResolveBlockChords(block);
+                    if (chords.ElementAtOrDefault(_chordCursor) is { } chord)
+                    {
+                        await RecordChordAttemptAsync(chord, AttemptOutcome.Correct, chords.Count, VerificationMethod.AudioVerified);
+                    }
+                }
+                else if (block.ModuleType == PracticeModuleType.Transitions)
+                {
+                    (string from, string to) = ParseTransitionPairs(block).ElementAtOrDefault(_transitionCursor);
+                    if (_transitionStarted)
+                    {
+                        await RecordTransitionAttemptAsync(from, to, AttemptOutcome.Correct, VerificationMethod.AudioVerified);
+                    }
+                    else
+                    {
+                        _transitionStarted = true;
+                        _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
+                        _workoutNotice = $"Сыграйте {to}";
+                        UpdateAudioTarget();
+                    }
+                }
+
+                StateHasChanged();
+            }
+            finally
+            {
+                _audioBusy = false;
+            }
+        });
+    }
+
+    private long _noteAttack;
+
+    private void OnWorkoutOnset(OnsetDetectionResult onset) => Interlocked.Exchange(ref _noteAttack, Stopwatch.GetTimestamp());
+
+    private void OnWorkoutPitch(LivePitchReading pitch)
+    {
+        if (!pitch.HasPitch || pitch.Confidence < 0.8f || Interlocked.Read(ref _noteAttack) == 0)
+        {
+            return;
+        }
+
+        _ = InvokeAsync(async () =>
+        {
+            if (_audioBusy || _isWorkoutPaused || _workoutAudio is null || CurrentBlock is not { ModuleType: PracticeModuleType.Exercises } block ||
+                ResolveBlockExercise(block) is not { } exercise)
+            {
+                return;
+            }
+
+            ExerciseStep[] notes = exercise.Steps.Where(step => !step.IsMuted && step.StringNumber is >= 1 and <= 6 && step.Fret >= 0).ToArray();
+            if (_noteIndex >= notes.Length)
+            {
+                return;
+            }
+
+            ExerciseStep step = notes[_noteIndex];
+            int midi = _activeTuning.GetMidiNote(step.StringNumber, step.Fret, _userSettings.CapoFret);
+            if (pitch.MidiNote != midi || Interlocked.Exchange(ref _noteAttack, 0) == 0)
+            {
+                return;
+            }
+
+            _noteIndex++;
+            _workoutNotice = $"Ноты: {_noteIndex} из {notes.Length}";
+            if (_noteIndex == notes.Length)
+            {
+                _audioBusy = true;
+                try
+                {
+                    await RecordExerciseAttemptAsync(exercise, ExerciseSelfAssessment.CleanAndEasy, VerificationMethod.AudioVerified);
+                    _noteIndex = 0;
+                }
+                finally
+                {
+                    _audioBusy = false;
+                }
+            }
+
+            StateHasChanged();
+        });
+    }
+
+    private async Task RecordExerciseAttemptAsync(Exercise ex, ExerciseSelfAssessment assessment, VerificationMethod verification = VerificationMethod.ManualConfirmation)
     {
         var isCorrect = assessment == ExerciseSelfAssessment.CleanAndEasy;
         var attempt = new PracticeAttempt
@@ -918,7 +1115,7 @@
             Bpm = _blockBpm,
             ResponseTimeMs = Math.Max(1000, _blockElapsedSeconds * 1000),
             Outcome = isCorrect ? AttemptOutcome.Correct : AttemptOutcome.Incorrect,
-            VerificationMethod = VerificationMethod.ManualConfirmation,
+            VerificationMethod = verification,
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
 
@@ -928,7 +1125,7 @@
             : $"Попытка зафиксирована для «{ex.Title}» на {_blockBpm} BPM.";
     }
 
-    private async Task RecordChordAttemptAsync(Chord chord, AttemptOutcome outcome, int poolCount)
+    private async Task RecordChordAttemptAsync(Chord chord, AttemptOutcome outcome, int poolCount, VerificationMethod verification = VerificationMethod.ManualConfirmation)
     {
         var attempt = new PracticeAttempt
         {
@@ -938,14 +1135,16 @@
             ModuleType = PracticeModuleType.Chords,
             TargetChordId = chord.Id,
             SubMode = ChordTrainerMode.NameToChord.ToString(),
-            ResponseTimeMs = 1500,
+            ResponseTimeMs = ElapsedQuestionMs(),
             Outcome = outcome,
-            VerificationMethod = VerificationMethod.ManualConfirmation,
+            VerificationMethod = verification,
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
 
         await SaveWorkoutAttemptAsync(attempt);
         _chordCursor = (_chordCursor + 1) % Math.Max(1, poolCount);
+        _questionStarted = Stopwatch.GetTimestamp();
+        UpdateAudioTarget();
         _hideChordDiagram = false;
         _workoutNotice = outcome == AttemptOutcome.Correct
             ? $"Аккорд {chord.Symbol} подтверждён."
@@ -955,6 +1154,8 @@
     private void SelectTransitionPair(int index)
     {
         _transitionCursor = index;
+        _transitionStarted = false;
+        UpdateAudioTarget();
         _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
     }
 
@@ -964,7 +1165,7 @@
         _workoutNotice = "Таймер перехода запущен — сыграйте смену и нажмите «Переход чистый ✓».";
     }
 
-    private async Task RecordTransitionAttemptAsync(string fromChord, string toChord, AttemptOutcome outcome)
+    private async Task RecordTransitionAttemptAsync(string fromChord, string toChord, AttemptOutcome outcome, VerificationMethod verification = VerificationMethod.ManualConfirmation)
     {
         var elapsedMs = _transitionMeasureStartStamp > 0
             ? (int)Math.Clamp(Stopwatch.GetElapsedTime(_transitionMeasureStartStamp).TotalMilliseconds, 180, 15000)
@@ -982,11 +1183,13 @@
             ResponseTimeMs = elapsedMs,
             Bpm = _blockBpm,
             Outcome = outcome,
-            VerificationMethod = VerificationMethod.ManualConfirmation,
+            VerificationMethod = verification,
             CreatedAtUtc = DateTimeOffset.UtcNow
         };
 
         await SaveWorkoutAttemptAsync(attempt);
+        _transitionStarted = false;
+        UpdateAudioTarget();
         _transitionMeasureStartStamp = Stopwatch.GetTimestamp();
         _workoutNotice = outcome == AttemptOutcome.Correct
             ? $"Переход {fromChord} → {toChord}: {elapsedMs} мс на {_blockBpm} BPM."
@@ -1018,7 +1221,7 @@
             _inlineTheoryQuestion,
             validation,
             VerificationMethod.InteractiveUi,
-            responseTimeMs: 2000,
+            responseTimeMs: ElapsedQuestionMs(),
             sessionId: _activeWorkoutSession?.Id);
 
         await SaveWorkoutAttemptAsync(attempt);
@@ -1113,6 +1316,7 @@
         if (nextIndex >= 0)
         {
             _currentBlockIndex = nextIndex;
+            await StopWorkoutAudioAsync();
             PrepareCurrentBlockState();
         }
         else
@@ -1125,6 +1329,7 @@
     {
         await StopTimerLoopAsync();
         _metronomeController?.Stop();
+        await StopWorkoutAudioAsync();
         _workoutRunnerActive = false;
 
         if (_activePlan is not null)
@@ -1148,7 +1353,8 @@
             _workoutSummary = _summaryBuilder.Build(
                 _activePlan,
                 _workoutSessionAttempts,
-                _historicalAttemptsBeforeWorkout);
+                _historicalAttemptsBeforeWorkout,
+                _workoutElapsedSeconds);
         }
 
         // Refresh KPI totals after workout
@@ -1366,5 +1572,13 @@
         }
 
         await StopTimerLoopAsync();
+        await StopWorkoutAudioAsync();
+        if (_activeWorkoutSession is { EndedAtUtc: null })
+        {
+            _metronomeController?.Stop();
+            _activeWorkoutSession.EndedAtUtc = DateTimeOffset.UtcNow;
+            _activeWorkoutSession.ActiveDurationSeconds = _workoutElapsedSeconds;
+            await DataAccess.UpdateSessionAsync(_activeWorkoutSession);
+        }
     }
 }

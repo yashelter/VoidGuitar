@@ -32,9 +32,9 @@
             </button>
         </div>
 
-        <div style="display: flex; align-items: center; gap: 0.3rem; flex: 0 0 auto;">
+        <div class="vg-toolbar-items">
             <button type="button" class="vg-chip vg-chip-sm" disabled="@_isLoading" @onclick="LoadAnalyticsAsync" title="Обновить">
-                ↻
+                <UiIcon Name="refresh" Size="16" />
             </button>
             <button type="button"
                     class="vg-help-btn"
@@ -59,7 +59,7 @@
     {
         var sum = _report.Summary;
 
-        <div class="vg-pill-strip" style="gap: 0.35rem;">
+        <div class="vg-tight-gap vg-pill-strip">
             @foreach (var days in PeriodOptions)
             {
                 <button type="button"
@@ -126,9 +126,9 @@
                     </article>
                 </section>
 
-                <section class="vg-card" style="padding: 0.65rem; gap: 0.45rem;">
+                <section class="vg-inset-card vg-card">
                     <div class="vg-compact-bar">
-                        <h2 class="vg-card-title" style="font-size: 0.95rem;">Регулярность (28 дней)</h2>
+                        <h2 class="vg-section-title vg-card-title">Регулярность (28 дней)</h2>
                         <span class="vg-badge is-accent vg-mono">Активно: @sum.ActivePracticeDates.Count</span>
                     </div>
 
@@ -137,20 +137,26 @@
                         {
                             var isActive = _activeDatesSet.Contains(day);
                             var isToday = day == DateOnly.FromDateTime(DateTime.UtcNow);
-                            <div role="listitem"
-                                 class="vg-heat-cell @(isActive ? "is-active" : null) @(isToday ? "is-today" : null)"
-                                 title="@FormatCalendarDayTitle(day, isActive)">
+                            double minutes = _report.Charts.DailyPracticeMinutes.FirstOrDefault(point => point.Date == day)?.Value ?? 0;
+                            int intensity = minutes switch { >= 25 => 3, >= 10 => 2, > 0 => 1, _ => 0 };
+                            string summary = $"{FormatCalendarDayTitle(day, isActive)} · {minutes:0.#} мин";
+                            <button type="button" class="vg-heat-cell @(isActive ? "is-active" : null) @(isToday ? "is-today" : null)"
+                                    data-intensity="@intensity" title="@summary" aria-label="@summary" @onclick="() => _selectedDaySummary = summary">
                                 <span class="vg-heat-day vg-mono">@day.ToString("dd")</span>
-                            </div>
+                            </button>
                         }
                     </div>
+                    @if (_selectedDaySummary is not null)
+                    {
+                        <output class="vg-badge">@_selectedDaySummary</output>
+                    }
                 </section>
 
                 @if (_report.TopProblematicTransitions.Count > 0)
                 {
-                    <section class="vg-card" style="padding: 0.65rem; gap: 0.45rem;">
+                    <section class="vg-inset-card vg-card">
                         <div class="vg-compact-bar">
-                            <h2 class="vg-card-title" style="font-size: 0.95rem;">Топ проблемных переходов</h2>
+                            <h2 class="vg-section-title vg-card-title">Топ проблемных переходов</h2>
                             <a class="vg-chip vg-chip-sm" href="transitions">Переходы →</a>
                         </div>
                         <div class="vg-worst-grid">
@@ -357,7 +363,7 @@
         }
         else
         {
-            <section class="vg-card vg-scroll-y" style="padding: 0.65rem;">
+            <section class="vg-compact-card vg-card vg-scroll-y">
                 <AnalyticsChartsSvg Charts="_report.Charts"
                                     ShowAudioSeries="ShowAudio"
                                     ShowManualSeries="ShowManual"
@@ -454,6 +460,7 @@
 
     private AnalyticsInput? _lastInput;
     private AnalyticsDashboardReport? _report;
+    private string? _selectedDaySummary;
     private HashSet<DateOnly> _activeDatesSet = [];
 
     private bool ShowAudio => _sourceFilter is SourceFilterMode.Both or SourceFilterMode.AudioOnly;

@@ -80,6 +80,7 @@ public sealed class ChordTransitionTrainerEngine
     private readonly Random _random;
 
     private int _chainIndex;
+    private bool _drillDirectedPairs;
     private int _consecutiveCleanMetronomeTransitions;
     private int _consecutiveStruggleMetronomeTransitions;
     private string? _queuedFreeNextChordId;
@@ -96,7 +97,8 @@ public sealed class ChordTransitionTrainerEngine
 
     public ChordTransitionTrainerEngine(
         ChordTransitionTrainerOptions options,
-        IEnumerable<ChordTransitionSkill>? existingSkills = null)
+        IEnumerable<ChordTransitionSkill>? existingSkills = null,
+        IReadOnlyList<TransitionSample>? history = null)
     {
         ArgumentNullException.ThrowIfNull(options);
         _options = options;
@@ -113,15 +115,30 @@ public sealed class ChordTransitionTrainerEngine
         _skillsByPair = new Dictionary<(string From, string To), ChordTransitionSkill>();
         _transitionTimesByPair = new Dictionary<(string From, string To), List<double>>();
 
+        if (history is not null)
+        {
+            foreach (TransitionSample sample in history)
+            {
+                (string From, string To) pair = NormalizeKey(sample.FromChordId, sample.ToChordId);
+                if (!_transitionTimesByPair.TryGetValue(pair, out List<double>? samples))
+                {
+                    samples = [];
+                    _transitionTimesByPair.Add(pair, samples);
+                }
+
+                samples.Add(sample.Milliseconds);
+            }
+        }
+
         if (existingSkills is not null)
         {
             foreach (var skill in existingSkills)
             {
                 var key = NormalizeKey(skill.FromChordId, skill.ToChordId);
                 _skillsByPair[key] = skill;
-                if (skill.MedianTransitionTimeMs > 0)
+                if (skill.MedianTransitionTimeMs > 0 && !_transitionTimesByPair.ContainsKey(key))
                 {
-                    _transitionTimesByPair[key] = [skill.MedianTransitionTimeMs];
+                    _transitionTimesByPair[key] = Enumerable.Repeat(skill.MedianTransitionTimeMs, Math.Clamp(skill.SuccessfulAttempts, 1, 1000)).ToList();
                 }
             }
         }
@@ -213,7 +230,7 @@ public sealed class ChordTransitionTrainerEngine
         DateTimeOffset? nowUtc = null)
     {
         var now = nowUtc ?? DateTimeOffset.UtcNow;
-        var compensation = Math.Max(0.0, _options.DspWindowCompensationMs);
+        double compensation = verificationMethod == VerificationMethod.AudioVerified ? Math.Max(0.0, _options.DspWindowCompensationMs) : 0;
         var compensatedMs = Math.Max(0.0, rawElapsedMs - compensation);
 
         // Spec 5.5: LowConfidence and NoSignal NEVER penalize transition skills or count as mistakes.
@@ -273,7 +290,7 @@ public sealed class ChordTransitionTrainerEngine
             {
                 updatedFailSkill = GetOrCreatePairSkill(_previousChord.Id, _currentChord.Id);
                 updatedFailSkill.TotalAttempts++;
-                updatedFailSkill.LastPracticedAtUtc = now;
+                new SpacedRepetitionScheduler().UpdateTransitionSkill(updatedFailSkill, AttemptOutcome.Incorrect, (int)Math.Round(rawElapsedMs), rhythmOffsetMs, now);
                 recorded = true;
             }
 
@@ -340,6 +357,7 @@ public sealed class ChordTransitionTrainerEngine
                 verificationMethod,
                 isOnTime,
                 now);
+            new SpacedRepetitionScheduler().UpdateTransitionSkill(updatedSkill, AttemptOutcome.Correct, (int)Math.Round(compensatedMs), rhythmOffsetMs, now);
             recordedSuccess = true;
         }
 
@@ -427,7 +445,7 @@ public sealed class ChordTransitionTrainerEngine
         samples.Add(compensatedMs);
 
         skill.LastTransitionTimeMs = compensatedMs;
-        skill.BestTransitionTimeMs = skill.SuccessfulAttempts == 0
+        skill.BestTransitionTimeMs = skill.BestTransitionTimeMs <= 0
             ? compensatedMs
             : Math.Min(skill.BestTransitionTimeMs, compensatedMs);
 
@@ -499,6 +517,14 @@ public sealed class ChordTransitionTrainerEngine
         return (BpmAdjustmentDirection.None, CurrentBpm);
     }
 
+    public TransitionPromptState SkipCurrent()
+    {
+        AdvanceTarget();
+        _previousChord = null;
+        _isMeasuredTransition = false;
+        return GetPromptState();
+    }
+
     private void AdvanceTarget()
     {
         if (_options.Mode == TransitionTrainerMode.Free)
@@ -507,6 +533,7 @@ public sealed class ChordTransitionTrainerEngine
             if (!string.IsNullOrWhiteSpace(_queuedFreeNextChordId))
             {
                 _currentChord = ResolveChord(_queuedFreeNextChordId);
+                _chainIndex = _plannedChain.FindIndex(id => string.Equals(id, _queuedFreeNextChordId, StringComparison.OrdinalIgnoreCase));
                 _queuedFreeNextChordId = null;
             }
             else
@@ -542,10 +569,22 @@ public sealed class ChordTransitionTrainerEngine
 
         // Sequence, MetronomePaced, Adaptive
         _previousChord = _currentChord;
-        _chainIndex = (_chainIndex + 1) % _plannedChain.Count;
+        _chainIndex = NextChainIndex(_chainIndex);
         _currentChord = ResolveChord(_plannedChain[_chainIndex]);
-        _nextChord = ResolveChord(_plannedChain[(_chainIndex + 1) % _plannedChain.Count]);
-        _isMeasuredTransition = true;
+        _nextChord = ResolveChord(_plannedChain[NextChainIndex(_chainIndex)]);
+        _isMeasuredTransition = !_drillDirectedPairs || _chainIndex % 2 == 1;
+    }
+
+    private int NextChainIndex(int index)
+    {
+        int next = (index + 1) % _plannedChain.Count;
+        if (_drillDirectedPairs && next % 2 == 0 &&
+            string.Equals(_plannedChain[index], _plannedChain[next], StringComparison.OrdinalIgnoreCase))
+        {
+            return next + 1;
+        }
+
+        return next;
     }
 
     private List<string> BuildInitialChain()
@@ -597,7 +636,8 @@ public sealed class ChordTransitionTrainerEngine
         if (_skillsByPair.Count > 0)
         {
             var orderedPairs = _skillsByPair.Values
-                .Where(s => _chordsById.ContainsKey(s.FromChordId) && _chordsById.ContainsKey(s.ToChordId))
+                .Where(s => !string.Equals(s.FromChordId, s.ToChordId, StringComparison.OrdinalIgnoreCase) &&
+                            _chordsById.ContainsKey(s.FromChordId) && _chordsById.ContainsKey(s.ToChordId))
                 .OrderByDescending(s =>
                 {
                     var errorScore = (1.0 - s.SuccessRate) * 2000.0;
@@ -610,24 +650,8 @@ public sealed class ChordTransitionTrainerEngine
 
             if (orderedPairs.Count > 0)
             {
-                // Start with the single worst/slowest directed pair so it is drilled first,
-                // then chain any remaining weak chords smoothly
-                var chain = new List<string>
-                {
-                    orderedPairs[0].FromChordId,
-                    orderedPairs[0].ToChordId
-                };
-
-                foreach (var pair in orderedPairs.Skip(1))
-                {
-                    if (!string.Equals(chain[^1], pair.FromChordId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        chain.Add(pair.FromChordId);
-                    }
-
-                    chain.Add(pair.ToChordId);
-                }
-
+                _drillDirectedPairs = true;
+                List<string> chain = orderedPairs.SelectMany(pair => new[] { pair.FromChordId, pair.ToChordId }).ToList();
                 return chain;
             }
         }

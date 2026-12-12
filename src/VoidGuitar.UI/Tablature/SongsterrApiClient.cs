@@ -18,21 +18,25 @@ public sealed class SongsterrApiException : Exception
     }
 }
 
+public sealed record SongsterrEndpoints(
+    string Search = "https://www.songsterr.com/api/songs?pattern=",
+    string Metadata = "https://www.songsterr.com/api/meta/",
+    string Tracks = "https://dqsljvtekg760.cloudfront.net/");
+
 /// <summary>
 /// Typed HTTP client for Songsterr's public search, metadata, and CloudFront track JSON endpoints.
 /// </summary>
 public sealed class SongsterrApiClient : IDisposable
 {
-    private const string SearchBaseUrl = "https://www.songsterr.com/api/songs?pattern=";
-    private const string MetaBaseUrl = "https://www.songsterr.com/api/meta/";
-    private const string CloudFrontBaseUrl = "https://dqsljvtekg760.cloudfront.net/";
+    private readonly SongsterrEndpoints _endpoints;
     private const int MaxRetries = 2;
 
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
 
-    public SongsterrApiClient(HttpClient? httpClient = null)
+    public SongsterrApiClient(HttpClient? httpClient = null, SongsterrEndpoints? endpoints = null)
     {
+        _endpoints = endpoints ?? new SongsterrEndpoints();
         if (httpClient is null)
         {
             var handler = new HttpClientHandler();
@@ -54,7 +58,7 @@ public sealed class SongsterrApiClient : IDisposable
 
         if (_httpClient.DefaultRequestHeaders.UserAgent.Count == 0)
         {
-            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("VoidGuitar/1.0 (+https://github.com/voidguitar)");
+            _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("VoidGuitar/1.0 (+https://github.com/yashelter/VoidGuitar)");
         }
     }
 
@@ -67,7 +71,7 @@ public sealed class SongsterrApiClient : IDisposable
             return [];
         }
 
-        var url = $"{SearchBaseUrl}{Uri.EscapeDataString(query.Trim())}";
+        var url = $"{_endpoints.Search}{Uri.EscapeDataString(query.Trim())}";
         using var doc = await GetJsonDocumentAsync(url, "Не удалось выполнить поиск на Songsterr.", notFoundMessage: null, ct);
 
         if (doc.RootElement.ValueKind != JsonValueKind.Array)
@@ -109,7 +113,7 @@ public sealed class SongsterrApiClient : IDisposable
             throw new SongsterrApiException("Некорректный идентификатор композиции Songsterr.");
         }
 
-        var url = $"{MetaBaseUrl}{songId}";
+        var url = $"{_endpoints.Metadata}{songId}";
         using var doc = await GetJsonDocumentAsync(
             url,
             $"Не удалось загрузить метаданные композиции #{songId} с Songsterr.",
@@ -153,7 +157,7 @@ public sealed class SongsterrApiClient : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(image);
 
-        var url = $"{CloudFrontBaseUrl}{songId}/{revisionId}/{Uri.EscapeDataString(image)}/{trackIndex}.json";
+        var url = $"{_endpoints.Tracks}{songId}/{revisionId}/{Uri.EscapeDataString(image)}/{trackIndex}.json";
         using var doc = await GetJsonDocumentAsync(
             url,
             $"Не удалось загрузить дорожку #{trackIndex + 1} с сервера Songsterr.",
@@ -206,6 +210,7 @@ public sealed class SongsterrApiClient : IDisposable
             InstrumentId = GetInt32(root, "instrumentId"),
             Instrument = GetString(root, "instrument"),
             Strings = GetInt32(root, "strings"),
+            Capo = GetInt32(root, "capo"),
             Frets = GetInt32(root, "frets"),
             Tuning = GetIntArray(root, "tuning"),
             Volume = GetNullableDouble(root, "volume"),
@@ -354,6 +359,7 @@ public sealed class SongsterrApiClient : IDisposable
             SignatureNumerator = signature.Count >= 2 && signature[0] > 0 ? signature[0] : null,
             SignatureDenominator = signature.Count >= 2 && signature[1] > 0 ? signature[1] : null,
             MarkerText = string.IsNullOrWhiteSpace(markerText) ? null : markerText.Trim(),
+            AlternateEndings = GetIntArray(mEl, "alternateEndings"),
             RepeatStart = GetBool(mEl, "repeatStart"),
             RepeatCount = repeatCount,
             DoubleBarline = GetBool(mEl, "doubleBarline"),
@@ -469,6 +475,8 @@ public sealed class SongsterrApiClient : IDisposable
 
         return new SongsterrNoteData
         {
+            Vibrato = GetBool(nEl, "vibrato") || GetInt32(nEl, "vibrato") > 0,
+            Bend = ReadBend(nEl),
             Fret = GetInt32(nEl, "fret"),
             String = GetInt32(nEl, "string"),
             Tie = GetBool(nEl, "tie"),
@@ -482,6 +490,41 @@ public sealed class SongsterrApiClient : IDisposable
             HarmonicFret = GetDouble(nEl, "harmonicFret"),
             IsRest = GetBool(nEl, "rest")
         };
+    }
+
+    private static IReadOnlyList<(int Offset, int Value)> ReadBend(JsonElement note)
+    {
+        if (!note.TryGetProperty("bend", out JsonElement bend))
+        {
+            return [];
+        }
+
+        if (bend.ValueKind == JsonValueKind.Object && bend.TryGetProperty("points", out JsonElement points))
+        {
+            bend = points;
+        }
+
+        if (bend.ValueKind != JsonValueKind.Array)
+        {
+            return [];
+        }
+
+        List<(int Offset, int Value)> result = [];
+        foreach (JsonElement point in bend.EnumerateArray())
+        {
+            if (point.ValueKind == JsonValueKind.Object)
+            {
+                result.Add((GetInt32(point, "position"), GetInt32(point, "value")));
+            }
+            else if (point.ValueKind == JsonValueKind.Array && point.GetArrayLength() >= 2 &&
+                     point[0].ValueKind == JsonValueKind.Number && point[1].ValueKind == JsonValueKind.Number &&
+                     point[0].TryGetInt32(out int offset) && point[1].TryGetInt32(out int value))
+            {
+                result.Add((offset, value));
+            }
+        }
+
+        return result;
     }
 
     private static string GetString(JsonElement el, string prop)
@@ -546,6 +589,7 @@ public sealed class SongsterrTrackData
     public int InstrumentId { get; init; }
     public string Instrument { get; init; } = string.Empty;
     public int Strings { get; init; }
+    public int Capo { get; init; }
     public int Frets { get; init; }
     public IReadOnlyList<int> Tuning { get; init; } = [];
     public double? Volume { get; init; }
@@ -566,6 +610,7 @@ public sealed class SongsterrMeasureData
     public int? SignatureNumerator { get; init; }
     public int? SignatureDenominator { get; init; }
     public string? MarkerText { get; init; }
+    public IReadOnlyList<int> AlternateEndings { get; init; } = [];
     public bool RepeatStart { get; init; }
     public int RepeatCount { get; init; }
     public bool DoubleBarline { get; init; }
@@ -596,6 +641,8 @@ public sealed class SongsterrBeatData
 
 public sealed class SongsterrNoteData
 {
+    public bool Vibrato { get; init; }
+    public IReadOnlyList<(int Offset, int Value)> Bend { get; init; } = [];
     public int Fret { get; init; }
     public int String { get; init; }
     public bool Tie { get; init; }

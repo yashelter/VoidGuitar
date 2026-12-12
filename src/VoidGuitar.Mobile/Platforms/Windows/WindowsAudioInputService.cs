@@ -47,12 +47,20 @@ public sealed class WindowsAudioInputService : IAudioInputService
     private WasapiRecorder? _recorder;
     private WaveFormat? _captureFormat;
 
-    private AsioOut? _asioOut;
+    private sealed class AsioCaptureState(AsioOut driver, int? channel, int recordChannels, int sampleRate)
+    {
+        public AsioOut Driver { get; } = driver;
+        public int? Channel { get; } = channel;
+        public int RecordChannels { get; } = recordChannels;
+        public int SampleRate { get; } = sampleRate;
+        public long Position { get; set; }
+        public float[] Mono { get; set; } = new float[PreallocatedMonoSamples];
+        public byte[] Scratch { get; set; } = new byte[PreallocatedScratchBytes];
+    }
+
+    private readonly Dictionary<string, int> _channelCounts = new(StringComparer.OrdinalIgnoreCase);
+    private volatile AsioCaptureState? _capture;
     private string? _activeAsioDriverName;
-    private int? _asioSelectedChannel;
-    private int _asioRecordChannels;
-    private int _asioDriverInputChannels;
-    private byte[] _asioScratchBytes = new byte[PreallocatedScratchBytes];
 
     private float[] _monoBuffer = new float[PreallocatedMonoSamples];
     private string? _selectedDeviceId;
@@ -103,23 +111,28 @@ public sealed class WindowsAudioInputService : IAudioInputService
         }
     }
 
-    internal bool TryShowActiveAsioControlPanel(string driverName)
+    internal async Task<bool> TryShowActiveAsioControlPanelAsync(string driverName, CancellationToken cancellationToken)
     {
+        AsioCaptureState? active;
         lock (_sync)
         {
-            if (_asioOut is null ||
-                !string.Equals(_activeAsioDriverName, driverName, StringComparison.OrdinalIgnoreCase))
+            active = _capture;
+            if (active is null || !string.Equals(_activeAsioDriverName, driverName, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        return await _asioSta.InvokeAsync(() =>
+        {
+            if (!ReferenceEquals(active, _capture))
             {
                 return false;
             }
 
-            AsioOut active = _asioOut;
-            return _asioSta.Invoke(() =>
-            {
-                active.ShowControlPanel();
-                return true;
-            });
-        }
+            active.Driver.ShowControlPanel();
+            return true;
+        }, cancellationToken);
     }
 
     internal static bool TryParseAsioDeviceId(string? deviceId, out string driverName, out int? channelIndex)
@@ -243,56 +256,20 @@ public sealed class WindowsAudioInputService : IAudioInputService
 
         try
         {
-            string? activeDriver;
-            int activeChannels;
-            lock (_sync)
+            const int DEFAULT_CHANNELS = 2;
+            foreach (string driver in AsioOut.GetDriverNames())
             {
-                activeDriver = _activeAsioDriverName;
-                activeChannels = _asioDriverInputChannels;
-            }
-
-            IReadOnlyList<(string DriverName, int InputChannels)> drivers = _asioSta.Invoke(() =>
-            {
-                string[] names = AsioOut.GetDriverNames();
-                var list = new List<(string, int)>(names.Length);
-
-                foreach (string driver in names)
+                if (string.IsNullOrWhiteSpace(driver))
                 {
-                    if (string.IsNullOrWhiteSpace(driver))
-                    {
-                        continue;
-                    }
-
-                    int chCount = 2;
-                    if (string.Equals(driver, activeDriver, StringComparison.OrdinalIgnoreCase) && activeChannels > 0)
-                    {
-                        chCount = activeChannels;
-                    }
-                    else
-                    {
-                        try
-                        {
-                            using var probe = new AsioOut(driver);
-                            if (probe.DriverInputChannelCount > 0)
-                            {
-                                chCount = probe.DriverInputChannelCount;
-                            }
-                        }
-                        catch
-                        {
-                            // Driver registered in Windows but hardware may be unplugged; expose fallback Ch 1 & Ch 2.
-                            chCount = 2;
-                        }
-                    }
-
-                    list.Add((driver, Math.Clamp(chCount, 1, 32)));
+                    continue;
                 }
 
-                return (IReadOnlyList<(string, int)>)list;
-            });
+                int chCount;
+                lock (_sync)
+                {
+                    chCount = _channelCounts.GetValueOrDefault(driver, DEFAULT_CHANNELS);
+                }
 
-            foreach ((string driver, int chCount) in drivers)
-            {
                 for (int c = 0; c < chCount; c++)
                 {
                     string label = c == 0
@@ -371,7 +348,7 @@ public sealed class WindowsAudioInputService : IAudioInputService
             return;
         }
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -399,14 +376,14 @@ public sealed class WindowsAudioInputService : IAudioInputService
                 device = ResolveTargetDevice(enumerator, _selectedDeviceId);
                 if (device is null)
                 {
-                    SetStatusLocked(AudioInputStatus.DeviceDisconnected);
+                    Status = AudioInputStatus.DeviceDisconnected;
                     return;
                 }
 
                 recorder = StartRecorderWithFallback(device, preferredSampleRate);
                 _activeDevice = device;
                 _recorder = recorder;
-                SetStatusLocked(AudioInputStatus.Running);
+                Status = AudioInputStatus.Running;
             }
             catch (Exception ex)
             {
@@ -414,19 +391,18 @@ public sealed class WindowsAudioInputService : IAudioInputService
                 _recorder = null;
                 _activeDevice = null;
                 _captureFormat = null;
-                SetStatusLocked(ClassifyExceptionStatus(ex));
+                Status = ClassifyExceptionStatus(ex);
             }
         }
     }
 
     private void StartAsioCaptureLocked(string driverName, int? channelIndex, int preferredSampleRate)
     {
-        AsioOut? asio = null;
         try
         {
-            (AsioOut Created, int DriverInputChannels, int RecordChannels, int ActualSampleRate) started = _asioSta.Invoke(() =>
+            (AsioCaptureState Capture, int DriverInputChannels) started = _asioSta.Invoke(() =>
             {
-                var instance = new AsioOut(driverName);
+                AsioOut instance = new(driverName);
                 try
                 {
                     int driverInputs = Math.Max(1, instance.DriverInputChannelCount);
@@ -442,23 +418,17 @@ public sealed class WindowsAudioInputService : IAudioInputService
 
                     instance.InputChannelOffset = 0;
 
-                    int actualRate = preferredSampleRate;
-#pragma warning disable CS0618 // AsioOut.InitRecordAndPlayback used for record-only ASIO capture
-                    try
-                    {
-                        instance.InitRecordAndPlayback(null, recordChannels, preferredSampleRate);
-                    }
-                    catch when (preferredSampleRate != 48000)
-                    {
-                        actualRate = 48000;
-                        instance.InitRecordAndPlayback(null, recordChannels, actualRate);
-                    }
-
+                    const int STANDARD_RATE = 48000;
+                    const int CD_RATE = 44100;
+                    int[] candidates = [preferredSampleRate, STANDARD_RATE, CD_RATE];
+                    int actualRate = candidates.Distinct().First(instance.IsSampleRateSupported);
+#pragma warning disable CS0618 // Record-only capture requires the legacy ASIO event API.
+                    instance.InitRecordAndPlayback(null, recordChannels, actualRate);
                     instance.AudioAvailable += OnAsioAudioAvailable;
                     instance.PlaybackStopped += OnAsioPlaybackStopped;
+                    AsioCaptureState state = new(instance, channelIndex, recordChannels, actualRate);
                     instance.Play();
-
-                    return (instance, driverInputs, recordChannels, actualRate);
+                    return (state, driverInputs);
                 }
                 catch
                 {
@@ -470,37 +440,18 @@ public sealed class WindowsAudioInputService : IAudioInputService
                 }
             });
 
-            asio = started.Created;
-            _asioOut = asio;
             _activeAsioDriverName = driverName;
-            _asioSelectedChannel = channelIndex;
-            _asioRecordChannels = started.RecordChannels;
-            _asioDriverInputChannels = started.DriverInputChannels;
-            SampleRate = started.ActualSampleRate;
-            _samplePosition = 0;
+            _channelCounts[driverName] = started.DriverInputChannels;
+            SampleRate = started.Capture.SampleRate;
             CurrentLevel = SignalLevelMetrics.Silence;
-
-            if (_monoBuffer.Length < PreallocatedMonoSamples)
-            {
-                _monoBuffer = new float[PreallocatedMonoSamples];
-            }
-
-            if (_asioScratchBytes.Length < PreallocatedScratchBytes)
-            {
-                _asioScratchBytes = new byte[PreallocatedScratchBytes];
-            }
-
-            SetStatusLocked(AudioInputStatus.Running);
+            _capture = started.Capture;
+            Status = AudioInputStatus.Running;
         }
         catch (Exception ex)
         {
-            CleanupAsio(asio);
-            _asioOut = null;
+            _capture = null;
             _activeAsioDriverName = null;
-            _asioSelectedChannel = null;
-            _asioRecordChannels = 0;
-            _asioDriverInputChannels = 0;
-            SetStatusLocked(ClassifyAsioExceptionStatus(ex));
+            Status = ClassifyAsioExceptionStatus(ex);
         }
     }
 
@@ -516,7 +467,7 @@ public sealed class WindowsAudioInputService : IAudioInputService
         MMDevice? device;
         AsioOut? asio;
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             recorder = _recorder;
             device = _activeDevice;
@@ -524,30 +475,36 @@ public sealed class WindowsAudioInputService : IAudioInputService
             _activeDevice = null;
             _captureFormat = null;
 
-            asio = _asioOut;
-            _asioOut = null;
+            asio = _capture?.Driver;
+            _capture = null;
             _activeAsioDriverName = null;
-            _asioSelectedChannel = null;
-            _asioRecordChannels = 0;
-            _asioDriverInputChannels = 0;
 
             CurrentLevel = SignalLevelMetrics.Silence;
 
             if (Status == AudioInputStatus.Running || targetStatus != AudioInputStatus.Stopped)
             {
-                SetStatusLocked(targetStatus);
+                Status = targetStatus;
             }
         }
 
         CleanupRecorder(recorder, device);
-        CleanupAsio(asio);
-        return Task.CompletedTask;
+        return asio is null ? Task.CompletedTask : _asioSta.InvokeAsync(() =>
+        {
+            CleanupAsio(asio);
+            return true;
+        });
     }
 
 #pragma warning disable CS0618 // AsioOut.InitRecordAndPlayback + AsioAudioAvailableEventArgs used for record-only ASIO capture
     private void OnAsioAudioAvailable(object? sender, AsioAudioAvailableEventArgs e)
 #pragma warning restore CS0618
     {
+        AsioCaptureState? capture = _capture;
+        if (capture is null || !ReferenceEquals(capture.Driver, sender))
+        {
+            return;
+        }
+
         int sampleCount = e.SamplesPerBuffer;
         if (sampleCount <= 0)
         {
@@ -562,27 +519,27 @@ public sealed class WindowsAudioInputService : IAudioInputService
         int bytesPerSample = AsioChannelExtractor.GetBytesPerSample(format);
         int byteCount = sampleCount * bytesPerSample;
 
-        if (_monoBuffer.Length < sampleCount)
+        if (capture.Mono.Length < sampleCount)
         {
-            _monoBuffer = new float[sampleCount];
+            capture.Mono = new float[sampleCount];
         }
 
-        if (_asioScratchBytes.Length < byteCount)
+        if (capture.Scratch.Length < byteCount)
         {
-            _asioScratchBytes = new byte[byteCount];
+            capture.Scratch = new byte[byteCount];
         }
 
-        Span<float> dest = _monoBuffer.AsSpan(0, sampleCount);
+        Span<float> dest = capture.Mono.AsSpan(0, sampleCount);
         IntPtr[] inputBuffers = e.InputBuffers;
-        int? selectedChannel = _asioSelectedChannel;
+        int? selectedChannel = capture.Channel;
 
         if (selectedChannel is int ch)
         {
             if (ch >= 0 && ch < inputBuffers.Length && inputBuffers[ch] != IntPtr.Zero)
             {
-                Marshal.Copy(inputBuffers[ch], _asioScratchBytes, 0, byteCount);
+                Marshal.Copy(inputBuffers[ch], capture.Scratch, 0, byteCount);
                 AsioChannelExtractor.ExtractPlanarChannel(
-                    _asioScratchBytes.AsSpan(0, byteCount),
+                    capture.Scratch.AsSpan(0, byteCount),
                     sampleCount,
                     format,
                     dest);
@@ -595,7 +552,7 @@ public sealed class WindowsAudioInputService : IAudioInputService
         else
         {
             dest.Clear();
-            int maxChannels = Math.Min(inputBuffers.Length, Math.Max(1, _asioRecordChannels));
+            int maxChannels = Math.Min(inputBuffers.Length, Math.Max(1, capture.RecordChannels));
             int validChannels = 0;
 
             for (int c = 0; c < maxChannels; c++)
@@ -606,9 +563,9 @@ public sealed class WindowsAudioInputService : IAudioInputService
                     continue;
                 }
 
-                Marshal.Copy(ptr, _asioScratchBytes, 0, byteCount);
+                Marshal.Copy(ptr, capture.Scratch, 0, byteCount);
                 AsioChannelExtractor.AccumulatePlanarChannel(
-                    _asioScratchBytes.AsSpan(0, byteCount),
+                    capture.Scratch.AsSpan(0, byteCount),
                     sampleCount,
                     format,
                     dest);
@@ -621,13 +578,18 @@ public sealed class WindowsAudioInputService : IAudioInputService
             }
         }
 
+        if (!ReferenceEquals(capture, _capture))
+        {
+            return;
+        }
+
         CurrentLevel = _levelAnalyzer.Analyze(dest);
-        long frameStart = _samplePosition;
-        _samplePosition += sampleCount;
+        long frameStart = capture.Position;
+        capture.Position += sampleCount;
 
         var frame = new AudioFrame(
-            new ReadOnlyMemory<float>(_monoBuffer, 0, sampleCount),
-            SampleRate,
+            new ReadOnlyMemory<float>(capture.Mono, 0, sampleCount),
+            capture.SampleRate,
             frameStart);
 
         AudioFrameReceived?.Invoke(frame);
@@ -635,7 +597,7 @@ public sealed class WindowsAudioInputService : IAudioInputService
 
     private void OnAsioPlaybackStopped(object? sender, StoppedEventArgs e)
     {
-        if (e.Exception is null)
+        if (e.Exception is null || !ReferenceEquals(sender, _capture?.Driver))
         {
             return;
         }
@@ -666,41 +628,20 @@ public sealed class WindowsAudioInputService : IAudioInputService
         }
     }
 
-    private void CleanupAsio(AsioOut? asio)
+    private void CleanupAsio(AsioOut asio)
     {
-        if (asio is null)
-        {
-            return;
-        }
+#pragma warning disable CS0618
+        asio.AudioAvailable -= OnAsioAudioAvailable;
+#pragma warning restore CS0618
+        asio.PlaybackStopped -= OnAsioPlaybackStopped;
 
         try
         {
-            _asioSta.Invoke(() =>
-            {
-#pragma warning disable CS0618
-                asio.AudioAvailable -= OnAsioAudioAvailable;
-#pragma warning restore CS0618
-                asio.PlaybackStopped -= OnAsioPlaybackStopped;
-
-                try
-                {
-                    asio.Stop();
-                }
-                catch
-                {
-                }
-
-                try
-                {
-                    asio.Dispose();
-                }
-                catch
-                {
-                }
-            });
+            asio.Stop();
         }
-        catch
+        finally
         {
+            asio.Dispose();
         }
     }
 
@@ -1086,17 +1027,6 @@ public sealed class WindowsAudioInputService : IAudioInputService
         }
 
         return AudioDeviceKind.Microphone;
-    }
-
-    private void SetStatusLocked(AudioInputStatus newStatus)
-    {
-        if (Status == newStatus)
-        {
-            return;
-        }
-
-        Status = newStatus;
-        StatusChanged?.Invoke(newStatus);
     }
 
     public async ValueTask DisposeAsync()

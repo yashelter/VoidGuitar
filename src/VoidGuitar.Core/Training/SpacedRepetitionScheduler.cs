@@ -34,7 +34,8 @@ public sealed class SpacedRepetitionScheduler
         AttemptOutcome outcome,
         int responseTimeMs,
         int hintsUsed = 0,
-        DateTimeOffset? nowUtc = null)
+        DateTimeOffset? nowUtc = null,
+        int currentIntervalDays = 0)
     {
         var now = nowUtc ?? DateTimeOffset.UtcNow;
         var clampedEase = Math.Clamp(currentEaseFactor <= 0 ? DefaultEaseFactor : currentEaseFactor, MinEaseFactor, MaxEaseFactor);
@@ -43,7 +44,7 @@ public sealed class SpacedRepetitionScheduler
         if (outcome is AttemptOutcome.LowConfidence or AttemptOutcome.NoSignal or AttemptOutcome.Skipped)
         {
             var preservedDays = currentStage > 0
-                ? GetLadderDaysForStage(currentStage)
+                ? Math.Max(currentIntervalDays, GetLadderDaysForStage(currentStage))
                 : 0;
 
             return new SrsScheduleResult(
@@ -112,7 +113,7 @@ public sealed class SpacedRepetitionScheduler
         }
         else
         {
-            var prevDays = GetLadderDaysForStage(nextStage - 1);
+            int prevDays = Math.Clamp(currentIntervalDays, 30, 180);
             intervalDays = Math.Clamp((int)Math.Round(prevDays * newEase), 30, 180);
         }
 
@@ -143,7 +144,8 @@ public sealed class SpacedRepetitionScheduler
             outcome,
             responseTimeMs,
             hintsUsed,
-            now);
+            now,
+            skill.IntervalDays);
 
         if (outcome is AttemptOutcome.Correct or AttemptOutcome.Incorrect)
         {
@@ -181,7 +183,8 @@ public sealed class SpacedRepetitionScheduler
             outcome,
             effectiveEffortMs,
             hintsUsed: 0,
-            now);
+            now,
+            skill.IntervalDays);
 
         if (outcome is AttemptOutcome.Correct or AttemptOutcome.Incorrect)
         {
@@ -209,15 +212,18 @@ public sealed class SpacedRepetitionScheduler
 
         var schedule = CalculateNextSchedule(
             skill.RepetitionStage,
-            DefaultEaseFactor,
+            skill.EaseFactor,
             outcome,
             responseTimeMs,
             hintsUsed: 0,
-            now);
+            now,
+            skill.IntervalDays);
 
         if (outcome is AttemptOutcome.Correct or AttemptOutcome.Incorrect)
         {
             skill.RepetitionStage = schedule.NewRepetitionStage;
+            skill.IntervalDays = schedule.IntervalDays;
+            skill.EaseFactor = schedule.NewEaseFactor;
             skill.NextReviewAtUtc = schedule.NextReviewAtUtc;
             skill.LastPracticedAtUtc = now;
         }

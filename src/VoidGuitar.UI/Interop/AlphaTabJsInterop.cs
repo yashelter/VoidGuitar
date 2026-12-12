@@ -22,6 +22,7 @@ public interface IAlphaTabPlayerHost
     void HandleScoreLoaded(AlphaTabJsScoreDto score);
     void HandlePlayerReadyChanged(bool isReady);
     void HandlePlayerStateChanged(bool isPlaying);
+    void HandleMetronomeBeat() { }
     void HandlePositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex);
     void HandleError(string message);
 }
@@ -159,6 +160,9 @@ public sealed class AlphaTabCallbackProxy
 
     [JSInvokable]
     public void OnPlayerStateChanged(bool isPlaying) => _host.HandlePlayerStateChanged(isPlaying);
+
+    [JSInvokable]
+    public void OnMetronomeBeat() => _host.HandleMetronomeBeat();
 
     [JSInvokable]
     public void OnPositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex) =>

@@ -170,6 +170,14 @@ public sealed class SongsterrToAlphaTabScoreMapper
                     markerText = measure.MarkerText;
                 }
 
+                foreach (int ending in measure.AlternateEndings)
+                {
+                    if (ending is >= 1 and <= 8)
+                    {
+                        mb.AlternateEndings = (int)mb.AlternateEndings | 1 << (ending - 1);
+                    }
+                }
+
                 repeatStart |= measure.RepeatStart;
                 if (measure.RepeatCount > repeatCount)
                 {
@@ -264,6 +272,7 @@ public sealed class SongsterrToAlphaTabScoreMapper
 
         var staff = new Staff
         {
+            Capo = Math.Clamp(trackData.Capo, 0, 24),
             IsPercussion = isPercussion,
             ShowTablature = !isPercussion,
             ShowStandardNotation = true
@@ -464,6 +473,16 @@ public sealed class SongsterrToAlphaTabScoreMapper
             }
 
             ApplySlide(note, noteData.Slide);
+            if (noteData.Vibrato)
+            {
+                note.Vibrato = VibratoType.Slight;
+            }
+
+            foreach ((int offset, int value) in noteData.Bend)
+            {
+                note.AddBendPoint(new BendPoint(Math.Clamp(offset, 0, 60), value));
+            }
+
             ApplyHarmonic(note, noteData.Harmonic, noteData.HarmonicFret);
 
             beat.AddNote(note);

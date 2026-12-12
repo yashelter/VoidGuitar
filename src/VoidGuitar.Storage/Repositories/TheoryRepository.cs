@@ -76,6 +76,9 @@ public sealed class TheoryRepository : ITheoryRepository
             existing.CorrectAttempts = skill.CorrectAttempts;
             existing.AverageResponseTimeMs = skill.AverageResponseTimeMs;
             existing.RepetitionStage = skill.RepetitionStage;
+            existing.CoveredItemsJson = skill.CoveredItemsJson;
+            existing.EaseFactor = skill.EaseFactor;
+            existing.IntervalDays = skill.IntervalDays;
             existing.LastPracticedAtUtc = skill.LastPracticedAtUtc;
             existing.NextReviewAtUtc = skill.NextReviewAtUtc;
         }

@@ -56,6 +56,7 @@
 }
 
 .vg-theory-stepper {
+    overflow-x: auto;
     flex: 0 0 auto;
     display: flex;
     align-items: center;
@@ -84,7 +85,7 @@
 .vg-step-pill.is-active {
     background-color: var(--vg-accent-soft);
     border-color: var(--vg-accent);
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
 }
 
 .vg-step-arrow {
@@ -251,14 +252,16 @@
     border-radius: var(--vg-radius-md);
     border: 2.5px solid var(--vg-accent);
     background-color: var(--vg-accent-soft);
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
     font-size: 1.15rem;
     font-weight: 900;
 }
 
-.vg-tap-pad:hover:not(:disabled) {
-    background-color: var(--vg-accent);
-    color: var(--vg-accent-contrast);
+@media (hover: hover) {
+    .vg-tap-pad:hover:not(:disabled) {
+        background-color: var(--vg-accent);
+        color: var(--vg-accent-contrast);
+    }
 }
 
 .vg-tap-pad:disabled {
@@ -274,8 +277,6 @@
 
 .vg-feedback-box {
     padding: 0.6rem 0.75rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-border);
 }
 
 .vg-feedback-box.is-correct {
@@ -442,7 +443,8 @@
 .vg-progress-fill {
     height: 100%;
     background-color: var(--vg-accent);
-    transition: width 0.25s ease;
+    transform-origin: left center;
+    transition: transform 0.25s ease;
 }
 
 /* ---- Topic picker ---- */

@@ -4,7 +4,7 @@ using VoidGuitar.Audio.Abstractions;
 using VoidGuitar.Core.Entities;
 using VoidGuitar.Core.Enums;
 using VoidGuitar.Core.Music;
-using VoidGuitar.Storage;
+using VoidGuitar.UI.State;
 using VoidGuitar.Storage.Repositories;
 using AudioVerificationMode = VoidGuitar.Audio.ChordVerificationMode;
 
@@ -16,6 +16,7 @@ namespace VoidGuitar.UI.Audio;
 /// </summary>
 public sealed class TrainingAudioSessionBridge : IAsyncDisposable
 {
+    private readonly UiDataAccessService _dataAccess;
     private readonly IAudioInputService? _inputService;
     private readonly IAudioOutputService? _outputService;
     private readonly MetronomeUiController? _metronomeController;
@@ -25,7 +26,8 @@ public sealed class TrainingAudioSessionBridge : IAsyncDisposable
     public TrainingAudioSessionBridge(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        _inputService = services.GetService<IAudioInputService>();
+        _dataAccess = services.GetService<UiDataAccessService>() ?? new UiDataAccessService(services);
+        _inputService = services.GetService<AudioInputCoordinator>()?.CreateChannel() ?? services.GetService<IAudioInputService>();
         _outputService = services.GetService<IAudioOutputService>();
         _metronomeController = services.GetService<MetronomeUiController>();
         _settingsRepository = services.GetService<ISettingsRepository>();
@@ -48,6 +50,14 @@ public sealed class TrainingAudioSessionBridge : IAsyncDisposable
         if (_inputService is null)
         {
             return null;
+        }
+
+        if (_liveSession is not null && IsLiveRunning)
+        {
+            _liveSession.Mode = mode;
+            _liveSession.VerificationMode = verificationMode;
+            UpdateTarget(targetChord, arpeggioChecker);
+            return _liveSession;
         }
 
         DeviceSettings deviceSettings = await LoadDeviceSettingsAsync(cancellationToken);
@@ -92,7 +102,7 @@ public sealed class TrainingAudioSessionBridge : IAsyncDisposable
             deviceSettings.NoiseGateMarginDb,
             deviceSettings.OnsetSensitivity,
             deviceSettings.ConfidenceThreshold,
-            useMetronomeBlanking: !deviceSettings.UseHeadphoneMode);
+            useMetronomeBlanking: !deviceSettings.UseHeadphoneMode, measuredLatencyMs: deviceSettings.MeasuredLatencyMs);
 
         _liveSession.Mode = mode;
         _liveSession.TargetChord = targetChord;
@@ -114,7 +124,7 @@ public sealed class TrainingAudioSessionBridge : IAsyncDisposable
         try
         {
             return await _settingsRepository.GetDeviceSettingsAsync(
-                StorageDefaults.DefaultLocalUserId,
+                await _dataAccess.EnsureInitializedAsync(cancellationToken),
                 cancellationToken: cancellationToken);
         }
         catch (OperationCanceledException)
@@ -203,50 +213,12 @@ public sealed class TrainingAudioSessionBridge : IAsyncDisposable
         Tuning? tuning = null,
         int capoFret = 0)
     {
-        ArgumentNullException.ThrowIfNull(chord);
-        ArgumentNullException.ThrowIfNull(shape);
+        return ChordRecognitionCatalog.Create(chord, shape, tuning, capoFret);
+    }
 
-        if (capoFret == 0 && tuning is null && ChordRecognitionCatalog.TryGet(chord.Symbol, out var preset) && preset is not null)
-        {
-            return preset;
-        }
-
-        var activeTuning = tuning ?? Tuning.Standard;
-        var required = chord.Notes.Select(n => (int)n).ToArray();
-        var bassPc = shape.BassString.HasValue
-            ? shape.Positions.FirstOrDefault(p => p.StringNumber == shape.BassString.Value) is { IsSounding: true } bp
-                ? (int)activeTuning.GetPitchClass(bp.StringNumber, bp.Fret, capoFret)
-                : (int)chord.RootNote
-            : (int)chord.RootNote;
-
-        var qualityList = new List<int>();
-        var forbiddenList = new List<int>();
-        var root = (int)chord.RootNote;
-
-        if (chord.Type is ChordType.Minor or ChordType.Minor7)
-        {
-            qualityList.Add((root + 3) % 12);
-            forbiddenList.Add((root + 4) % 12);
-        }
-        else if (chord.Type is ChordType.Major or ChordType.Major7 or ChordType.Dominant7)
-        {
-            qualityList.Add((root + 4) % 12);
-            forbiddenList.Add((root + 3) % 12);
-        }
-
-        var mutedHz = shape.MutedStrings
-            .Where(s => s >= 1 && s <= activeTuning.StringCount)
-            .Select(s => activeTuning.GetFrequencyHz(s, 0, capoFret))
-            .ToArray();
-
-        return ChordRecognitionTarget.FromPitchClasses(
-            chord.Symbol,
-            root,
-            bassPc,
-            required,
-            qualityList.ToArray(),
-            forbiddenList.ToArray(),
-            mutedHz);
+    public void UpdateTarget(ChordRecognitionTarget? targetChord, ArpeggioChordChecker? arpeggioChecker)
+    {
+        _liveSession?.UpdateTarget(targetChord, arpeggioChecker);
     }
 
     public ArpeggioChordChecker CreateArpeggioChecker(

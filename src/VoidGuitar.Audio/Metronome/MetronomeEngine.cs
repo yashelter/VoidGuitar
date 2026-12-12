@@ -118,6 +118,29 @@ public sealed class MetronomeEngine : IAudioOutputSource
                 || speed.Enabled != _options.SpeedTrainer.Enabled
                 || Math.Abs(speed.StartBpm - _options.SpeedTrainer.StartBpm) > 1e-6;
 
+            bool rhythmChanged = options.Subdivision != _options.Subdivision ||
+                options.TimeSignature != _options.TimeSignature;
+            if (!_isPlaying || bpmChanged || rhythmChanged)
+            {
+                double bpm = speed.Enabled ? speed.StartBpm : clampedBpm;
+                if (_isPlaying && _segmentStartSample >= 0)
+                {
+                    // Anchor the pending pulse using the previous grid before applying new settings.
+                    ReanchorAtCurrentStepLocked(bpmChanged ? bpm : _currentBpm);
+                    if (rhythmChanged)
+                    {
+                        int oldSubdivision = (int)_options.Subdivision;
+                        int newSubdivision = (int)options.Subdivision;
+                        int stepsPerBar = newSubdivision * options.TimeSignature.BeatsPerBar;
+                        _stepInBar = (int)Math.Ceiling((double)_stepInBar * newSubdivision / oldSubdivision) % stepsPerBar;
+                    }
+                }
+                else
+                {
+                    _currentBpm = bpm;
+                }
+            }
+
             _options = options with
             {
                 Bpm = clampedBpm,
@@ -126,22 +149,6 @@ public sealed class MetronomeEngine : IAudioOutputSource
                 SpeedTrainer = speed,
                 MutedBars = muted
             };
-
-            if (!_isPlaying || bpmChanged)
-            {
-                double targetStartBpm = _options.SpeedTrainer.Enabled
-                    ? _options.SpeedTrainer.StartBpm
-                    : _options.Bpm;
-
-                if (_isPlaying && _segmentStartSample >= 0)
-                {
-                    ReanchorAtCurrentStepLocked(targetStartBpm);
-                }
-                else
-                {
-                    _currentBpm = targetStartBpm;
-                }
-            }
         }
     }
 
@@ -291,7 +298,7 @@ public sealed class MetronomeEngine : IAudioOutputSource
                         int variant = subIndex > 0 ? 2 : (isAccent ? 0 : 1);
                         float subGain = subIndex > 0 ? 0.48f : (isAccent ? 1.0f : 0.78f);
                         SpawnVoiceLocked(nextStepSample, _options.ClickSound, variant, _options.Volume * subGain);
-                        BlankingWindow?.RecordBeat(nextStepSample, sampleRate);
+                        BlankingWindow?.RecordOutputBeat(nextStepSample, bufferStart, sampleRate);
                     }
 
                     if (emittedCount < emittedEvents.Length)

@@ -16,6 +16,9 @@ public sealed class TheorySkill
     public int TotalAttempts { get; set; }
     public int CorrectAttempts { get; set; }
     public double AverageResponseTimeMs { get; set; }
+    public string CoveredItemsJson { get; set; } = "[]";
+    public double EaseFactor { get; set; } = 2.5;
+    public int IntervalDays { get; set; }
     public int RepetitionStage { get; set; }
     public DateTimeOffset? LastPracticedAtUtc { get; set; }
     public DateTimeOffset? NextReviewAtUtc { get; set; }

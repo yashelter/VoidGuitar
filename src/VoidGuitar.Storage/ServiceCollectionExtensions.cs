@@ -54,8 +54,7 @@ public static class ServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(serverBaseAddress);
 
-        services.AddScoped(_ => new HttpClient { BaseAddress = serverBaseAddress });
-        services.AddScoped<ISyncClient, HttpSyncClient>();
+        services.AddHttpClient<ISyncClient, HttpSyncClient>(client => client.BaseAddress = serverBaseAddress);
         return services;
     }
 
@@ -79,6 +78,7 @@ public static class ServiceCollectionExtensions
         return new SqliteConnectionStringBuilder
         {
             DataSource = trimmed,
+            DefaultTimeout = 30,
             Mode = SqliteOpenMode.ReadWriteCreate
         }.ToString();
     }

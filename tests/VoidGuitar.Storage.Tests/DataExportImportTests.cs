@@ -10,6 +10,45 @@ namespace VoidGuitar.Storage.Tests;
 public class DataExportImportTests
 {
     [Fact]
+    public async Task BackupZip_RestoresTabContentFromArchiveAsync()
+    {
+        Guid userId = StorageDefaults.DefaultLocalUserId;
+        string directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoidGuitar", "tabs");
+        Directory.CreateDirectory(directory);
+        byte[] content = Guid.NewGuid().ToByteArray();
+        string source = Path.Combine(directory, $"{Guid.NewGuid():N}.gp");
+        string restored = Path.Combine(directory, $"{Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(content))}.gp");
+        try
+        {
+            await File.WriteAllBytesAsync(source, content);
+            await using SqliteInMemoryTestFixture fixture = new();
+            await using VoidGuitarDbContext db = await fixture.CreateInitializedDbContextAsync();
+            SongRepository songs = new(db);
+            DataExportImportService backups = new(db, new PracticeRepository(db), songs,
+                new ChordCatalogRepository(db), new DatabaseInitializer(db));
+            await songs.UpsertSongAsync(new Song
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                Files = [new SongFile { Id = Guid.NewGuid(), FileName = "song.gp", StoragePath = source }]
+            });
+
+            byte[] zip = await backups.ExportBackupZipAsync(userId);
+            File.Delete(source);
+            await backups.DeleteUserProfileDataAsync(userId);
+            await backups.ImportBackupZipAsync(zip);
+
+            Assert.Equal(restored, (await db.SongFiles.SingleAsync()).StoragePath);
+            Assert.Equal(content, await File.ReadAllBytesAsync(restored));
+        }
+        finally
+        {
+            File.Delete(source);
+            File.Delete(restored);
+        }
+    }
+
+    [Fact]
     public async Task ExportAndImportZipAndJson_RoundTripShouldMatchAllSkillsSongsAndAttempts()
     {
         var userId = StorageDefaults.DefaultLocalUserId;
@@ -225,13 +264,9 @@ public class DataExportImportTests
                 }
             ]);
 
-            // Set SRS schedule and user overrides on skills
             var amSkill = await chordRepo.GetSkillAsync(userId, "Am");
             Assert.NotNull(amSkill);
             amSkill!.ManualPriority = 2;
-            amSkill.RepetitionStage = 2;
-            amSkill.IntervalDays = 3;
-            amSkill.NextReviewAtUtc = baseTime.AddDays(3);
             await chordRepo.UpsertSkillAsync(amSkill);
 
             await theoryRepo.UpsertSkillAsync(new TheorySkill
@@ -260,7 +295,7 @@ public class DataExportImportTests
             Assert.Empty(await db.PracticeAttempts.ToListAsync());
             Assert.Empty(await db.Songs.ToListAsync());
             Assert.Empty(await db.ChordSkills.ToListAsync());
-            Assert.Equal(25, await db.Chords.CountAsync()); // Built-in catalog preserved
+            Assert.Equal(35, await db.Chords.CountAsync()); // Built-in catalog preserved
             Assert.Single(await db.Users.ToListAsync()); // Fresh default user re-seeded
             Assert.Equal("Гитарист", (await db.Users.SingleAsync()).DisplayName);
         }

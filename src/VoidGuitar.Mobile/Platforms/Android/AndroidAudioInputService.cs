@@ -171,7 +171,7 @@ public sealed class AndroidAudioInputService : IAudioInputService
             return;
         }
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
@@ -193,9 +193,9 @@ public sealed class AndroidAudioInputService : IAudioInputService
                 targetNativeDevice = FindNativeDevice(manager, _selectedDeviceId);
             }
 
-            if (!TryCreateAudioRecord(manager, preferredSampleRate, targetNativeDevice, out AudioRecord? record, out int actualSampleRate, out int bufferSizeBytes))
+            if (!TryCreateAudioRecord(manager, preferredSampleRate, targetNativeDevice, out AudioRecord? record, out int actualSampleRate, out bool pcm16))
             {
-                SetStatusLocked(AudioInputStatus.DeviceDisconnected);
+                Status = AudioInputStatus.DeviceDisconnected;
                 return;
             }
 
@@ -214,7 +214,7 @@ public sealed class AndroidAudioInputService : IAudioInputService
                 {
                 }
 
-                SetStatusLocked(AudioInputStatus.Faulted);
+                Status = AudioInputStatus.Faulted;
                 return;
             }
 
@@ -229,9 +229,9 @@ public sealed class AndroidAudioInputService : IAudioInputService
 
             var cts = new CancellationTokenSource();
             _captureCts = cts;
-            SetStatusLocked(AudioInputStatus.Running);
+            Status = AudioInputStatus.Running;
 
-            var thread = new Thread(() => CaptureLoop(record, actualSampleRate, cts.Token))
+            var thread = new Thread(() => CaptureLoop(record, actualSampleRate, pcm16, cts.Token))
             {
                 IsBackground = true,
                 Name = "VoidGuitar.AndroidAudioIn",
@@ -254,7 +254,7 @@ public sealed class AndroidAudioInputService : IAudioInputService
         CancellationTokenSource? cts;
         Thread? thread;
 
-        lock (_sync)
+        using (new AudioStatusScope(_sync, this, StatusChanged))
         {
             record = _audioRecord;
             cts = _captureCts;
@@ -266,7 +266,7 @@ public sealed class AndroidAudioInputService : IAudioInputService
 
             if (Status == AudioInputStatus.Running || targetStatus != AudioInputStatus.Stopped)
             {
-                SetStatusLocked(targetStatus);
+                Status = targetStatus;
             }
         }
 
@@ -316,15 +316,27 @@ public sealed class AndroidAudioInputService : IAudioInputService
         return Task.CompletedTask;
     }
 
-    private void CaptureLoop(AudioRecord record, int sampleRate, CancellationToken ct)
+    private void CaptureLoop(AudioRecord record, int sampleRate, bool pcm16, CancellationToken ct)
     {
+        const float PCM16_SCALE = 1f / 32768;
+        short[]? shorts = pcm16 ? new short[FrameSampleCount] : null;
         long samplePosition = 0;
 
         try
         {
             while (!ct.IsCancellationRequested)
             {
-                int read = record.Read(_captureBuffer, 0, _captureBuffer.Length, (int)AudioRecordReadOptions.Blocking);
+                int read = shorts is null
+                    ? record.Read(_captureBuffer, 0, _captureBuffer.Length, (int)AudioRecordReadOptions.Blocking)
+                    : record.Read(shorts, 0, shorts.Length);
+                if (shorts is not null)
+                {
+                    for (int i = 0; i < read; i++)
+                    {
+                        _captureBuffer[i] = shorts[i] * PCM16_SCALE;
+                    }
+                }
+
                 if (read > 0)
                 {
                     ReadOnlySpan<float> span = _captureBuffer.AsSpan(0, read);
@@ -371,7 +383,7 @@ public sealed class AndroidAudioInputService : IAudioInputService
         AndroidAudioDeviceInfo? preferredDevice,
         out AudioRecord? audioRecord,
         out int actualSampleRate,
-        out int bufferSizeBytes)
+        out bool pcm16)
     {
         string? unprocessedSupport = manager.GetProperty(AudioManager.PropertySupportAudioSourceUnprocessed);
         bool supportsUnprocessed = string.Equals(unprocessedSupport, "true", StringComparison.OrdinalIgnoreCase);
@@ -382,48 +394,52 @@ public sealed class AndroidAudioInputService : IAudioInputService
 
         int[] candidateRates = [preferredSampleRate, 48000, 44100];
 
-        foreach (int rate in candidateRates.Distinct())
+        ReadOnlySpan<Encoding> encodings = [Encoding.PcmFloat, Encoding.Pcm16bit];
+        foreach (Encoding encoding in encodings)
         {
-            int minBytes = AudioRecord.GetMinBufferSize(rate, ChannelIn.Mono, Encoding.PcmFloat);
-            if (minBytes <= 0)
+            foreach (int rate in candidateRates.Distinct())
             {
-                continue;
-            }
-
-            int frameBytes = FrameSampleCount * sizeof(float);
-            int targetBytes = Math.Max(minBytes * 2, frameBytes * 4);
-
-            foreach (AudioSource source in sources)
-            {
-                AudioRecord? candidate = null;
-                try
+                int minBytes = AudioRecord.GetMinBufferSize(rate, ChannelIn.Mono, encoding);
+                if (minBytes <= 0)
                 {
-                    candidate = new AudioRecord(source, rate, ChannelIn.Mono, Encoding.PcmFloat, targetBytes);
-                    if (candidate.State == State.Initialized)
-                    {
-                        if (preferredDevice is not null)
-                        {
-                            candidate.SetPreferredDevice(preferredDevice);
-                        }
-
-                        audioRecord = candidate;
-                        actualSampleRate = candidate.SampleRate > 0 ? candidate.SampleRate : rate;
-                        bufferSizeBytes = targetBytes;
-                        return true;
-                    }
-
-                    candidate.Release();
-                    candidate.Dispose();
+                    continue;
                 }
-                catch
+
+                int frameBytes = FrameSampleCount * (encoding == Encoding.PcmFloat ? sizeof(float) : sizeof(short));
+                int targetBytes = Math.Max(minBytes * 2, frameBytes * 4);
+
+                foreach (AudioSource source in sources)
                 {
+                    AudioRecord? candidate = null;
                     try
                     {
-                        candidate?.Release();
-                        candidate?.Dispose();
+                        candidate = new AudioRecord(source, rate, ChannelIn.Mono, encoding, targetBytes);
+                        if (candidate.State == State.Initialized)
+                        {
+                            if (preferredDevice is not null)
+                            {
+                                candidate.SetPreferredDevice(preferredDevice);
+                            }
+
+                            audioRecord = candidate;
+                            actualSampleRate = candidate.SampleRate > 0 ? candidate.SampleRate : rate;
+                            pcm16 = encoding == Encoding.Pcm16bit;
+                            return true;
+                        }
+
+                        candidate.Release();
+                        candidate.Dispose();
                     }
                     catch
                     {
+                        try
+                        {
+                            candidate?.Release();
+                            candidate?.Dispose();
+                        }
+                        catch
+                        {
+                        }
                     }
                 }
             }
@@ -431,7 +447,7 @@ public sealed class AndroidAudioInputService : IAudioInputService
 
         audioRecord = null;
         actualSampleRate = preferredSampleRate;
-        bufferSizeBytes = 0;
+        pcm16 = false;
         return false;
     }
 
@@ -555,17 +571,6 @@ public sealed class AndroidAudioInputService : IAudioInputService
         }
 
         return rates[0] > 0 ? rates[0] : 48000;
-    }
-
-    private void SetStatusLocked(AudioInputStatus newStatus)
-    {
-        if (Status == newStatus)
-        {
-            return;
-        }
-
-        Status = newStatus;
-        StatusChanged?.Invoke(newStatus);
     }
 
     public async ValueTask DisposeAsync()

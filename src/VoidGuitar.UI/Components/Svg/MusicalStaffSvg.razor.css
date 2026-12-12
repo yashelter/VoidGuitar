@@ -67,7 +67,7 @@
 }
 
 .vg-st-item.is-active {
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
 }
 
 .vg-st-item.is-correct {
@@ -75,7 +75,7 @@
 }
 
 .vg-st-item.is-wrong {
-    color: var(--vg-danger);
+    color: var(--vg-danger-text);
 }
 
 .vg-st-item.is-clickable {

@@ -127,9 +127,9 @@ public class DailyWorkoutGeneratorTests
         };
 
         var builder = new DailyWorkoutSummaryBuilder();
-        var summary = builder.Build(plan, session, historical);
+        var summary = builder.Build(plan, session, historical, activeDurationSeconds: 420);
 
-        Assert.Equal(15, summary.ActualDurationMinutes);
+        Assert.Equal(7, summary.ActualDurationMinutes);
         Assert.Equal(2, summary.CompletedBlocksCount);
         Assert.Equal(1, summary.SkippedBlocksCount);
         Assert.Equal(100.0, summary.OverallAccuracyPercent);

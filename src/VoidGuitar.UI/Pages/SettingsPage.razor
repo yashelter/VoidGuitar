@@ -1,6 +1,7 @@
 @page "/settings"
 @using System.Diagnostics
 @using System.Globalization
+@using VoidGuitar.UI.Interfaces
 @using System.Text
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.DependencyInjection
@@ -221,10 +222,10 @@
                         </div>
 
                         <div class="vg-live-check-strip">
-                            <div style="display: flex; flex-direction: column; gap: 0.55rem;">
+                            <div class="vg-source-options">
                                 <div class="vg-dbfs-track" aria-label="Уровень входного сигнала в децибелах">
                                     <div class="vg-dbfs-fill @(level.Clipping ? "is-clip" : levelStatus == SignalLevelStatus.TooQuiet ? "is-quiet" : "is-ok")"
-                                         style="width: @barPct.ToString("F1", CultureInfo.InvariantCulture)%;"></div>
+                                         style="transform: scaleX(calc(@barPct.ToString("F1", CultureInfo.InvariantCulture) / 100));"></div>
                                 </div>
 
                                 @if (level.Clipping)
@@ -583,7 +584,7 @@
                         {
                             <strong>Подтвердите удаление всех данных профиля</strong>
                             <p class="vg-card-muted">
-                                Будут удалены история попыток, навыки, песни и планы тренировок. Встроенные каталоги и локальная калибровка микрофона сохранятся.
+                                Будут удалены история попыток, навыки, песни и планы тренировок. Локальная калибровка микрофона будет сброшена. Встроенные каталоги сохранятся.
                             </p>
                             <label class="vg-toggle-pill">
                                 <input type="checkbox" @bind="_reseedAfterReset" />
@@ -624,12 +625,12 @@
                 <div class="vg-form-grid">
                     <label class="vg-field">
                         <span class="vg-field-label">URL сервера синхронизации</span>
-                        <input type="url" class="vg-input" placeholder="http://localhost:5000" @bind="_syncServerUrl" />
+                        <input type="url" class="vg-input" placeholder="https://sync.example.org" @bind="_syncServerUrl" @bind:after="ChangeServerAsync" />
                     </label>
 
                     <label class="vg-field">
                         <span class="vg-field-label">JWT Токен доступа (или войдите ниже)</span>
-                        <input type="password" class="vg-input" placeholder="Bearer JWT token..." @bind="_syncAccessToken" />
+                        <input type="password" class="vg-input" placeholder="Bearer JWT token..." @bind="_syncAccessToken" @bind:after="SaveConnectionAsync" />
                     </label>
 
                     <label class="vg-field">
@@ -639,14 +640,14 @@
 
                     <label class="vg-field">
                         <span class="vg-field-label">Пароль</span>
-                        <input type="password" class="vg-input" @bind="_syncPassword" />
+                        <input type="password" class="vg-input" placeholder="При регистрации — от 10 символов" @bind="_syncPassword" />
                     </label>
                 </div>
 
                 <div class="vg-btn-row">
                     <button type="button"
                             class="vg-btn vg-btn-primary"
-                            disabled="@(_isBusy || _syncAgent is null)"
+                            disabled="@(_isBusy || (_syncAgent is null && _dbContext is null))"
                             @onclick="SynchronizeNowAsync">
                         Синхронизировать сейчас
                     </button>
@@ -781,7 +782,8 @@
     private bool _confirmingReset;
     private bool _reseedAfterReset = true;
 
-    private string _syncServerUrl = "http://localhost:5000";
+    private ISyncCredentials? Credentials => Services.GetService<ISyncCredentials>();
+    private string _syncServerUrl = string.Empty;
     private string _syncAccessToken = string.Empty;
     private string _syncEmail = string.Empty;
     private string _syncPassword = string.Empty;
@@ -805,6 +807,7 @@
         _registeredSyncClient = Services.GetService<ISyncClient>();
         _audioDiagnostics = Services.GetService<AudioDiagnosticsController>();
         _asioControl = Services.GetService<IAsioControlService>();
+        _asioDriverNames = _asioControl?.GetDriverNames() ?? [];
         _metronomeController = Services.GetService<MetronomeUiController>();
         _themeState = Services.GetService<ThemeState>();
         _themeJs = Services.GetService<ThemeJsInterop>();
@@ -816,6 +819,23 @@
         }
 
         await LoadAllSettingsAsync();
+        if (Credentials is not null)
+        {
+            try
+            {
+                SyncConnection? connection = await Credentials.LoadAsync(_activeUserId, CancellationToken.None);
+                if (connection is not null)
+                {
+                    _syncServerUrl = connection.ServerUrl;
+                    _syncAccessToken = connection.AccessToken;
+                }
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                SetBanner("Защищённое хранилище недоступно. Войдите в аккаунт повторно.", error: true);
+            }
+        }
+
         if (_audioDiagnostics is not null)
         {
             await _audioDiagnostics.RefreshDevicesAsync();
@@ -856,11 +876,12 @@
     private bool HasAsioSupport =>
         (_asioControl?.IsAsioSupported ?? false) || AsioDevices.Count > 0;
 
+    private IReadOnlyList<string> _asioDriverNames = [];
     private string AsioDriverSummary
     {
         get
         {
-            var names = _asioControl?.GetDriverNames();
+            IReadOnlyList<string> names = _asioDriverNames;
             if (names is { Count: > 0 })
             {
                 return string.Join(", ", names);
@@ -1142,10 +1163,8 @@
         }
 
         var reactionMs = Stopwatch.GetElapsedTime(_latencyStartTimestamp).TotalMilliseconds;
-        var audioOffset = Math.Clamp(Math.Round(reactionMs * 0.25), 12.0, 150.0);
-        _deviceSettings.MeasuredLatencyMs = audioOffset;
         _latencyTapWaiting = false;
-        _latencyStatusMessage = $"Отклик зафиксирован за {reactionMs:F0} мс (расчётная системная задержка тракта: {audioOffset:F0} мс).";
+        _latencyStatusMessage = $"Время реакции: {reactionMs:F0} мс. Этот тест не измеряет задержку аудиоустройства.";
     }
 
     private async Task SaveDeviceSettingsAsync()
@@ -1391,6 +1410,12 @@
         try
         {
             await _backupService.DeleteUserProfileDataAsync(_activeUserId, _reseedAfterReset);
+            _syncPassword = string.Empty;
+            _syncAccessToken = string.Empty;
+            if (Credentials is not null)
+            {
+                await Credentials.SaveAsync(_activeUserId, null, CancellationToken.None);
+            }
             _confirmingReset = false;
             _exportDataUri = null;
             _exportBase64 = null;
@@ -1398,7 +1423,7 @@
             _exportBlobFallback = false;
             _lastImportResult = null;
             await LoadAllSettingsAsync();
-            SetBanner("Данные профиля удалены. Калибровка устройства и каталоги сохранены.", error: false);
+            SetBanner("Данные профиля удалены. Калибровка устройства сброшена. Каталоги сохранены.", error: false);
         }
         catch (Exception ex)
         {
@@ -1410,11 +1435,36 @@
         }
     }
 
+    private async Task ChangeServerAsync()
+    {
+        _syncAccessToken = string.Empty;
+        _syncPassword = string.Empty;
+        await SaveConnectionAsync();
+    }
+
+    private async Task SaveConnectionAsync()
+    {
+        if (Credentials is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await Credentials.SaveAsync(_activeUserId, new SyncConnection(_syncServerUrl, _syncAccessToken), CancellationToken.None);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            SetBanner("Не удалось сохранить данные входа в защищённом хранилище.", error: true);
+        }
+    }
+
     private async Task AuthenticateSyncAsync(bool register)
     {
-        if (!Uri.TryCreate(_syncServerUrl, UriKind.Absolute, out var baseUri))
+        if (!Uri.TryCreate(_syncServerUrl, UriKind.Absolute, out Uri? baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttps && !(baseUri.Scheme == Uri.UriSchemeHttp && baseUri.IsLoopback)))
         {
-            SetBanner("Укажите корректный URL сервера синхронизации (например, http://localhost:5000).", error: true);
+            SetBanner("Укажите корректный URL сервера синхронизации (например, https://sync.example.org).", error: true);
             return;
         }
 
@@ -1434,6 +1484,8 @@
                 : await client.LoginAsync(new AuthLoginRequest(_syncEmail.Trim(), _syncPassword));
 
             _syncAccessToken = auth.AccessToken;
+            _syncPassword = string.Empty;
+            await SaveConnectionAsync();
             SetBanner($"Токен синхронизации получен для {auth.Email}.", error: false);
         }
         catch (Exception ex)
@@ -1448,7 +1500,7 @@
 
     private async Task SynchronizeNowAsync()
     {
-        if (_syncAgent is null)
+        if (_syncAgent is null && _dbContext is null)
         {
             return;
         }
@@ -1465,9 +1517,10 @@
                 && _chordRepo is not null
                 && _settingsRepo is not null)
             {
-                if (!Uri.TryCreate(_syncServerUrl, UriKind.Absolute, out var baseUri))
+                if (!Uri.TryCreate(_syncServerUrl, UriKind.Absolute, out Uri? baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttps && !(baseUri.Scheme == Uri.UriSchemeHttp && baseUri.IsLoopback)))
                 {
-                    SetBanner("Укажите корректный URL сервера синхронизации (например, http://localhost:5000).", error: true);
+                    SetBanner("Укажите корректный URL сервера синхронизации (например, https://sync.example.org).", error: true);
                     return;
                 }
 
@@ -1476,9 +1529,14 @@
                 var agent = new SyncAgentService(_dbContext, _practiceRepo, _songRepo, _chordRepo, _settingsRepo, dynamicClient);
                 result = await agent.SynchronizeAsync(_activeUserId, token, _deviceSettings.DeviceId);
             }
-            else
+            else if (_syncAgent is not null)
             {
                 result = await _syncAgent.SynchronizeAsync(_activeUserId, token, _deviceSettings.DeviceId);
+            }
+            else
+            {
+                SetBanner("Синхронизация недоступна на этом устройстве.", error: true);
+                return;
             }
 
             _lastSyncResult = result;
@@ -1574,6 +1632,7 @@
         if (_audioDiagnostics is not null)
         {
             _audioDiagnostics.StateChanged -= HandleAudioStateChanged;
+            await _audioDiagnostics.StopLiveInputAsync();
         }
 
         await CancelCalibrationTimerAsync();

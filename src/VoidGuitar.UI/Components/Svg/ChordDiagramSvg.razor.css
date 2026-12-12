@@ -59,7 +59,7 @@
 }
 
 .vg-cd-string.is-muted-wrong {
-    stroke: #f97316;
+    stroke: var(--vg-muted-wrong);
     stroke-width: 3.2;
 }
 
@@ -94,7 +94,7 @@
 }
 
 .vg-cd-open.is-muted-wrong {
-    stroke: #f97316;
+    stroke: var(--vg-muted-wrong);
     stroke-width: 3;
 }
 
@@ -105,7 +105,7 @@
 }
 
 .vg-cd-muted.is-muted-wrong line {
-    stroke: #f97316;
+    stroke: var(--vg-muted-wrong);
     stroke-width: 3;
 }
 
@@ -133,7 +133,7 @@
 }
 
 .vg-cd-dot.is-muted-wrong {
-    fill: #f97316;
+    fill: var(--vg-muted-wrong);
 }
 
 .vg-cd-anchor-ring {
@@ -185,9 +185,11 @@
     text-align: center;
 }
 
-.vg-chord-hidden-box.is-interactive:hover {
-    background-color: var(--vg-surface-hover);
-    border-color: var(--vg-accent);
+@media (hover: hover) {
+    .vg-chord-hidden-box.is-interactive:hover {
+        background-color: var(--vg-surface-hover);
+        border-color: var(--vg-accent);
+    }
 }
 
 .vg-chord-hidden-icon {
@@ -199,7 +201,7 @@
     border-radius: 50%;
     background-color: var(--vg-accent-soft);
     border: 2px solid var(--vg-accent);
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
     font-size: 1.6rem;
     font-weight: 900;
 }
@@ -230,10 +232,10 @@
 
 .vg-chord-legend-item.is-anchor {
     border-color: var(--vg-warning);
-    color: var(--vg-warning);
+    color: var(--vg-warning-text);
 }
 
 .vg-chord-legend-item.is-guide {
     border-color: var(--vg-accent);
-    color: var(--vg-accent);
+    color: var(--vg-accent-text);
 }

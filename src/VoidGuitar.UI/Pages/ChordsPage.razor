@@ -47,7 +47,7 @@
                 <button type="button"
                         class="vg-chip vg-chip-sm is-selected"
                         @onclick="() => _showModeModal = true">
-                    Режим ▾
+                    Режим <UiIcon Name="chevron-down" Size="16" />
                 </button>
                 @if (_trainerEngine is not null)
                 {
@@ -114,7 +114,7 @@
                                 Сл. @chord.Difficulty
                                 @if (isPriority)
                                 {
-                                    <span> · ★</span>
+                                    <span> · <UiIcon Name="star" Size="16" /></span>
                                 }
                                 @if (isExcluded)
                                 {
@@ -138,14 +138,14 @@
 
                 <section class="vg-card vg-chord-detail-card vg-scroll-y">
                     <div class="vg-compact-bar">
-                        <div style="display: flex; align-items: baseline; gap: 0.5rem; min-width: 0;">
-                            <h2 class="vg-hero-token" style="font-size: 1.9rem;">@chord.Symbol</h2>
-                            <span class="vg-card-muted" style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">@chord.RussianName</span>
+                        <div class="vg-chord-heading">
+                            <h2 class="vg-chord-symbol vg-hero-token">@chord.Symbol</h2>
+                            <span class="vg-ellipsis vg-card-muted">@chord.RussianName</span>
                         </div>
                         <span class="vg-badge vg-mono">Сл. @chord.Difficulty/5</span>
                     </div>
 
-                    <div class="vg-chip-group" style="flex-wrap: nowrap; overflow-x: auto;">
+                    <div class="vg-nowrap-scroll vg-chip-group">
                         @if (shapes.Count > 1)
                         {
                             @for (var i = 0; i < shapes.Count; i++)
@@ -179,7 +179,7 @@
                     @if (activeShape is not null)
                     {
                         <div class="vg-chord-svg-wrap">
-                            <ChordDiagramSvg Chord="chord"
+                            <ChordDiagramSvg Tuning="_activeTuning" Chord="chord"
                                              Shape="activeShape"
                                              DotLabelMode="_dotLabelMode"
                                              Orientation="_diagramOrientation"
@@ -187,13 +187,13 @@
                         </div>
                     }
 
-                    <div class="vg-pill-strip" style="font-size: 0.78rem;">
+                    <div class="vg-small-pills vg-pill-strip">
                         <span>Ноты: <strong class="vg-mono">@chord.FormatNotes()</strong></span>
                         <span class="vg-mono">@chord.FormatFormula()</span>
                         <span class="vg-mono">Звук: @FormatPct(skill?.AudioExecution ?? 0)</span>
                     </div>
 
-                    <div class="vg-btn-row" style="gap: 0.45rem; align-items: center;">
+                    <div class="vg-aligned-actions vg-btn-row">
                         <button type="button"
                                 class="vg-btn vg-btn-primary vg-btn-compact"
                                 @onclick="() => StartTrainingWithChordAsync(chord, activeShape)">
@@ -208,7 +208,7 @@
                         <button type="button"
                                 class="vg-btn vg-btn-ghost vg-btn-compact @(isPrioritized ? "is-selected" : null)"
                                 @onclick="() => TogglePriorityAsync(chord.Id)">
-                            @(isPrioritized ? "★ В приоритете" : "☆ Приоритет")
+                            <UiIcon Name="@(isPrioritized ? "star" : "star-outline")" Size="16" /> @(isPrioritized ? "В приоритете" : "Приоритет")
                         </button>
                         <button type="button"
                                 class="vg-btn vg-btn-ghost vg-btn-compact"
@@ -219,7 +219,7 @@
 
                     @if (!string.IsNullOrWhiteSpace(_catalogNotice))
                     {
-                        <p class="vg-card-muted" style="font-size: 0.82rem;">@_catalogNotice</p>
+                        <p class="vg-catalog-notice vg-card-muted">@_catalogNotice</p>
                     }
                 </section>
             }
@@ -252,6 +252,10 @@
             {
                 <div class="vg-trainer-stage vg-scroll-y">
                     <section class="vg-card vg-trainer-prompt-card">
+                        @if (_audioListenEnabled)
+                        {
+                            <LiveLevel Session="AudioBridge.LiveSession" />
+                        }
                         <div class="vg-compact-bar">
                             <span class="vg-badge is-accent">@GetSubModeTitle(q.EffectiveSubMode)</span>
                             @if (_trainerEngine.IsPaused)
@@ -260,14 +264,14 @@
                             }
                         </div>
 
-                        <p style="font-size: 0.98rem; font-weight: 700;">@q.PromptText</p>
+                        <p class="vg-question-text">@q.PromptText</p>
 
                         @if (!q.ShouldHideChordName)
                         {
                             <div>
                                 @if (q.EffectiveSubMode == ChordTrainerMode.RussianToSymbol)
                                 {
-                                    <div class="vg-hero-token" style="font-size: clamp(1.6rem, 4vw, 2.5rem);">@q.Chord.RussianName</div>
+                                    <div class="vg-chord-name vg-hero-token">@q.Chord.RussianName</div>
                                 }
                                 else if (q.EffectiveSubMode == ChordTrainerMode.SymbolToRussian)
                                 {
@@ -370,7 +374,7 @@
                         {
                             <div class="vg-feedback-box @(_lastAttemptResult.IsCorrect ? "is-correct" : "is-wrong")">
                                 <strong>@_lastAttemptResult.Explanation</strong>
-                                <div class="vg-btn-row" style="margin-top: 0.35rem;">
+                                <div class="vg-top-space vg-btn-row">
                                     <button type="button" class="vg-btn vg-btn-primary vg-btn-compact" @onclick="AdvanceToNextQuestionAsync">
                                         Следующий →
                                     </button>
@@ -380,7 +384,7 @@
                     </section>
 
                     <section class="vg-card vg-trainer-diagram-card">
-                        <ChordDiagramSvg Chord="q.Chord"
+                        <ChordDiagramSvg Tuning="_activeTuning" Chord="q.Chord"
                                          Shape="q.Shape"
                                          Visibility="ResolveDiagramVisibility(q)"
                                          DotLabelMode="_dotLabelMode"
@@ -388,7 +392,7 @@
                                          CapoFret="_userSettings.CapoFret"
                                          StringFeedback="_arpeggioFeedback"
                                          OnRevealRequested="RevealHintAsync" />
-                        <div class="vg-btn-row" style="justify-content: center;">
+                        <div class="vg-centered-actions vg-btn-row">
                             @if (AudioBridge.HasAudioOutput)
                             {
                                 <button type="button" class="vg-btn vg-btn-compact" @onclick="() => PreviewTrainerChordAsync(q.Chord, q.Shape)">
@@ -452,7 +456,7 @@
                     </div>
 
                     <div class="vg-chip-group">
-                        <span class="vg-card-muted" style="align-self: center;">Сложность:</span>
+                        <span class="vg-self-center vg-card-muted">Сложность:</span>
                         <button type="button"
                                 class="vg-chip @(!_filterMaxDifficulty.HasValue ? "is-selected" : null)"
                                 @onclick="() => _filterMaxDifficulty = null">
@@ -585,6 +589,8 @@
     private string? _lastAppliedQueryChordId;
     private bool _isLoading = true;
     private Guid _userId;
+    private Tuning _activeTuning = Tuning.Standard;
+    private bool _isDisposed;
     private UserSettings _userSettings = new();
     private IReadOnlyList<Chord> _allChords = [];
     private Dictionary<string, ChordSkill> _skillsByChord = new(StringComparer.OrdinalIgnoreCase);
@@ -631,6 +637,7 @@
     {
         _userId = await DataAccess.EnsureInitializedAsync();
         _userSettings = await DataAccess.GetUserSettingsAsync();
+        _activeTuning = await DataAccess.ResolveTuningAsync(_userSettings.ActiveTuningId);
         _diagramOrientation = _userSettings.DiagramOrientation;
         _dotLabelMode = _userSettings.ShowNoteNamesInDiagrams ? ChordDotLabelMode.Notes : ChordDotLabelMode.Fingers;
         _audioVerificationMode = _userSettings.DefaultVerificationMode == CoreVerificationMode.Strict
@@ -756,7 +763,7 @@
 
         try
         {
-            await AudioBridge.PreviewChordShapeAsync(chord, shape, capoFret: _userSettings.CapoFret);
+            await AudioBridge.PreviewChordShapeAsync(chord, shape, tuning: _activeTuning, capoFret: _userSettings.CapoFret);
             SetFeedback(isTrainer ? $"Проигран пример аккорда {chord.Symbol}." : null);
         }
         catch (Exception ex)
@@ -864,6 +871,7 @@
             UserId = _userId,
             Mode = mode,
             ChordPool = _allChords,
+            UserSettings = _userSettings,
             ExcludedChordIds = _userSettings.ExcludedChordIds,
             ActiveSongChordIds = _activeSongChordIds,
             CapoFret = _userSettings.CapoFret
@@ -919,7 +927,7 @@
 
     private async Task RevealHintAsync()
     {
-        if (_trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused)
+        if (_isDisposed || _trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused)
         {
             return;
         }
@@ -1091,7 +1099,7 @@
 
         if (_arpeggioModeEnabled)
         {
-            var checker = AudioBridge.CreateArpeggioChecker(q.Chord, q.Shape, capoFret: _userSettings.CapoFret);
+            var checker = AudioBridge.CreateArpeggioChecker(q.Chord, q.Shape, tuning: _activeTuning, capoFret: _userSettings.CapoFret);
             _arpeggioState = checker.GetState();
             _arpeggioFeedback = BuildArpeggioFeedback(_arpeggioState);
 
@@ -1109,7 +1117,7 @@
         }
         else
         {
-            var target = TrainingAudioSessionBridge.BuildChordTarget(q.Chord, q.Shape, capoFret: _userSettings.CapoFret);
+            var target = TrainingAudioSessionBridge.BuildChordTarget(q.Chord, q.Shape, tuning: _activeTuning, capoFret: _userSettings.CapoFret);
             var session = await AudioBridge.StartSessionAsync(
                 AudioAnalysisMode.ChordVerification,
                 targetChord: target,
@@ -1157,7 +1165,7 @@
     {
         InvokeAsync(async () =>
         {
-            if (_trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused || _awaitingAdvance || _arpeggioModeEnabled)
+            if (_isDisposed || _trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused || _awaitingAdvance || _arpeggioModeEnabled)
             {
                 return;
             }
@@ -1183,7 +1191,7 @@
     {
         InvokeAsync(async () =>
         {
-            if (_trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused || !_arpeggioModeEnabled)
+            if (_isDisposed || _trainerEngine?.CurrentQuestion is null || _trainerEngine.IsPaused || !_arpeggioModeEnabled)
             {
                 return;
             }
@@ -1236,6 +1244,7 @@
 
     public async ValueTask DisposeAsync()
     {
+        _isDisposed = true;
         await StopAudioMonitoringAsync();
     }
 }

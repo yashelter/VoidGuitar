@@ -22,9 +22,16 @@ public readonly record struct LivePitchReading(
     double ProcessingTimeMs,
     long SamplePosition);
 
+[System.Runtime.CompilerServices.InlineArray(12)]
+public struct ChromaSnapshot
+{
+    private float _first;
+    public readonly int Length => 12;
+}
+
 public readonly record struct LiveChordVerificationResult(
     ChordRecognitionResult Recognition,
-    ReadOnlyMemory<float> ChromaSnapshot,
+    ChromaSnapshot ChromaSnapshot,
     double ProcessingTimeMs,
     long SamplePosition);
 
@@ -52,7 +59,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
 
     private readonly float[] _ringBuffer;
     private readonly float[] _analysisLinearBuffer;
-    private readonly float[] _chromaSnapshotBuffer = new float[12];
+    private bool _pendingChordOnset;
     private readonly Lock _sync = new();
 
     private int _ringWriteIndex;
@@ -184,7 +191,8 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
         double gateMarginDb,
         double onsetSensitivity,
         double confidenceThreshold,
-        bool useMetronomeBlanking)
+        bool useMetronomeBlanking,
+        double measuredLatencyMs = 0)
     {
         float clampedSensitivity = Math.Clamp((float)onsetSensitivity, 0.1f, 1.0f);
         float clampedConfidence = Math.Clamp((float)confidenceThreshold, 0.40f, 0.95f);
@@ -204,7 +212,21 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
             _chordEngine.FastConfidenceThreshold = clampedConfidence;
             _chordEngine.StrictConfidenceThreshold = Math.Clamp(clampedConfidence + 0.06f, 0.45f, 0.98f);
 
+            BlankingWindow.MeasuredLatency = TimeSpan.FromMilliseconds(measuredLatencyMs);
             BlankingWindow.Enabled = useMetronomeBlanking;
+        }
+    }
+
+    public void UpdateTarget(ChordRecognitionTarget? targetChord, ArpeggioChordChecker? arpeggioChecker)
+    {
+        lock (_sync)
+        {
+            TargetChord = targetChord;
+            ArpeggioChecker = arpeggioChecker;
+            _pendingChordOnset = false;
+            _chordEngine.ResetSustainGuard();
+            _chordConfirmedForCurrentOnset = false;
+            _lastConfirmedTargetName = null;
         }
     }
 
@@ -213,7 +235,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
         lock (_sync)
         {
             Array.Clear(_ringBuffer);
-            Array.Clear(_chromaSnapshotBuffer);
+            _pendingChordOnset = false;
             _ringWriteIndex = 0;
             _samplesFilled = 0;
             _samplesSinceLastAnalysis = 0;
@@ -298,6 +320,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
                     hasOnsetEvent = true;
                     if (Mode == AudioAnalysisMode.ChordVerification)
                     {
+                        _pendingChordOnset = true;
                         _chordEngine.ResetSustainGuard();
                         _chordConfirmedForCurrentOnset = false;
                     }
@@ -310,7 +333,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
             }
             else if (_samplesSinceLastAnalysis >= AnalysisHopSamples)
             {
-                _samplesSinceLastAnalysis = 0;
+                _samplesSinceLastAnalysis %= AnalysisHopSamples;
 
                 if (Mode is AudioAnalysisMode.TunerOnly or AudioAnalysisMode.SingleNote)
                 {
@@ -359,7 +382,8 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
                     ReadOnlySpan<float> win = _analysisLinearBuffer.AsSpan(0, chordWindowLen);
 
                     _chromaExtractor.NoiseGateDb = _noiseCalibrator.NoiseGateDb;
-                    _ = _chromaExtractor.Extract(win, sampleRate, _chromaSnapshotBuffer);
+                    ChromaSnapshot snapshot = default;
+                    _ = _chromaExtractor.Extract(win, sampleRate, snapshot);
 
                     ChordRecognitionResult rec = TargetChord is not null
                         ? _chordEngine.EvaluateWindow(win, sampleRate, TargetChord, VerificationMode)
@@ -385,15 +409,16 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
                         {
                             IsFreshConfirmation = isFresh,
                             SustainGuardActive = !isFresh,
-                            IsNewOnset = hasOnsetEvent
+                            IsNewOnset = _pendingChordOnset
                         };
                     }
 
+                    _pendingChordOnset = false;
                     double elapsedMs = GetElapsedMs(startTimestamp);
                     LatestChordResult = rec;
                     chordEvent = new LiveChordVerificationResult(
                         rec,
-                        _chromaSnapshotBuffer,
+                        snapshot,
                         elapsedMs,
                         samplePosition);
                     hasChordEvent = true;

@@ -129,6 +129,16 @@ export function createPlayer(containerElement, dotNetRef, options) {
 
         const now = performance.now();
         const barIndex = findBarIndexForTick(api.score, args.currentTick || 0);
+        const bar = api.score?.masterBars?.[barIndex];
+        if (bar && api.metronomeVolume > 0) {
+            const ticksPerQuarter = 960;
+            const beat = Math.floor((args.currentTick - bar.start) / (ticksPerQuarter * 4 / bar.timeSignatureDenominator));
+            if (barIndex !== state.lastBeatBar || beat !== state.lastBeat) {
+                state.lastBeatBar = barIndex;
+                state.lastBeat = beat;
+                dotNetRef.invokeMethodAsync('OnMetronomeBeat').catch(() => {});
+            }
+        }
         if (barIndex !== state.lastBarIndex || (now - state.lastPosNotifyMs) >= 85) {
             state.lastPosNotifyMs = now;
             state.lastBarIndex = barIndex;

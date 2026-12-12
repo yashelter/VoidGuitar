@@ -55,7 +55,7 @@ public sealed class AudioDiagnosticsController : IAsyncDisposable
     public AudioDiagnosticsController(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
-        _externalInput = services.GetService<IAudioInputService>();
+        _externalInput = services.GetService<AudioInputCoordinator>()?.CreateChannel() ?? services.GetService<IAudioInputService>();
         var metronome = services.GetService<MetronomeUiController>();
 
         _simulator = new SimulatedAudioInputService(new SimulatedAudioInputOptions
@@ -170,8 +170,11 @@ public sealed class AudioDiagnosticsController : IAsyncDisposable
 
     public async Task StopLiveInputAsync(CancellationToken cancellationToken = default)
     {
-        if (_externalInput is not null && _externalInput.Status == AudioInputStatus.Running)
+        if (_externalInput is not null && _subscribedExternal)
         {
+            _externalInput.AudioFrameReceived -= HandleExternalFrame;
+            _externalInput.StatusChanged -= HandleExternalStatusChanged;
+            _subscribedExternal = false;
             await _externalInput.StopAsync(cancellationToken);
         }
 
@@ -483,6 +486,7 @@ public sealed class AudioDiagnosticsController : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         _simulator.AudioFrameReceived -= HandleSimulatorFrame;
+        await StopLiveInputAsync();
         await _simulator.DisposeAsync();
 
         if (_externalInput is not null && _subscribedExternal)

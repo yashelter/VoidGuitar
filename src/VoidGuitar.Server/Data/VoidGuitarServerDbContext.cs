@@ -22,6 +22,7 @@ public sealed class VoidGuitarServerDbContext : DbContext
     public DbSet<SongSection> SongSections => Set<SongSection>();
     public DbSet<ServerDeletedSong> DeletedSongs => Set<ServerDeletedSong>();
     public DbSet<ServerCustomChord> CustomChords => Set<ServerCustomChord>();
+    public DbSet<PracticeRecord> PracticeRecords => Set<PracticeRecord>();
     public DbSet<PracticeAttempt> PracticeAttempts => Set<PracticeAttempt>();
     public DbSet<ChordSkill> ChordSkills => Set<ChordSkill>();
     public DbSet<ChordTransitionSkill> ChordTransitionSkills => Set<ChordTransitionSkill>();
@@ -36,6 +37,11 @@ public sealed class VoidGuitarServerDbContext : DbContext
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
+        if (Database.IsNpgsql())
+        {
+            configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcOffsetConverter>();
+            return;
+        }
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcDateTimeOffsetConverter>();
         configurationBuilder.Properties<DateTimeOffset?>().HaveConversion<NullableUtcDateTimeOffsetConverter>();
     }
@@ -50,6 +56,7 @@ public sealed class VoidGuitarServerDbContext : DbContext
         modelBuilder.Ignore<PracticePlanBlock>();
         modelBuilder.Ignore<Tuning>();
         modelBuilder.Ignore<DeviceSettings>();
+        modelBuilder.Entity<PracticeRecord>().HasKey(record => new { record.UserId, record.Id, record.Kind });
 
         modelBuilder.Entity<ServerUserAccount>(entity =>
         {
@@ -196,6 +203,13 @@ public sealed class VoidGuitarServerDbContext : DbContext
             entity.Property(p => p.Id).ValueGeneratedNever();
             entity.HasIndex(p => new { p.UserId, p.SongId }).IsUnique();
         });
+    }
+
+    private sealed class UtcOffsetConverter : Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTimeOffset, DateTimeOffset>
+    {
+        public UtcOffsetConverter() : base(value => value.ToUniversalTime(), value => value)
+        {
+        }
     }
 
     private static PropertyBuilder<T> ConfigureJsonProperty<T>(PropertyBuilder<T> propertyBuilder)

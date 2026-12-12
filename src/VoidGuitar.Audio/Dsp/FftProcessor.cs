@@ -71,7 +71,8 @@ public sealed class FftProcessor
         {
             ForwardCore(timeDomainSamples, real, imag, applyHannWindow);
 
-            float scale = applyHannWindow ? 4f / FftSize : 2f / FftSize;
+            int activeLength = Math.Clamp(timeDomainSamples.Length, 1, FftSize);
+            float scale = applyHannWindow ? 4f / activeLength : 2f / FftSize;
             magnitudesOut[0] = MathF.Sqrt(real[0] * real[0] + imag[0] * imag[0]) * (scale * 0.5f);
 
             int half = FftSize / 2;
@@ -225,7 +226,9 @@ public sealed class FftProcessor
         {
             for (int i = 0; i < copyLen; i++)
             {
-                real[_bitReverse[i]] = input[i] * _hannWindow[i];
+                float weight = copyLen == n ? _hannWindow[i]
+                    : 0.5f * (1f - MathF.Cos(2f * MathF.PI * i / Math.Max(1, copyLen - 1)));
+                real[_bitReverse[i]] = input[i] * weight;
             }
         }
         else

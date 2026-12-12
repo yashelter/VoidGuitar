@@ -157,12 +157,12 @@ public sealed class AnalyticsService
             .ToList();
 
         var activeDates = CollectActiveDates(input.Sessions, input.Attempts);
-        var (currentStreak, longestStreak) = ComputeStreaks(activeDates, DateOnly.FromDateTime(now.UtcDateTime));
+        var (currentStreak, longestStreak) = ComputeStreaks(activeDates, DateOnly.FromDateTime(now.LocalDateTime));
 
         var totalSeconds = input.Sessions.Sum(s => Math.Max(0, s.ActiveDurationSeconds));
         var masteredChords = input.ChordSkills.Count(s => s.OverallMastery >= 0.75 || s.RepetitionStage >= 3);
         var completedTheory = input.TheorySkills.Count(s => s.Status == TheoryTopicStatus.Completed);
-        var masteredSongs = input.Songs.Count(s => s.Status == SongLearningStatus.Mastered);
+        var masteredSongs = BuildSongRows(input.Songs, input.SongProgresses).Count(s => s.Status == SongLearningStatus.Mastered);
 
         var summary = new OverallStatsSnapshot
         {
@@ -402,14 +402,14 @@ public sealed class AnalyticsService
         DateTimeOffset now,
         int periodDays)
     {
-        var startDate = DateOnly.FromDateTime(now.AddDays(-(periodDays - 1)).UtcDateTime);
+        var startDate = DateOnly.FromDateTime(now.AddDays(-(periodDays - 1)).LocalDateTime);
 
         var audioTransitionSpeed = audioAttempts
             .Where(a => a.ModuleType == PracticeModuleType.Transitions
                 && a.Outcome == AttemptOutcome.Correct
                 && a.TransitionTimeMs.HasValue
-                && DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime) >= startDate)
-            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime))
+                && DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime) >= startDate)
+            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(
                 g.Key,
@@ -421,8 +421,8 @@ public sealed class AnalyticsService
             .Where(a => a.ModuleType == PracticeModuleType.Transitions
                 && a.Outcome == AttemptOutcome.Correct
                 && a.TransitionTimeMs.HasValue
-                && DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime) >= startDate)
-            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime))
+                && DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime) >= startDate)
+            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(
                 g.Key,
@@ -431,30 +431,30 @@ public sealed class AnalyticsService
             .ToList();
 
         var audioSuccessSeries = audioAttempts
-            .Where(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime) >= startDate)
-            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime))
+            .Where(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime) >= startDate)
+            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(g.Key, SuccessRatePercent(g.ToList()), g.Count()))
             .ToList();
 
         var manualSuccessSeries = manualAttempts
-            .Where(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime) >= startDate)
-            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime))
+            .Where(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime) >= startDate)
+            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(g.Key, SuccessRatePercent(g.ToList()), g.Count()))
             .ToList();
 
         var bpmSeries = evaluatedAttempts
             .Where(a => a.Outcome == AttemptOutcome.Correct && a.Bpm.HasValue
-                && DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime) >= startDate)
-            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.UtcDateTime))
+                && DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime) >= startDate)
+            .GroupBy(a => DateOnly.FromDateTime(a.CreatedAtUtc.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(g.Key, g.Max(x => x.Bpm!.Value), g.Count()))
             .ToList();
 
         var dailyMinutes = input.Sessions
-            .Where(s => DateOnly.FromDateTime(s.StartedAtUtc.UtcDateTime) >= startDate)
-            .GroupBy(s => DateOnly.FromDateTime(s.StartedAtUtc.UtcDateTime))
+            .Where(s => DateOnly.FromDateTime(s.StartedAtUtc.LocalDateTime) >= startDate)
+            .GroupBy(s => DateOnly.FromDateTime(s.StartedAtUtc.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(
                 g.Key,
@@ -463,8 +463,8 @@ public sealed class AnalyticsService
             .ToList();
 
         var learnedChordsOverTime = input.ChordSkills
-            .Where(s => s.LastPracticedAtUtc.HasValue && (s.OverallMastery >= 0.70 || s.RepetitionStage >= 2))
-            .GroupBy(s => DateOnly.FromDateTime(s.LastPracticedAtUtc!.Value.UtcDateTime))
+            .Where(s => s.MasteredAtUtc.HasValue && DateOnly.FromDateTime(s.MasteredAtUtc.Value.LocalDateTime) >= startDate)
+            .GroupBy(s => DateOnly.FromDateTime(s.MasteredAtUtc!.Value.LocalDateTime))
             .OrderBy(g => g.Key)
             .Select(g => new ChartSeriesPoint(g.Key, g.Count(), g.Count()))
             .ToList();
@@ -521,12 +521,12 @@ public sealed class AnalyticsService
         var dates = new HashSet<DateOnly>();
         foreach (var session in sessions)
         {
-            dates.Add(DateOnly.FromDateTime(session.StartedAtUtc.UtcDateTime));
+            dates.Add(DateOnly.FromDateTime(session.StartedAtUtc.LocalDateTime));
         }
 
         foreach (var attempt in attempts)
         {
-            dates.Add(DateOnly.FromDateTime(attempt.CreatedAtUtc.UtcDateTime));
+            dates.Add(DateOnly.FromDateTime(attempt.CreatedAtUtc.LocalDateTime));
         }
 
         return dates.OrderBy(d => d).ToList();

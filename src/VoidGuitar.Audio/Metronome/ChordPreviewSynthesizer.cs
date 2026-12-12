@@ -9,7 +9,8 @@ namespace VoidGuitar.Audio;
 /// </summary>
 public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 {
-    private const int MaxVoices = 12;
+    private const int INITIAL_VOICES = 12;
+    private const double RELEASE_SECONDS = 0.045;
     private const int MaxDelayLineLength = 2048; // Supports down to ~47 Hz even at 96 kHz
 
     private sealed class StringVoice
@@ -28,7 +29,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         public float Gain;
     }
 
-    private readonly StringVoice[] _voices = new StringVoice[MaxVoices];
+    private StringVoice[] _voices = new StringVoice[INITIAL_VOICES];
     private readonly Lock _sync = new();
     private int _nextVoiceCursor;
     private int _noiseSeed = 2026;
@@ -36,7 +37,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 
     public ChordPreviewSynthesizer()
     {
-        for (int i = 0; i < MaxVoices; i++)
+        for (int i = 0; i < _voices.Length; i++)
         {
             _voices[i] = new StringVoice();
         }
@@ -52,7 +53,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         {
             lock (_sync)
             {
-                for (int i = 0; i < MaxVoices; i++)
+                for (int i = 0; i < _voices.Length; i++)
                 {
                     if (_voices[i].Active)
                     {
@@ -126,7 +127,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         lock (_sync)
         {
             long baseSample = startSamplePosition >= 0 ? startSamplePosition : _lastObservedSamplePosition;
-            ClearAllVoicesLocked();
+            PrepareVoicesLocked(frequenciesHz.Length, sampleRate);
 
             for (int i = 0; i < frequenciesHz.Length; i++)
             {
@@ -161,7 +162,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         lock (_sync)
         {
             long baseSample = startSamplePosition >= 0 ? startSamplePosition : _lastObservedSamplePosition;
-            ClearAllVoicesLocked();
+            PrepareVoicesLocked(frequenciesHz.Length, sampleRate);
 
             long stepSamples = Math.Max(1, (long)Math.Round(stepIntervalSeconds * sampleRate));
             long durSamples = Math.Max(1, (long)Math.Round(noteDurationSeconds * sampleRate));
@@ -243,7 +244,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         {
             _lastObservedSamplePosition = bufferEnd;
 
-            for (int v = 0; v < MaxVoices; v++)
+            for (int v = 0; v < _voices.Length; v++)
             {
                 StringVoice voice = _voices[v];
                 if (!voice.Active)
@@ -253,7 +254,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 
                 if (bufferEnd <= voice.StartSample)
                 {
-                    // Scheduled in the future; report buffer as active so mixer keeps waiting.
+                    maxActiveWritten = destination.Length;
                     continue;
                 }
 
@@ -265,7 +266,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 
                 int localStart = (int)Math.Max(0, voice.StartSample - bufferStart);
                 int localEnd = (int)Math.Min(destination.Length, voice.EndSample - bufferStart);
-                long fadeSamples = Math.Min(voice.EndSample - voice.StartSample, (long)(sampleRate * 0.045));
+                long fadeSamples = Math.Min(voice.EndSample - voice.StartSample, (long)(sampleRate * RELEASE_SECONDS));
                 long fadeStartSample = voice.EndSample - fadeSamples;
 
                 for (int i = localStart; i < localEnd; i++)
@@ -317,7 +318,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
     private void InitializeVoiceLocked(double frequencyHz, int sampleRate, long startSample, long endSample, float gain)
     {
         StringVoice voice = _voices[_nextVoiceCursor];
-        _nextVoiceCursor = (_nextVoiceCursor + 1) % MaxVoices;
+        _nextVoiceCursor = (_nextVoiceCursor + 1) % _voices.Length;
 
         double exactPeriod = sampleRate / frequencyHz;
         int delayLen = (int)Math.Floor(exactPeriod - 0.6);
@@ -372,9 +373,41 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         }
     }
 
+    private void PrepareVoicesLocked(int count, int sampleRate)
+    {
+        long end = _lastObservedSamplePosition + (long)(sampleRate * RELEASE_SECONDS);
+        int releasing = 0;
+        for (int i = 0; i < _voices.Length; i++)
+        {
+            StringVoice voice = _voices[i];
+            if (voice.Active && voice.StartSample < _lastObservedSamplePosition)
+            {
+                voice.EndSample = Math.Min(voice.EndSample, end);
+                (_voices[releasing], _voices[i]) = (voice, _voices[releasing]);
+                releasing++;
+            }
+            else
+            {
+                voice.Active = false;
+            }
+        }
+
+        int capacity = _voices.Length;
+        if (count + releasing > capacity)
+        {
+            Array.Resize(ref _voices, count + releasing);
+            for (int i = capacity; i < _voices.Length; i++)
+            {
+                _voices[i] = new StringVoice();
+            }
+        }
+
+        _nextVoiceCursor = releasing;
+    }
+
     private void ClearAllVoicesLocked()
     {
-        for (int i = 0; i < MaxVoices; i++)
+        for (int i = 0; i < _voices.Length; i++)
         {
             _voices[i].Active = false;
         }

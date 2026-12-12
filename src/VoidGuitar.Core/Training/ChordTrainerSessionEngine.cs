@@ -51,6 +51,7 @@ public sealed class ChordTrainerSessionOptions
     public Guid UserId { get; init; }
     public ChordTrainerMode Mode { get; init; } = ChordTrainerMode.NameToChord;
     public IReadOnlyList<Chord>? ChordPool { get; init; }
+    public UserSettings? UserSettings { get; init; }
     public IReadOnlyCollection<string>? ExcludedChordIds { get; init; }
     public IReadOnlyCollection<string>? ActiveSongChordIds { get; init; }
     public int OptionCount { get; init; } = 4;
@@ -70,13 +71,16 @@ public sealed class ChordTrainerSessionEngine
     private readonly Dictionary<string, ChordSkill> _skillsByChordId;
     private readonly HashSet<string> _activeSongChordIds;
     private readonly Tuning _tuning;
+    private readonly Queue<Chord> _adaptiveQueue = new();
     private readonly Random _random;
     private readonly List<PracticeAttempt> _attempts = [];
     private int _sequentialCursor;
 
     public PracticeSession Session { get; }
     public ChordTrainerMode Mode => _options.Mode;
-    public bool IsPaused { get; private set; }
+    private DateTimeOffset? _pausedAt;
+    private TimeSpan _pausedDuration;
+    public bool IsPaused => _pausedAt.HasValue;
     public bool IsCompleted { get; private set; }
     public ChordTrainerQuestion? CurrentQuestion { get; private set; }
     public ChordHintLevel CurrentHintLevel { get; private set; } = ChordHintLevel.None;
@@ -142,15 +146,31 @@ public sealed class ChordTrainerSessionEngine
 
     public IReadOnlyDictionary<string, ChordSkill> Skills => _skillsByChordId;
 
-    public void Pause() => IsPaused = true;
+    public void Pause()
+    {
+        _pausedAt ??= DateTimeOffset.UtcNow;
+        UpdateDuration(_pausedAt.Value);
+    }
 
-    public void Resume() => IsPaused = false;
+    public void Resume()
+    {
+        if (_pausedAt.HasValue)
+        {
+            _pausedDuration += DateTimeOffset.UtcNow - _pausedAt.Value;
+            _pausedAt = null;
+        }
+    }
+
+    private void UpdateDuration(DateTimeOffset now)
+    {
+        Session.ActiveDurationSeconds = Math.Max(0, (int)((_pausedAt ?? now) - Session.StartedAtUtc - _pausedDuration).TotalSeconds);
+    }
 
     public PracticeSession FinishSession(DateTimeOffset? endedAtUtc = null)
     {
         IsCompleted = true;
         Session.EndedAtUtc = endedAtUtc ?? DateTimeOffset.UtcNow;
-        Session.ActiveDurationSeconds = Math.Max(0, (int)(Session.EndedAtUtc.Value - Session.StartedAtUtc).TotalSeconds);
+        UpdateDuration(Session.EndedAtUtc.Value);
         return Session;
     }
 
@@ -360,6 +380,7 @@ public sealed class ChordTrainerSessionEngine
 
         if (outcome != AttemptOutcome.Skipped)
         {
+            UpdateDuration(now);
             Session.TotalAttempts++;
             if (isCorrect)
             {
@@ -403,62 +424,28 @@ public sealed class ChordTrainerSessionEngine
             return chord;
         }
 
-        var candidates = _eligibleChords
-            .Select(chord => new
+        if (_adaptiveQueue.Count == 0)
+        {
+            AdaptiveSelectionResult selection = new AdaptiveMaterialSelector().SelectChords(new AdaptiveSelectionRequest
             {
-                Chord = chord,
-                Score = ComputeAdaptivePriority(chord, now)
-            })
-            .OrderByDescending(x => x.Score)
-            .ThenBy(x => x.Chord.SortOrder)
-            .ToList();
-
-        // Avoid repeating the immediate previous chord when alternatives exist
-        if (CurrentQuestion is not null && candidates.Count > 1 &&
-            string.Equals(candidates[0].Chord.Id, CurrentQuestion.Chord.Id, StringComparison.OrdinalIgnoreCase))
-        {
-            return candidates[1].Chord;
-        }
-
-        return candidates[0].Chord;
-    }
-
-    private double ComputeAdaptivePriority(Chord chord, DateTimeOffset now)
-    {
-        var score = 0.0;
-        var skill = _skillsByChordId.GetValueOrDefault(chord.Id);
-
-        if (skill is null || skill.TotalAttempts == 0)
-        {
-            score += 3.5; // New chord
-        }
-        else
-        {
-            if (skill.NextReviewAtUtc.HasValue && skill.NextReviewAtUtc.Value <= now)
+                CatalogChords = _eligibleChords,
+                ChordSkills = _skillsByChordId.Values.ToList(),
+                ActiveSongChordIds = _activeSongChordIds,
+                UserSettings = _options.UserSettings,
+                NowUtc = now
+            });
+            foreach (AdaptiveSelectedChord item in selection.Items)
             {
-                score += 4.5; // Due for spaced repetition
+                _adaptiveQueue.Enqueue(item.Chord);
             }
 
-            score += (1.0 - skill.OverallMastery) * 3.0;
-
-            var errorRate = 1.0 - ((double)skill.CorrectAttempts / skill.TotalAttempts);
-            score += errorRate * 2.5;
-
-            if (skill.LastPracticedAtUtc.HasValue)
+            if (_adaptiveQueue.Count > 1 && _adaptiveQueue.Peek().Id == CurrentQuestion?.Chord.Id)
             {
-                var daysSince = Math.Clamp((now - skill.LastPracticedAtUtc.Value).TotalDays, 0, 30);
-                score += daysSince * 0.1;
+                _adaptiveQueue.Enqueue(_adaptiveQueue.Dequeue());
             }
-
-            score += skill.ManualPriority * 1.5;
         }
 
-        if (_activeSongChordIds.Contains(chord.Id))
-        {
-            score += 2.5;
-        }
-
-        return score;
+        return _adaptiveQueue.Count > 0 ? _adaptiveQueue.Dequeue() : _eligibleChords[_sequentialCursor++ % _eligibleChords.Count];
     }
 
     private ChordTrainerMode ResolveEffectiveSubMode(Chord chord)
@@ -563,14 +550,14 @@ public sealed class ChordTrainerSessionEngine
         var matches = question.EffectiveSubMode switch
         {
             ChordTrainerMode.RussianToSymbol =>
-                string.Equals(trimmed, chord.Symbol, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(DefaultChordCatalog.NormalizeSymbol(trimmed), chord.Symbol, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(trimmed, chord.Id, StringComparison.OrdinalIgnoreCase),
             ChordTrainerMode.SymbolToRussian =>
                 string.Equals(trimmed, chord.RussianName, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(trimmed, chord.Id, StringComparison.OrdinalIgnoreCase),
             _ =>
                 string.Equals(trimmed, chord.Id, StringComparison.OrdinalIgnoreCase) ||
-                string.Equals(trimmed, chord.Symbol, StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(DefaultChordCatalog.NormalizeSymbol(trimmed), chord.Symbol, StringComparison.OrdinalIgnoreCase) ||
                 string.Equals(trimmed, chord.RussianName, StringComparison.OrdinalIgnoreCase)
         };
 
@@ -652,6 +639,9 @@ public sealed class ChordTrainerSessionEngine
                 skill.RussianNameKnowledge = Clamp01(skill.RussianNameKnowledge + recallDelta);
                 break;
         }
+
+        new SpacedRepetitionScheduler().UpdateChordSkill(skill, isCorrect ? AttemptOutcome.Correct : AttemptOutcome.Incorrect, responseTimeMs, hintsUsed, now);
+        skill.TrackMastery(now);
     }
 
     private ChordSkill GetOrCreateSkill(string chordId)

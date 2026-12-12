@@ -24,7 +24,14 @@ public sealed class AppUpdateController(
     public string Status { get; private set; } = "Проверка обновлений ещё не выполнялась.";
     public bool HasError { get; private set; }
 
-    public async Task CheckAsync(CancellationToken cancellationToken)
+    private CancellationTokenSource? _download;
+    public int? ProgressPercent { get; private set; }
+
+    public void CancelDownload() => _download?.Cancel();
+
+    public Task CheckAsync(CancellationToken cancellationToken) => CheckAsync(false, cancellationToken);
+
+    public async Task CheckAsync(bool background, CancellationToken cancellationToken)
     {
         if (IsBusy || !IsSupported)
         {
@@ -49,8 +56,8 @@ public sealed class AppUpdateController(
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to check for application updates");
-            HasError = true;
-            Status = "Не удалось проверить обновления. Проверьте подключение и повторите попытку.";
+            HasError = !background;
+            Status = background ? "Проверьте наличие обновлений вручную." : "Не удалось проверить обновления. Проверьте подключение и повторите попытку.";
         }
         finally
         {
@@ -81,7 +88,12 @@ public sealed class AppUpdateController(
             }
 
             string path = Path.Combine(_installer.DownloadDirectory, update.AssetName);
+            _download = linked;
+            await ReportProgressAsync(0);
             await _client.DownloadAsync(update, path, ReportProgressAsync, linked.Token);
+            linked.Token.ThrowIfCancellationRequested();
+            _download = null;
+            ProgressPercent = null;
             Status = "Запуск установщика…";
             await NotifyChangedAsync();
             await _installer.InstallAsync(path, linked.Token);
@@ -89,7 +101,7 @@ public sealed class AppUpdateController(
         }
         catch (OperationCanceledException) when (linked.IsCancellationRequested)
         {
-            throw;
+            Status = "Загрузка отменена.";
         }
         // Installer and network failures are presented here without closing the app.
         catch (Exception ex)
@@ -100,6 +112,8 @@ public sealed class AppUpdateController(
         }
         finally
         {
+            _download = null;
+            ProgressPercent = null;
             IsBusy = false;
             await NotifyChangedAsync();
         }
@@ -113,6 +127,7 @@ public sealed class AppUpdateController(
 
     private async Task ReportProgressAsync(int percent)
     {
+        ProgressPercent = percent;
         Status = $"Загрузка обновления: {percent}%.";
         await NotifyChangedAsync();
     }

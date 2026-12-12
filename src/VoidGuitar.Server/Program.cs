@@ -1,3 +1,8 @@
+using System.ComponentModel.DataAnnotations;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Data.Sqlite;
+using Npgsql;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
@@ -10,7 +15,7 @@ using VoidGuitar.Server.Data;
 using VoidGuitar.Server.Services;
 using VoidGuitar.Storage.Sync;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddOpenApi();
 builder.Services.ConfigureHttpJsonOptions(options =>
@@ -20,9 +25,20 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.Converters.Add(new JsonStringEnumConverter());
 });
 
-var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
-if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey) || jwtOptions.SigningKey.Length < 32)
+JwtOptions jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+const int MIN_KEY_BYTES = 32;
+const int MIN_PASSWORD_LENGTH = 10;
+const int MAX_EMAIL_LENGTH = 254;
+const int MAX_DISPLAY_LENGTH = 128;
+const string AUTH_POLICY = "auth";
+if (string.IsNullOrWhiteSpace(jwtOptions.SigningKey) ||
+    Encoding.UTF8.GetByteCount(jwtOptions.SigningKey) < MIN_KEY_BYTES ||
+    jwtOptions.SigningKey.Trim() == JwtOptions.DefaultDevSigningKey)
 {
+    if (!builder.Environment.IsDevelopment() && !builder.Environment.IsEnvironment("Testing"))
+    {
+        throw new InvalidOperationException("Set Jwt:SigningKey to a private key of at least 32 bytes.");
+    }
     jwtOptions.SigningKey = JwtOptions.DefaultDevSigningKey;
 }
 builder.Services.AddSingleton(jwtOptions);
@@ -37,8 +53,12 @@ var usePostgres = string.Equals(providerName, "PostgreSQL", StringComparison.Ord
 
 builder.Services.AddDbContext<VoidGuitarServerDbContext>(options =>
 {
-    if (usePostgres && !string.IsNullOrWhiteSpace(postgresConn))
+    if (usePostgres)
     {
+        if (string.IsNullOrWhiteSpace(postgresConn))
+        {
+            throw new InvalidOperationException("Set ConnectionStrings:Postgres for the PostgreSQL provider.");
+        }
         options.UseNpgsql(postgresConn);
     }
     else
@@ -53,6 +73,24 @@ builder.Services.AddScoped<SyncServerService>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
+        options.Events = new JwtBearerEvents
+        {
+            OnTokenValidated = async context =>
+            {
+                if (context.Principal is not ClaimsPrincipal principal || !TryGetUserId(principal, out Guid id) ||
+                    !Guid.TryParse(principal.FindFirstValue(JwtTokenService.VERSION_CLAIM), out Guid version))
+                {
+                    context.Fail("Invalid account claims.");
+                    return;
+                }
+
+                VoidGuitarServerDbContext db = context.HttpContext.RequestServices.GetRequiredService<VoidGuitarServerDbContext>();
+                if (!await db.Accounts.AnyAsync(a => a.Id == id && a.TokenVersion == version, context.HttpContext.RequestAborted))
+                {
+                    context.Fail("Token revoked.");
+                }
+            }
+        };
         options.TokenValidationParameters = new TokenValidationParameters
         {
             ValidateIssuer = true,
@@ -67,13 +105,20 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.AddPolicy(AUTH_POLICY, context =>
+        RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local",
+            _ => new FixedWindowRateLimiterOptions { PermitLimit = 12, Window = TimeSpan.FromMinutes(1) }));
+});
 
 var app = builder.Build();
 
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<VoidGuitarServerDbContext>();
-    await db.Database.EnsureCreatedAsync();
+    await db.Database.MigrateAsync();
 }
 
 if (app.Environment.IsDevelopment())
@@ -85,10 +130,12 @@ else if (!app.Environment.IsEnvironment("Testing"))
     app.UseHttpsRedirection();
 }
 
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", () => Results.Ok(new { status = "ok", provider = usePostgres ? "PostgreSQL" : "Sqlite" }));
+app.MapGet("/health", async (VoidGuitarServerDbContext db, CancellationToken ct) =>
+    await db.Database.CanConnectAsync(ct) ? Results.Ok(new { status = "ok" }) : Results.StatusCode(503));
 
 app.MapPost("/api/auth/register", async (
     AuthRegisterRequest request,
@@ -99,9 +146,12 @@ app.MapPost("/api/auth/register", async (
 {
     if (string.IsNullOrWhiteSpace(request.Email) ||
         string.IsNullOrWhiteSpace(request.Password) ||
-        request.Password.Length < 6)
+        request.Password.Length < MIN_PASSWORD_LENGTH ||
+        request.Email.Length > MAX_EMAIL_LENGTH ||
+        request.DisplayName?.Length > MAX_DISPLAY_LENGTH ||
+        !new EmailAddressAttribute().IsValid(request.Email.Trim()))
     {
-        return Results.BadRequest(new { error = "Valid email and password (>= 6 chars) are required." });
+        return Results.BadRequest(new { error = "Valid email and password (>= 10 chars) are required." });
     }
 
     var trimmedEmail = request.Email.Trim();
@@ -124,11 +174,18 @@ app.MapPost("/api/auth/register", async (
     account.PasswordHash = passwordHasher.HashPassword(account, request.Password);
 
     db.Accounts.Add(account);
-    await db.SaveChangesAsync(ct);
+    try
+    {
+        await db.SaveChangesAsync(ct);
+    }
+    catch (DbUpdateException ex) when (IsUniqueConflict(ex))
+    {
+        return Results.Conflict();
+    }
 
     var (token, expiresAt) = tokenService.CreateToken(account);
     return Results.Ok(new AuthResponse(account.Id, account.Email, account.DisplayName, token, expiresAt));
-});
+}).RequireRateLimiting(AUTH_POLICY);
 
 app.MapPost("/api/auth/login", async (
     AuthLoginRequest request,
@@ -157,7 +214,40 @@ app.MapPost("/api/auth/login", async (
 
     var (token, expiresAt) = tokenService.CreateToken(account);
     return Results.Ok(new AuthResponse(account.Id, account.Email, account.DisplayName, token, expiresAt));
-});
+}).RequireRateLimiting(AUTH_POLICY);
+
+app.MapPost("/api/auth/refresh", async (ClaimsPrincipal user, VoidGuitarServerDbContext db, JwtTokenService tokens, CancellationToken ct) =>
+{
+    if (!TryGetUserId(user, out Guid id) ||
+        !Guid.TryParse(user.FindFirstValue(JwtTokenService.VERSION_CLAIM), out Guid version) ||
+        await db.Accounts.SingleOrDefaultAsync(a => a.Id == id && a.TokenVersion == version, ct) is not ServerUserAccount account)
+    {
+        return Results.Unauthorized();
+    }
+    (string token, DateTimeOffset expiresAt) = tokens.CreateToken(account);
+    return Results.Ok(new AuthResponse(id, account.Email, account.DisplayName, token, expiresAt));
+}).RequireAuthorization();
+
+app.MapPost("/api/auth/revoke", async (ClaimsPrincipal user, VoidGuitarServerDbContext db, CancellationToken ct) =>
+{
+    if (!TryGetUserId(user, out Guid id))
+    {
+        return Results.Unauthorized();
+    }
+    Guid version = Guid.NewGuid();
+    await db.Accounts.Where(a => a.Id == id).ExecuteUpdateAsync(set => set.SetProperty(a => a.TokenVersion, version), ct);
+    return Results.NoContent();
+}).RequireAuthorization();
+
+app.MapDelete("/api/account", async (ClaimsPrincipal user, SyncServerService sync, CancellationToken ct) =>
+{
+    if (!TryGetUserId(user, out Guid id))
+    {
+        return Results.Unauthorized();
+    }
+    await sync.DeleteAccountAsync(id, ct);
+    return Results.NoContent();
+}).RequireAuthorization();
 
 app.MapPost("/api/sync/push", async (
     SyncPushRequest request,
@@ -170,8 +260,23 @@ app.MapPost("/api/sync/push", async (
         return Results.Unauthorized();
     }
 
-    var response = await syncService.PushAsync(userId, request, ct);
-    return Results.Ok(response);
+    if (!request.IsWithinLimits())
+    {
+        return Results.BadRequest();
+    }
+
+    try
+    {
+        return Results.Ok(await syncService.PushAsync(userId, request, ct));
+    }
+    catch (DbUpdateException ex) when (IsUniqueConflict(ex))
+    {
+        return Results.Conflict();
+    }
+    catch (InvalidDataException)
+    {
+        return Results.BadRequest();
+    }
 }).RequireAuthorization();
 
 app.MapGet("/api/sync/pull", async (
@@ -190,6 +295,10 @@ app.MapGet("/api/sync/pull", async (
 }).RequireAuthorization();
 
 app.Run();
+
+static bool IsUniqueConflict(DbUpdateException exception) =>
+    exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.UniqueViolation }
+        or SqliteException { SqliteExtendedErrorCode: 2067 or 1555 };
 
 static bool TryGetUserId(ClaimsPrincipal principal, out Guid userId)
 {

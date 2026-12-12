@@ -1,0 +1,35 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: voidguitar
+      POSTGRES_USER: voidguitar
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U voidguitar -d voidguitar"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+  server:
+    build:
+      context: .
+      dockerfile: src/VoidGuitar.Server/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "443:8443"
+    environment:
+      ASPNETCORE_ENVIRONMENT: Production
+      ASPNETCORE_URLS: https://+:8443
+      ASPNETCORE_Kestrel__Certificates__Default__Path: /certs/server.pfx
+      ASPNETCORE_Kestrel__Certificates__Default__Password: ${PFX_PASSWORD:?Set PFX_PASSWORD}
+      DatabaseProvider: PostgreSQL
+      ConnectionStrings__Postgres: Host=db;Database=voidguitar;Username=voidguitar;Password=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY}
+    volumes:
+      - "${PFX_PATH:?Set PFX_PATH}:/certs/server.pfx:ro"
+volumes:
+  pgdata:

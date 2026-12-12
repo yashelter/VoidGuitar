@@ -18,7 +18,9 @@ public sealed class DatabaseInitializer
 
     public async Task EnsureInitializedAsync(CancellationToken cancellationToken = default)
     {
-        await _dbContext.Database.EnsureCreatedAsync(cancellationToken);
+        await _dbContext.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;", cancellationToken);
+        await _dbContext.Database.ExecuteSqlRawAsync("PRAGMA busy_timeout=30000;", cancellationToken);
+        await _dbContext.Database.MigrateAsync(cancellationToken);
 
         await SeedChordsAsync(cancellationToken);
         await SeedTheoryTopicsAsync(cancellationToken);

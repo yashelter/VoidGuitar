@@ -9,6 +9,28 @@ public class ChordTransitionTrainerEngineTests
     private static readonly Guid TestUserId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 
     [Fact]
+    public void AdaptivePairs_SkipDuplicateTargetsAndRestoreActualSamples()
+    {
+        ChordTransitionTrainerOptions options = new() { UserId = TestUserId, Mode = TransitionTrainerMode.Adaptive };
+        ChordTransitionTrainerEngine engine = new(options,
+            [
+                new ChordTransitionSkill { FromChordId = "Am", ToChordId = "C", MedianTransitionTimeMs = 900 },
+                new ChordTransitionSkill { FromChordId = "C", ToChordId = "Am", MedianTransitionTimeMs = 500 }
+            ],
+            [new("Am", "C", 100), new("Am", "C", 900), new("Am", "C", 1200)]);
+        for (int i = 0; i < 6; i++)
+        {
+            TransitionPromptState prompt = engine.GetPromptState();
+            Assert.NotEqual(prompt.CurrentChord.Id, prompt.NextChord?.Id);
+            engine.ProcessDetection(TransitionDetectionStatus.Confirmed, 400, VerificationMethod.ManualConfirmation);
+            if (i == 1)
+            {
+                Assert.Equal(650, engine.PairSkills[("AM", "C")].MedianTransitionTimeMs);
+            }
+        }
+    }
+
+    [Fact]
     public void SpecificPair_Alternating_IsolatesABFromBAAndExposesAnchors()
     {
         var engine = new ChordTransitionTrainerEngine(new ChordTransitionTrainerOptions
@@ -120,7 +142,9 @@ public class ChordTransitionTrainerEngineTests
         var cToG = engine.PairSkills[("C", "G")]; // Samples: [0, 600, 1000] -> Median = 600!
         Assert.Equal(3, cToG.SuccessfulAttempts);
         Assert.Equal(600.0, cToG.MedianTransitionTimeMs);
-        Assert.Equal(0.0, cToG.BestTransitionTimeMs);
+        Assert.Equal(600.0, cToG.BestTransitionTimeMs);
+        TransitionEvaluationResult manual = engine.ProcessDetection(TransitionDetectionStatus.Confirmed, 500, VerificationMethod.ManualConfirmation);
+        Assert.Equal(500, manual.CompensatedTransitionTimeMs);
         Assert.Equal(1600.0 / 3.0, engine.GetPairAverageTransitionTimeMs("C", "G"), precision: 2);
     }
 

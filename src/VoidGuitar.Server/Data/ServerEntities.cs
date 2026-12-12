@@ -6,6 +6,7 @@ namespace VoidGuitar.Server.Data;
 public sealed class ServerUserAccount
 {
     public Guid Id { get; set; }
+    public Guid TokenVersion { get; set; } = Guid.NewGuid();
     public string Email { get; set; } = string.Empty;
     public string NormalizedEmail { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
@@ -33,5 +34,15 @@ public sealed class ServerCustomChord
     public Guid UserId { get; set; }
     public string ChordId { get; set; } = string.Empty;
     public string ChordJson { get; set; } = string.Empty;
+    public long ServerSyncTicks { get; set; }
+}
+
+public sealed class PracticeRecord
+{
+    public Guid UserId { get; set; }
+    public Guid Id { get; set; }
+    public int Kind { get; set; }
+    public string Payload { get; set; } = string.Empty;
+    public DateTimeOffset UpdatedAtUtc { get; set; }
     public long ServerSyncTicks { get; set; }
 }

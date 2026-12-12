@@ -5,7 +5,7 @@ using VoidGuitar.Core.Music;
 namespace VoidGuitar.Core.Catalogs;
 
 /// <summary>
-/// Built-in starter chord catalog containing 25 essential open, barre, 7th, sus, and power chords
+/// Built-in starter chord catalog containing 35 essential open, barre, 7th, sus, and power chords
 /// with multiple verified fingering shapes, intervals, and Russian/English names.
 /// </summary>
 public static class DefaultChordCatalog
@@ -17,12 +17,18 @@ public static class DefaultChordCatalog
     public static Chord? FindById(string? id) =>
         string.IsNullOrWhiteSpace(id)
             ? null
-            : All.FirstOrDefault(c => string.Equals(c.Id, id, StringComparison.OrdinalIgnoreCase));
+            : All.FirstOrDefault(c => string.Equals(c.Id, NormalizeSymbol(id), StringComparison.OrdinalIgnoreCase));
 
     public static Chord? FindBySymbol(string? symbol) =>
         string.IsNullOrWhiteSpace(symbol)
             ? null
-            : All.FirstOrDefault(c => string.Equals(c.Symbol, symbol, StringComparison.OrdinalIgnoreCase));
+            : All.FirstOrDefault(c => string.Equals(c.Symbol, NormalizeSymbol(symbol), StringComparison.OrdinalIgnoreCase));
+
+    public static string NormalizeSymbol(string symbol)
+    {
+        string trimmed = symbol.Trim();
+        return trimmed.StartsWith('H') || trimmed.StartsWith('h') ? "B" + trimmed[1..] : trimmed;
+    }
 
     private static IReadOnlyList<Chord> BuildChords()
     {
@@ -646,7 +652,67 @@ public static class DefaultChordCatalog
                             P(2, -1),
                             P(1, -1)
                         ])
-                ])
+                ]),
+
+            CreateChord("B", "Си мажор", "B Major", ChordType.Major, PitchClass.B,
+                [PitchClass.B, PitchClass.DSharp, PitchClass.FSharp], ["1", "3", "5"], difficulty: 3, sortOrder: 26,
+                [Shape("B", "B-standard", "Основная", 1, 2, true, 3,
+                    [P(6, -1), P(5, 2, FingerNumber.Index, isRoot: true), P(4, 4, FingerNumber.Middle),
+                     P(3, 4, FingerNumber.Ring, isRoot: true), P(2, 4, FingerNumber.Pinky), P(1, 2, FingerNumber.Index)], [new BarreDefinition(2, 5, 1, FingerNumber.Index)])]),
+
+            CreateChord("Bb", "Си-бемоль мажор", "Bb Major", ChordType.Major, PitchClass.ASharp,
+                [PitchClass.ASharp, PitchClass.D, PitchClass.F], ["1", "3", "5"], difficulty: 3, sortOrder: 27,
+                [Shape("Bb", "Bb-standard", "Основная", 1, 1, true, 3,
+                    [P(6, -1), P(5, 1, FingerNumber.Index, isRoot: true), P(4, 3, FingerNumber.Middle),
+                     P(3, 3, FingerNumber.Ring, isRoot: true), P(2, 3, FingerNumber.Pinky), P(1, 1, FingerNumber.Index)], [new BarreDefinition(1, 5, 1, FingerNumber.Index)])]),
+
+            CreateChord("Cm", "До минор", "Cm Minor", ChordType.Minor, PitchClass.C,
+                [PitchClass.C, PitchClass.DSharp, PitchClass.G], ["1", "b3", "5"], difficulty: 3, sortOrder: 28,
+                [Shape("Cm", "Cm-standard", "Основная", 1, 3, true, 3,
+                    [P(6, -1), P(5, 3, FingerNumber.Index, isRoot: true), P(4, 5, FingerNumber.Ring),
+                     P(3, 5, FingerNumber.Pinky, isRoot: true), P(2, 4, FingerNumber.Middle), P(1, 3, FingerNumber.Index)], [new BarreDefinition(3, 5, 1, FingerNumber.Index)])]),
+
+            CreateChord("Gm", "Соль минор", "Gm Minor", ChordType.Minor, PitchClass.G,
+                [PitchClass.G, PitchClass.ASharp, PitchClass.D], ["1", "b3", "5"], difficulty: 3, sortOrder: 29,
+                [Shape("Gm", "Gm-standard", "Основная", 1, 3, true, 3,
+                    [P(6, 3, FingerNumber.Index, isRoot: true), P(5, 5, FingerNumber.Ring), P(4, 5, FingerNumber.Pinky, isRoot: true),
+                     P(3, 3, FingerNumber.Index), P(2, 3, FingerNumber.Index), P(1, 3, FingerNumber.Index, isRoot: true)], [new BarreDefinition(3, 6, 1, FingerNumber.Index)])]),
+
+            CreateChord("C#m", "До-диез минор", "C#m Minor", ChordType.Minor, PitchClass.CSharp,
+                [PitchClass.CSharp, PitchClass.E, PitchClass.GSharp], ["1", "b3", "5"], difficulty: 3, sortOrder: 30,
+                [Shape("C#m", "C#m-standard", "Основная", 1, 4, true, 3,
+                    [P(6, -1), P(5, 4, FingerNumber.Index, isRoot: true), P(4, 6, FingerNumber.Ring),
+                     P(3, 6, FingerNumber.Pinky, isRoot: true), P(2, 5, FingerNumber.Middle), P(1, 4, FingerNumber.Index)], [new BarreDefinition(4, 5, 1, FingerNumber.Index)])]),
+
+            CreateChord("Cadd9", "До мажор с ноной", "Cadd9 Add9", ChordType.Add9, PitchClass.C,
+                [PitchClass.C, PitchClass.E, PitchClass.G, PitchClass.D], ["1", "3", "5", "9"], difficulty: 1, sortOrder: 31,
+                [Shape("Cadd9", "Cadd9-standard", "Основная", 1, 1, false, 1,
+                    [P(6, -1), P(5, 3, FingerNumber.Middle, isRoot: true), P(4, 2, FingerNumber.Index),
+                     P(3, 0), P(2, 3, FingerNumber.Ring), P(1, 3, FingerNumber.Pinky)])]),
+
+            CreateChord("Asus4", "Ля с задержанием", "Asus4 Sus4", ChordType.Sus4, PitchClass.A,
+                [PitchClass.A, PitchClass.D, PitchClass.E], ["1", "4", "5"], difficulty: 1, sortOrder: 32,
+                [Shape("Asus4", "Asus4-standard", "Основная", 1, 1, false, 1,
+                    [P(6, -1), P(5, 0, isRoot: true), P(4, 2, FingerNumber.Index),
+                     P(3, 2, FingerNumber.Middle, isRoot: true), P(2, 3, FingerNumber.Ring), P(1, 0)])]),
+
+            CreateChord("A5", "Ля-квинта", "A5 Power", ChordType.Power, PitchClass.A,
+                [PitchClass.A, PitchClass.E], ["1", "5"], difficulty: 1, sortOrder: 33,
+                [Shape("A5", "A5-standard", "Основная", 1, 1, false, 1,
+                    [P(6, -1), P(5, 0, isRoot: true), P(4, 2, FingerNumber.Index),
+                     P(3, 2, FingerNumber.Middle, isRoot: true), P(2, -1), P(1, -1)])]),
+
+            CreateChord("D5", "Ре-квинта", "D5 Power", ChordType.Power, PitchClass.D,
+                [PitchClass.D, PitchClass.A], ["1", "5"], difficulty: 1, sortOrder: 34,
+                [Shape("D5", "D5-standard", "Основная", 1, 1, false, 1,
+                    [P(6, -1), P(5, -1), P(4, 0, isRoot: true),
+                     P(3, 2, FingerNumber.Index), P(2, 3, FingerNumber.Middle, isRoot: true), P(1, -1)])]),
+
+            CreateChord("G5", "Соль-квинта", "G5 Power", ChordType.Power, PitchClass.G,
+                [PitchClass.G, PitchClass.D], ["1", "5"], difficulty: 1, sortOrder: 35,
+                [Shape("G5", "G5-standard", "Основная", 1, 1, false, 1,
+                    [P(6, 3, FingerNumber.Index, isRoot: true), P(5, 5, FingerNumber.Ring), P(4, 5, FingerNumber.Pinky, isRoot: true),
+                     P(3, -1), P(2, -1), P(1, -1)])])
         };
 
         return list;

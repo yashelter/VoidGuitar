@@ -1,3 +1,4 @@
+using System.Text.Json;
 using VoidGuitar.Core.Catalogs;
 using VoidGuitar.Core.Entities;
 using VoidGuitar.Core.Enums;
@@ -410,52 +411,7 @@ public sealed class TheoryTrainerEngine
 
         var now = nowUtc ?? DateTimeOffset.UtcNow;
 
-        if (validation.Outcome is AttemptOutcome.Correct or AttemptOutcome.Incorrect)
-        {
-            var prevAttempts = skill.TotalAttempts;
-            skill.TotalAttempts++;
-            skill.LastPracticedAtUtc = now;
-
-            if (responseTimeMs > 0)
-            {
-                skill.AverageResponseTimeMs = prevAttempts == 0
-                    ? responseTimeMs
-                    : ((skill.AverageResponseTimeMs * prevAttempts) + responseTimeMs) / skill.TotalAttempts;
-            }
-
-            if (validation.IsCorrect)
-            {
-                skill.CorrectAttempts++;
-                skill.MasteryScore = Math.Clamp(skill.MasteryScore + (0.20 * validation.Score), 0.0, 1.0);
-
-                if (!string.IsNullOrWhiteSpace(question.CoverageItemKey))
-                {
-                    if (!_coveredItems.TryGetValue((userId, question.TopicId), out var set))
-                    {
-                        set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-                        _coveredItems[(userId, question.TopicId)] = set;
-                    }
-
-                    set.Add(question.CoverageItemKey);
-                }
-            }
-            else
-            {
-                skill.MasteryScore = Math.Clamp(skill.MasteryScore - 0.10, 0.0, 1.0);
-            }
-
-            var coveredCount = GetCoveredItemKeys(userId, question.TopicId).Count;
-            var requiredCoverage = GetRequiredCoverageCount(question.TopicId);
-
-            skill.Status = skill.TotalAttempts >= 6 &&
-                           skill.AccuracyRate >= 0.80 &&
-                           skill.MasteryScore >= 0.80 &&
-                           coveredCount >= requiredCoverage
-                ? TheoryTopicStatus.Completed
-                : TheoryTopicStatus.InProgress;
-        }
-
-        return new PracticeAttempt
+        PracticeAttempt attempt = new()
         {
             Id = Guid.NewGuid(),
             UserId = userId,
@@ -466,8 +422,79 @@ public sealed class TheoryTrainerEngine
             Outcome = validation.Outcome,
             VerificationMethod = verificationMethod,
             ResponseTimeMs = Math.Max(0, responseTimeMs),
+            DetailsJson = JsonSerializer.Serialize(new { score = validation.Score, coverage = question.CoverageItemKey }),
             CreatedAtUtc = now
         };
+        ApplyAttempt(skill, attempt);
+        _coveredItems[(userId, question.TopicId)] = ReadCoverage(skill);
+        return attempt;
+    }
+
+    public void RestoreCoverage(TheorySkill skill)
+    {
+        _coveredItems[(skill.UserId, skill.TheoryTopicId)] = ReadCoverage(skill);
+    }
+
+    private static HashSet<string> ReadCoverage(TheorySkill skill) =>
+        new(JsonSerializer.Deserialize<string[]>(skill.CoveredItemsJson) ?? [], StringComparer.OrdinalIgnoreCase);
+
+    public static void ApplyAttempt(TheorySkill skill, PracticeAttempt attempt)
+    {
+        if (attempt.Outcome is not (AttemptOutcome.Correct or AttemptOutcome.Incorrect))
+        {
+            return;
+        }
+
+        new SpacedRepetitionScheduler().UpdateTheorySkill(skill, attempt.Outcome, attempt.ResponseTimeMs, attempt.CreatedAtUtc);
+        skill.TotalAttempts++;
+        if (attempt.ResponseTimeMs > 0)
+        {
+            skill.AverageResponseTimeMs += (attempt.ResponseTimeMs - skill.AverageResponseTimeMs) / skill.TotalAttempts;
+        }
+
+        HashSet<string> covered = ReadCoverage(skill);
+        if (attempt.Outcome == AttemptOutcome.Correct)
+        {
+            double score = 1;
+            try
+            {
+                using JsonDocument details = JsonDocument.Parse(attempt.DetailsJson ?? "{}");
+                JsonElement root = details.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    if (root.TryGetProperty("score", out JsonElement value) && value.ValueKind == JsonValueKind.Number)
+                    {
+                        score = Math.Clamp(value.GetDouble(), 0, 1);
+                    }
+
+                    if (root.TryGetProperty("coverage", out JsonElement item) && item.ValueKind == JsonValueKind.String &&
+                        item.GetString() is string key && !string.IsNullOrWhiteSpace(key) && covered.Add(key))
+                    {
+                        skill.CoveredItemsJson = JsonSerializer.Serialize(covered);
+                    }
+                }
+            }
+            catch (JsonException)
+            {
+                // Older attempts can contain free-form details.
+            }
+
+            skill.CorrectAttempts++;
+            skill.MasteryScore = Math.Min(1, skill.MasteryScore + 0.20 * score);
+        }
+        else
+        {
+            skill.MasteryScore = Math.Max(0, skill.MasteryScore - 0.10);
+        }
+
+        int required = RequiredCoverageByTopic.GetValueOrDefault(attempt.TheoryTopicId ?? skill.TheoryTopicId, 4);
+        if (skill.Status != TheoryTopicStatus.Completed)
+        {
+            skill.Status = skill.TotalAttempts >= 6 && skill.AccuracyRate >= 0.80 &&
+                skill.MasteryScore >= 0.80 && covered.Count >= required
+                ? TheoryTopicStatus.Completed
+                : TheoryTopicStatus.InProgress;
+        }
     }
 
     private static TheoryValidationResult AttachCorrectionContext(TheoryQuestion question, TheoryValidationResult result)
@@ -906,11 +933,12 @@ public sealed class TheoryTrainerEngine
 
         var spec = pool[_random.Next(pool.Length)];
         var rootPc = PickStage9Root(tier);
-        var rootSymbol = NoteNameHelper.ToSymbol(rootPc);
+        bool preferFlats = PreferFormulaFlats(rootPc, spec);
+        var rootSymbol = NoteNameHelper.ToSymbol(rootPc, preferFlats);
         var rootMidi = 48 + (int)rootPc; // C3..B3 comfortable guitar range
 
         var midis = spec.Semitones.Select(s => rootMidi + s).ToList();
-        var noteSymbols = midis.Select(m => NoteNameHelper.ToSymbol(NoteNameHelper.MidiToPitchClass(m), spec.PreferFlats)).ToList();
+        var noteSymbols = midis.Select(m => NoteNameHelper.ToSymbol(NoteNameHelper.MidiToPitchClass(m), preferFlats)).ToList();
         var freqs = midis.Select(m => NoteNameHelper.MidiToFrequencyHz(m)).ToList();
         var positions = MapMidiNotesToFretboard(midis);
 
@@ -953,17 +981,18 @@ public sealed class TheoryTrainerEngine
 
         var spec = chordPool[_random.Next(chordPool.Length)];
         var rootPc = PickStage9Root(tier);
-        var rootSymbol = NoteNameHelper.ToSymbol(rootPc);
+        bool preferFlats = PreferFormulaFlats(rootPc, spec);
+        var rootSymbol = NoteNameHelper.ToSymbol(rootPc, preferFlats);
         var rootMidi = 48 + (int)rootPc;
 
         var midis = spec.Semitones.Select(s => rootMidi + s).ToList();
         var expectedTokens = midis
-            .Select(m => NoteNameHelper.ToSymbol(NoteNameHelper.MidiToPitchClass(m), spec.PreferFlats))
+            .Select(m => NoteNameHelper.ToSymbol(NoteNameHelper.MidiToPitchClass(m), preferFlats))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         var distractors = Enum.GetValues<PitchClass>()
-            .Select(pc => NoteNameHelper.ToSymbol(pc, spec.PreferFlats))
+            .Select(pc => NoteNameHelper.ToSymbol(pc, preferFlats))
             .Where(sym => !expectedTokens.Contains(sym, StringComparer.OrdinalIgnoreCase))
             .OrderBy(_ => _random.Next())
             .Take(Math.Max(4, 8 - expectedTokens.Count))
@@ -1000,6 +1029,16 @@ public sealed class TheoryTrainerEngine
         };
     }
 
+    private static bool PreferFormulaFlats(PitchClass root, FormulaSpec formula) =>
+        root switch
+        {
+            PitchClass.F or PitchClass.DSharp or PitchClass.ASharp => true,
+            PitchClass.CSharp or PitchClass.GSharp => formula.Id is not ("Minor" or "m3"),
+            PitchClass.C => formula.PreferFlats,
+            PitchClass.G => formula.Id is "Minor" or "m3",
+            _ => false
+        };
+
     private PitchClass PickStage9Root(TheoryDifficultyTier tier)
     {
         if (tier == TheoryDifficultyTier.Tier1_Basics)
@@ -1023,7 +1062,7 @@ public sealed class TheoryTrainerEngine
         {
             var pc = NoteNameHelper.MidiToPitchClass(midi);
             FretboardPositionTarget? best = null;
-            for (var s = _tuning.StringCount; s >= 1; s--)
+            for (int s = 1; s <= _tuning.StringCount; s++)
             {
                 var fret = midi - _tuning.GetOpenMidiNote(s);
                 if (fret >= 0 && fret <= 12)

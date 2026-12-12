@@ -11,6 +11,32 @@ public class TheoryTrainerEngineTests
     private static readonly Guid TestUserId = Guid.Parse("22222222-2222-2222-2222-222222222222");
 
     [Fact]
+    public void ReplayedAttempts_RestoreCoverageAndPreserveCompletion()
+    {
+        const string TOPIC = "theory-stage-1";
+        TheorySkill live = new() { TheoryTopicId = TOPIC, UserId = TestUserId };
+        TheorySkill replay = new() { TheoryTopicId = TOPIC, UserId = TestUserId };
+        TheoryValidationResult correct = new() { Outcome = AttemptOutcome.Correct, Score = 0.75 };
+        for (int i = 0; i < 7; i++)
+        {
+            TheoryTrainerEngine engine = new();
+            TheoryQuestion question = new() { TopicId = TOPIC, CoverageItemKey = i.ToString() };
+            PracticeAttempt attempt = engine.RecordAttempt(TestUserId, live, question, correct);
+            TheoryTrainerEngine.ApplyAttempt(replay, attempt);
+            Assert.Equal(live.MasteryScore, replay.MasteryScore);
+            Assert.Equal(live.NextReviewAtUtc, replay.NextReviewAtUtc);
+        }
+
+        Assert.Equal(180, replay.IntervalDays);
+        Assert.Equal(TheoryTopicStatus.Completed, replay.Status);
+        TheoryTrainerEngine restored = new();
+        restored.RestoreCoverage(replay);
+        Assert.Equal(7, restored.GetCoveredItemKeys(TestUserId, TOPIC).Count);
+        TheoryTrainerEngine.ApplyAttempt(replay, new PracticeAttempt { TheoryTopicId = TOPIC, Outcome = AttemptOutcome.Incorrect });
+        Assert.Equal(TheoryTopicStatus.Completed, replay.Status);
+    }
+
+    [Fact]
     public void Exercise1_FindNoteOnFretboard_ValidatesAnyOctaveOrRestrictedString()
     {
         var engine = new TheoryTrainerEngine(Tuning.Standard, randomSeed: 10);

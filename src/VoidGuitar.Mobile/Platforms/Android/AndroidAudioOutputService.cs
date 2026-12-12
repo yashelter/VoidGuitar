@@ -218,7 +218,13 @@ public sealed class AndroidAudioOutputService : IAudioOutputService
         }
         finally
         {
-            IsRunning = false;
+            lock (_sync)
+            {
+                if (ReferenceEquals(_audioTrack, track))
+                {
+                    IsRunning = false;
+                }
+            }
         }
     }
 

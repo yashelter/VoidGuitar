@@ -15,8 +15,10 @@ public interface ISongRepository
         CancellationToken cancellationToken = default);
     Task<Song?> GetByIdAsync(Guid songId, CancellationToken cancellationToken = default);
     Task<Song> UpsertSongAsync(Song song, CancellationToken cancellationToken = default);
+    Task<Song> MergeSongAsync(Song song, CancellationToken cancellationToken = default);
     Task<bool> UpdateStatusAsync(Guid songId, SongLearningStatus status, CancellationToken cancellationToken = default);
     Task<bool> DeleteSongAsync(Guid songId, CancellationToken cancellationToken = default);
+    Task<bool> ApplyRemoteDeletionAsync(Guid userId, Guid songId, CancellationToken cancellationToken = default);
 
     Task<SongSection> UpsertSectionAsync(SongSection section, CancellationToken cancellationToken = default);
     Task<bool> DeleteSectionAsync(Guid sectionId, CancellationToken cancellationToken = default);

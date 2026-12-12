@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using Microsoft.Extensions.Configuration;
 using VoidGuitar.Core.Entities;
 using VoidGuitar.Core.Enums;
@@ -173,6 +175,22 @@ public class SyncEndToEndTests
                 ]
             });
 
+            PracticePlan plan = new()
+            {
+                UserId = localUserId,
+                Blocks = [new PracticePlanBlock { Title = "Practice" }]
+            };
+            await practiceA.SavePlanAsync(plan);
+            PracticeSession session = new()
+            {
+                Id = Guid.NewGuid(),
+                UserId = localUserId,
+                PracticePlanId = plan.Id,
+                ActiveDurationSeconds = 314
+            };
+            dbA.PracticeSessions.Add(session);
+            await dbA.SaveChangesAsync();
+
             var offlineAttempts = new List<PracticeAttempt>
             {
                 new()
@@ -296,6 +314,12 @@ public class SyncEndToEndTests
             Assert.NotNull(songB);
             Assert.Single(songB!.Files);
             Assert.Single(songB.Sections);
+            Assert.Equal(songA.UpdatedAtUtc, songB.UpdatedAtUtc);
+            Assert.Equal(session.ActiveDurationSeconds, (await dbB.PracticeSessions.SingleAsync()).ActiveDurationSeconds);
+            Assert.Equal(plan.Id, (await dbB.PracticePlans.SingleAsync()).Id);
+            Assert.NotNull((await dbB.Users.SingleAsync()).LastSyncedAtUtc);
+            Assert.NotNull(amB.NextReviewAtUtc);
+            Assert.Equal(amA.NextReviewAtUtc, amB.NextReviewAtUtc);
 
             var songProgressA = await songRepoA.GetProgressAsync(localUserId, songA.Id);
             var songProgressB = await songRepoB.GetProgressAsync(localUserId, songA.Id);
@@ -345,6 +369,13 @@ public class SyncEndToEndTests
             Assert.Equal(2, finalAmB!.TotalAttempts);
             Assert.Equal(finalAmA.ShapeRecall, finalAmB.ShapeRecall, 9);
             Assert.Equal(finalAmA.AverageResponseTimeMs, finalAmB.AverageResponseTimeMs, 9);
+
+            Assert.True(await songRepoB.DeleteSongAsync(songA.Id));
+            Assert.True((await onlineAgentB.SynchronizeAsync(localUserId, authB.AccessToken, "windows-pc")).Succeeded);
+            Assert.True((await onlineAgentA.SynchronizeAsync(localUserId, authA.AccessToken, "android-phone")).Succeeded);
+            Assert.Null(await songRepoA.GetByIdAsync(songA.Id));
+            Assert.Empty(await dbA.DeletedSongs.ToListAsync());
+            Assert.Empty(await dbB.DeletedSongs.ToListAsync());
         }
         finally
         {
@@ -364,6 +395,77 @@ public class SyncEndToEndTests
     }
 
     [Fact]
+    public async Task Server_RejectsInvalidCredentialsAndOversizedBatchesAndRevokesSessionsAsync()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.db");
+        try
+        {
+            await using TestSyncServerFactory factory = new(path);
+            using HttpClient client = factory.CreateClient();
+            HttpSyncClient sync = new(client);
+            const string EMAIL = "tester@example.org";
+            const string PASSWORD = "Test-Password-123";
+            using HttpResponseMessage invalid = await client.PostAsJsonAsync("api/auth/register",
+                new AuthRegisterRequest("not-an-email", PASSWORD, "Tester"));
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            using HttpResponseMessage weak = await client.PostAsJsonAsync("api/auth/register",
+                new AuthRegisterRequest(EMAIL, "123456", "Tester"));
+            Assert.Equal(HttpStatusCode.BadRequest, weak.StatusCode);
+
+            AuthResponse auth = await sync.RegisterAsync(new AuthRegisterRequest(EMAIL, PASSWORD, "Tester"));
+            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", auth.AccessToken);
+            SyncPushRequest oversized = new()
+            {
+                Attempts = Enumerable.Range(0, SyncPushRequest.BATCH_SIZE + 1).Select(_ => new PracticeAttempt()).ToList()
+            };
+            using HttpResponseMessage rejected = await client.PostAsJsonAsync("api/sync/push", oversized);
+            Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+            await using SqliteInMemoryTestFixture fixture = new();
+            await using VoidGuitarDbContext db = await fixture.CreateInitializedDbContextAsync();
+            Guid userId = StorageDefaults.DefaultLocalUserId;
+            PracticeRepository repository = new(db);
+            int batchLength = SyncPushRequest.BATCH_SIZE + 1;
+            await repository.RecordAttemptsBatchAsync(Enumerable.Range(0, batchLength).Select(index => new PracticeAttempt
+            {
+                Id = Guid.NewGuid(),
+                UserId = userId,
+                ModuleType = PracticeModuleType.Chords,
+                TargetChordId = "Am",
+                Outcome = AttemptOutcome.Correct,
+                CreatedAtUtc = DateTimeOffset.UnixEpoch.AddSeconds(index)
+            }));
+            SyncAgentService agent = new(db, repository, new SongRepository(db), new ChordCatalogRepository(db),
+                new SettingsRepository(db), sync);
+            SyncResult synced = await agent.SynchronizeAsync(userId, auth.AccessToken);
+            Assert.Equal(batchLength, synced.PushedAttemptsCount);
+            Assert.Empty(await repository.GetUnsyncedAttemptsAsync(userId));
+            SyncPullResponse all = await sync.PullAsync(0, auth.AccessToken);
+            Assert.Equal(batchLength, all.Attempts.Count);
+            Assert.Equal(batchLength, Assert.Single(all.Aggregates.ChordSkills).TotalAttempts);
+            Assert.Equal(all.CursorTicks, synced.NewCursorTicks);
+
+            using HttpResponseMessage refresh = await client.PostAsync("api/auth/refresh", null);
+            Assert.Equal(HttpStatusCode.OK, refresh.StatusCode);
+            using HttpResponseMessage revoke = await client.PostAsync("api/auth/revoke", null);
+            Assert.Equal(HttpStatusCode.NoContent, revoke.StatusCode);
+            using HttpResponseMessage expired = await client.GetAsync("api/sync/pull");
+            Assert.Equal(HttpStatusCode.Unauthorized, expired.StatusCode);
+
+            AuthResponse replacement = await sync.LoginAsync(new AuthLoginRequest(EMAIL, PASSWORD));
+            client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", replacement.AccessToken);
+            using HttpResponseMessage deleted = await client.DeleteAsync("api/account");
+            Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
+            using HttpResponseMessage missing = await client.GetAsync("api/sync/pull");
+            Assert.Equal(HttpStatusCode.Unauthorized, missing.StatusCode);
+        }
+        finally
+        {
+            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
     public void VoidGuitarServerDbContext_ShouldBuildModelForPostgresProvider()
     {
         var options = new DbContextOptionsBuilder<VoidGuitarServerDbContext>()
@@ -374,5 +476,10 @@ public class SyncEndToEndTests
         Assert.NotNull(db.Model.FindEntityType(typeof(ServerUserAccount)));
         Assert.NotNull(db.Model.FindEntityType(typeof(PracticeAttempt)));
         Assert.Null(db.Model.FindEntityType(typeof(DeviceSettings)));
+        Assert.Equal("timestamp with time zone", db.Model.FindEntityType(typeof(PracticeAttempt))!
+            .FindProperty(nameof(PracticeAttempt.CreatedAtUtc))!.GetColumnType());
+        string script = db.GetService<IMigrator>().GenerateScript();
+        Assert.Contains("TYPE timestamptz", script);
+        Assert.Contains("bytea", script);
     }
 }

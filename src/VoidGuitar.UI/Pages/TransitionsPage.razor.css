@@ -19,8 +19,6 @@
 }
 
 .vg-field {
-    display: flex;
-    flex-direction: column;
     gap: 0.35rem;
 }
 
@@ -31,13 +29,8 @@
 }
 
 .vg-input {
-    width: 100%;
     min-height: 46px;
     padding: 0.5rem 0.75rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-border);
-    background-color: var(--vg-surface-subtle);
-    color: var(--vg-text);
     font-weight: 700;
 }
 
@@ -97,6 +90,7 @@
 }
 
 .vg-transitions-stage-card {
+    overflow-y: auto;
     flex: 1 1 auto;
     min-height: 0;
     padding: 0.75rem 0.85rem;
@@ -138,11 +132,6 @@
     min-width: 0;
 }
 
-.vg-chip-sm {
-    min-height: 34px;
-    padding: 0.2rem 0.55rem;
-    font-size: 0.8rem;
-}
 
 .vg-stage-grid {
     display: grid;
@@ -165,7 +154,7 @@
     }
 
     .vg-stage-grid {
-        grid-template-columns: minmax(150px, 0.7fr) minmax(280px, 1.8fr) minmax(170px, 0.85fr);
+        grid-template-columns: minmax(100px, 0.7fr) minmax(220px, 1.8fr) minmax(110px, 0.85fr);
     }
 
     .vg-stage-side {
@@ -252,9 +241,6 @@
 .vg-hint-banner {
     width: 100%;
     padding: 0.7rem 0.9rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1.5px solid var(--vg-accent);
-    background-color: var(--vg-accent-soft);
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
@@ -331,13 +317,7 @@
 }
 
 .vg-stat-pill {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
     padding: 0.65rem 0.75rem;
-    border-radius: var(--vg-radius-sm);
-    border: 1px solid var(--vg-border);
-    background-color: var(--vg-surface-subtle);
 }
 
 .vg-stat-label {

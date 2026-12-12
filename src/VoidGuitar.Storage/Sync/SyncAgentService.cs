@@ -53,9 +53,10 @@ public sealed class SyncAgentService : ISyncAgentService
 
         try
         {
-            var pushedAttempts = await PushPendingChangesAsync(localUserId, accessToken, cancellationToken);
+            (int pushedAttempts, long pullCursor) = await PushPendingChangesAsync(
+                localUserId, accessToken, currentCursor, cancellationToken);
             var (pulledAttempts, pulledSongs, newCursor) =
-                await PullRemoteChangesAsync(localUserId, accessToken, deviceId, currentCursor, cancellationToken);
+                await PullRemoteChangesAsync(localUserId, accessToken, deviceId, pullCursor, cancellationToken);
 
             return new SyncResult(
                 Succeeded: true,
@@ -78,103 +79,116 @@ public sealed class SyncAgentService : ISyncAgentService
         }
     }
 
-    private async Task<int> PushPendingChangesAsync(
+    private async Task<(int Count, long Cursor)> PushPendingChangesAsync(
         Guid localUserId,
         string accessToken,
+        long cursor,
         CancellationToken cancellationToken)
     {
-        var unsyncedAttempts = await _dbContext.PracticeAttempts
-            .AsNoTracking()
-            .Where(a => a.UserId == localUserId && !a.IsSynced)
-            .OrderBy(a => a.CreatedAtUtc)
-            .ThenBy(a => a.Id)
-            .ToListAsync(cancellationToken);
-
-        var unsyncedSongs = await _dbContext.Songs
-            .AsNoTracking()
-            .Include(s => s.Files)
-            .Include(s => s.Sections)
-            .Where(s => s.UserId == localUserId && !EF.Property<bool>(s, StorageShadowProperties.IsSynced))
-            .ToListAsync(cancellationToken);
-
-        var pendingUserSettings = await _dbContext.UserSettings
-            .AsNoTracking()
-            .Where(s => s.UserId == localUserId && !EF.Property<bool>(s, StorageShadowProperties.IsSynced))
-            .FirstOrDefaultAsync(cancellationToken);
-
-        var customTunings = pendingUserSettings is not null
-            ? (await _settingsRepository.GetCustomTuningsAsync(localUserId, cancellationToken)).ToList()
-            : null;
-
-        var pendingCustomChords = await _dbContext.Chords
-            .AsNoTracking()
-            .Include(c => c.Shapes)
-            .Where(c => c.IsCustom && !EF.Property<bool>(c, StorageShadowProperties.IsSynced))
-            .ToListAsync(cancellationToken);
-
-        if (unsyncedAttempts.Count == 0 &&
-            unsyncedSongs.Count == 0 &&
-            pendingUserSettings is null &&
-            pendingCustomChords.Count == 0)
+        int count = 0;
+        SyncPushRequest request;
+        int remainingSongs = await _dbContext.Songs.CountAsync(s => s.UserId == localUserId &&
+            !EF.Property<bool>(s, StorageShadowProperties.IsSynced), cancellationToken);
+        do
         {
-            return 0;
+            request = await ReadBatchAsync(localUserId, cancellationToken);
+            if (request.Attempts.Count == 0 && request.Songs.Count == 0 && request.DeletedSongIds.Count == 0 &&
+                request.UserSettings is null && request.CustomChords.Count == 0 && request.PracticeChanges.Count == 0)
+            {
+                break;
+            }
+
+            SyncPushResponse response = await _syncClient!.PushAsync(request, accessToken, cancellationToken);
+            // A gap belongs to a different device and must be pulled before advancing past our own writes.
+            if (response.PreviousCursorTicks == cursor)
+            {
+                cursor = response.ServerCursorTicks;
+            }
+
+            await _practiceRepository.MarkAttemptsSyncedAsync(
+                request.Attempts.Select(a => a.Id), DateTimeOffset.UtcNow, cancellationToken);
+            count += request.Attempts.Count;
+
+            remainingSongs -= request.Songs.Count;
+            foreach (Song song in request.Songs)
+            {
+                await AcknowledgeAsync(_dbContext.Songs.Where(s => s.Id == song.Id), song.UpdatedAtUtc, cancellationToken);
+            }
+            if (request.UserSettings is UserSettings settings)
+            {
+                await AcknowledgeAsync(_dbContext.UserSettings.Where(s => s.UserId == localUserId), settings.UpdatedAtUtc, cancellationToken);
+            }
+            foreach (PracticeChange change in request.PracticeChanges)
+            {
+                if (change.Session is not null)
+                {
+                    await AcknowledgeAsync(_dbContext.PracticeSessions.Where(s => s.Id == change.Id), change.UpdatedAtUtc, cancellationToken);
+                }
+                else
+                {
+                    await AcknowledgeAsync(_dbContext.PracticePlans.Where(s => s.Id == change.Id), change.UpdatedAtUtc, cancellationToken);
+                }
+            }
+            foreach (Chord chord in request.CustomChords)
+            {
+                await AcknowledgeAsync(_dbContext.Chords.Where(c => c.Id == chord.Id), chord.UpdatedAtUtc, cancellationToken);
+            }
+            await _dbContext.DeletedSongs.Where(d => d.UserId == localUserId && request.DeletedSongIds.Contains(d.Id))
+                .ExecuteDeleteAsync(cancellationToken);
         }
+        while (request.Attempts.Count == SyncPushRequest.BATCH_SIZE || (request.Songs.Count > 0 && remainingSongs > 0) ||
+            request.CustomChords.Count == SyncPushRequest.BATCH_SIZE || request.PracticeChanges.Count == SyncPushRequest.BATCH_SIZE ||
+            request.DeletedSongIds.Count == SyncPushRequest.BATCH_SIZE);
 
-        var request = new SyncPushRequest
+        return (count, cursor);
+    }
+
+    private static Task<int> AcknowledgeAsync<T>(IQueryable<T> rows, DateTimeOffset version, CancellationToken cancellationToken)
+        where T : class =>
+        rows.Where(row => EF.Property<DateTimeOffset>(row, StorageShadowProperties.UpdatedAtUtc) == version)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(row => EF.Property<bool>(row, StorageShadowProperties.IsSynced), true)
+                .SetProperty(row => EF.Property<SyncState>(row, StorageShadowProperties.SyncState), SyncState.Synced),
+                cancellationToken);
+
+    private async Task<SyncPushRequest> ReadBatchAsync(Guid localUserId, CancellationToken cancellationToken)
+    {
+        const int LIMIT = SyncPushRequest.BATCH_SIZE;
+        SyncPushRequest request = new()
         {
-            Attempts = unsyncedAttempts,
-            Songs = unsyncedSongs,
-            UserSettings = pendingUserSettings,
-            CustomTunings = customTunings,
-            CustomChords = pendingCustomChords
+            Attempts = (await _practiceRepository.GetUnsyncedAttemptsAsync(localUserId, LIMIT, cancellationToken)).ToList(),
+            Songs = await _dbContext.Songs.AsNoTracking().Include(s => s.Files).Include(s => s.Sections)
+                .Where(s => s.UserId == localUserId && !EF.Property<bool>(s, StorageShadowProperties.IsSynced))
+                .OrderBy(s => s.Id).Take(1).ToListAsync(cancellationToken),
+            DeletedSongIds = await _dbContext.DeletedSongs.Where(d => d.UserId == localUserId)
+                .Select(d => d.Id).Take(LIMIT).ToListAsync(cancellationToken),
+            UserSettings = await _dbContext.UserSettings.AsNoTracking()
+                .FirstOrDefaultAsync(s => s.UserId == localUserId && !EF.Property<bool>(s, StorageShadowProperties.IsSynced), cancellationToken),
+            CustomChords = await _dbContext.Chords.AsNoTracking().Include(c => c.Shapes)
+                .Where(c => c.IsCustom && c.UserId == localUserId && !EF.Property<bool>(c, StorageShadowProperties.IsSynced))
+                .OrderBy(c => c.Id).Take(LIMIT).ToListAsync(cancellationToken),
+            PracticeChanges = await _dbContext.PracticeSessions.AsNoTracking()
+                .Where(s => s.UserId == localUserId && !EF.Property<bool>(s, StorageShadowProperties.IsSynced))
+                .OrderBy(s => s.Id).Take(LIMIT)
+                .Select(s => new PracticeChange(EF.Property<DateTimeOffset>(s, StorageShadowProperties.UpdatedAtUtc), s, null))
+                .ToListAsync(cancellationToken)
         };
 
-        await _syncClient!.PushAsync(request, accessToken, cancellationToken);
-
-        if (unsyncedAttempts.Count > 0)
+        request.PracticeChanges.AddRange(await _dbContext.PracticePlans.AsNoTracking()
+            .Where(s => s.UserId == localUserId && !EF.Property<bool>(s, StorageShadowProperties.IsSynced))
+            .OrderBy(s => s.Id).Take(LIMIT - request.PracticeChanges.Count)
+            .Select(s => new PracticeChange(EF.Property<DateTimeOffset>(s, StorageShadowProperties.UpdatedAtUtc), null, s))
+            .ToListAsync(cancellationToken));
+        if (request.UserSettings is not null)
         {
-            await _practiceRepository.MarkAttemptsSyncedAsync(
-                unsyncedAttempts.Select(a => a.Id),
-                DateTimeOffset.UtcNow,
-                cancellationToken);
+            request.CustomTunings = (await _settingsRepository.GetCustomTuningsAsync(localUserId, cancellationToken)).ToList();
+        }
+        foreach (Song song in request.Songs)
+        {
+            await TablatureFiles.PackAsync(song, cancellationToken);
         }
 
-        if (unsyncedSongs.Count > 0)
-        {
-            var songIds = unsyncedSongs.Select(s => s.Id).ToHashSet();
-            var trackedSongs = await _dbContext.Songs.Where(s => songIds.Contains(s.Id)).ToListAsync(cancellationToken);
-            foreach (var song in trackedSongs)
-            {
-                MarkEntitySynced(song);
-            }
-        }
-
-        if (pendingUserSettings is not null)
-        {
-            var trackedSettings = await _dbContext.UserSettings
-                .FirstOrDefaultAsync(s => s.UserId == localUserId, cancellationToken);
-            if (trackedSettings is not null)
-            {
-                MarkEntitySynced(trackedSettings);
-            }
-        }
-
-        if (pendingCustomChords.Count > 0)
-        {
-            var chordIds = pendingCustomChords.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
-            var trackedChords = await _dbContext.Chords.Where(c => chordIds.Contains(c.Id)).ToListAsync(cancellationToken);
-            foreach (var chord in trackedChords)
-            {
-                MarkEntitySynced(chord);
-            }
-        }
-
-        if (_dbContext.ChangeTracker.HasChanges())
-        {
-            await _dbContext.SaveChangesAsync(cancellationToken);
-        }
-
-        return unsyncedAttempts.Count;
+        return request;
     }
 
     private async Task<(int PulledAttemptsCount, int PulledSongsCount, long NewCursorTicks)> PullRemoteChangesAsync(
@@ -192,6 +206,8 @@ public sealed class SyncAgentService : ISyncAgentService
             await _chordCatalogRepository.UpsertCustomChordAsync(new Chord
             {
                 Id = chord.Id,
+                UserId = localUserId,
+                UpdatedAtUtc = chord.UpdatedAtUtc,
                 Symbol = chord.Symbol,
                 RussianName = chord.RussianName,
                 EnglishName = chord.EnglishName,
@@ -226,74 +242,51 @@ public sealed class SyncAgentService : ISyncAgentService
         var pulledSongsCount = 0;
         foreach (var song in pull.Songs)
         {
-            await _songRepository.UpsertSongAsync(new Song
+            if (await _dbContext.Songs.AsNoTracking().AnyAsync(s => s.Id == song.Id &&
+                    (s.UserId != localUserId || s.UpdatedAtUtc > song.UpdatedAtUtc), cancellationToken) ||
+                await _dbContext.DeletedSongs.AnyAsync(d => d.Id == song.Id, cancellationToken))
             {
-                Id = song.Id,
-                UserId = localUserId,
-                Title = song.Title,
-                Artist = song.Artist,
-                Genre = song.Genre,
-                CoverImagePath = song.CoverImagePath,
-                OriginalBpm = song.OriginalBpm,
-                CurrentPracticeBpm = song.CurrentPracticeBpm,
-                TuningId = song.TuningId,
-                CapoFret = song.CapoFret,
-                Difficulty = song.Difficulty,
-                Status = song.Status,
-                ChordSymbols = [.. song.ChordSymbols],
-                Notes = song.Notes,
-                ExternalUrl = song.ExternalUrl,
-                IsBuiltInDemo = song.IsBuiltInDemo,
-                CreatedAtUtc = song.CreatedAtUtc,
-                UpdatedAtUtc = song.UpdatedAtUtc,
-                Files = song.Files.Select(f => new SongFile
-                {
-                    Id = f.Id,
-                    SongId = song.Id,
-                    FileName = f.FileName,
-                    FileExtension = f.FileExtension,
-                    StoragePath = f.StoragePath,
-                    FileSizeBytes = f.FileSizeBytes,
-                    ContentHashSha256 = f.ContentHashSha256,
-                    DetectedTempoBpm = f.DetectedTempoBpm,
-                    DetectedTimeSignature = f.DetectedTimeSignature,
-                    TotalBars = f.TotalBars,
-                    TrackCount = f.TrackCount,
-                    ImportedAtUtc = f.ImportedAtUtc
-                }).ToList(),
-                Sections = song.Sections.Select(sec => new SongSection
-                {
-                    Id = sec.Id,
-                    SongId = song.Id,
-                    Name = sec.Name,
-                    Kind = sec.Kind,
-                    StartBar = sec.StartBar,
-                    EndBar = sec.EndBar,
-                    CurrentBpm = sec.CurrentBpm,
-                    TargetBpm = sec.TargetBpm,
-                    MasteryScore = sec.MasteryScore,
-                    ChordSymbols = [.. sec.ChordSymbols],
-                    LastPracticedAtUtc = sec.LastPracticedAtUtc
-                }).ToList()
-            }, cancellationToken);
+                continue;
+            }
 
-            var trackedSong = await _dbContext.Songs.FirstOrDefaultAsync(s => s.Id == song.Id, cancellationToken);
-            if (trackedSong is not null)
+            song.UserId = localUserId;
+            await TablatureFiles.RestoreAsync(song, cancellationToken);
+            Song merged = await _songRepository.MergeSongAsync(song, cancellationToken);
+            if (merged.UpdatedAtUtc == song.UpdatedAtUtc)
             {
-                MarkEntitySynced(trackedSong);
+                MarkEntitySynced(merged);
             }
             pulledSongsCount++;
         }
 
         foreach (var deletedSongId in pull.DeletedSongIds)
         {
-            await _songRepository.DeleteSongAsync(deletedSongId, cancellationToken);
+            await _songRepository.ApplyRemoteDeletionAsync(localUserId, deletedSongId, cancellationToken);
+        }
+
+        foreach (PracticeChange change in pull.PracticeChanges)
+        {
+            if (change.Session is PracticeSession session)
+            {
+                session.UserId = localUserId;
+                await MergePracticeAsync(_dbContext.PracticeSessions, session, change, cancellationToken);
+            }
+            else if (change.Plan is PracticePlan plan)
+            {
+                plan.UserId = localUserId;
+                await MergePracticeAsync(_dbContext.PracticePlans, plan, change, cancellationToken);
+            }
         }
 
         if (pull.UserSettings is not null)
         {
-            var localSettings = await _dbContext.UserSettings
+            UserSettings? localSettings = await _dbContext.UserSettings
                 .FirstOrDefaultAsync(s => s.UserId == localUserId, cancellationToken);
+
+            if (localSettings is not null)
+            {
+                await _dbContext.Entry(localSettings).ReloadAsync(cancellationToken);
+            }
 
             if (localSettings is null || pull.UserSettings.UpdatedAtUtc >= localSettings.UpdatedAtUtc)
             {
@@ -322,12 +315,9 @@ public sealed class SyncAgentService : ISyncAgentService
                 localSettings.PrioritizedChordIds = [.. pull.UserSettings.PrioritizedChordIds];
                 localSettings.UpdatedAtUtc = pull.UserSettings.UpdatedAtUtc;
 
-                if (pull.CustomTunings.Count > 0)
-                {
-                    _dbContext.Entry(localSettings)
-                        .Property<string?>(StorageShadowProperties.CustomTuningsJson)
-                        .CurrentValue = TuningJsonSerializer.SerializeTuningList(pull.CustomTunings);
-                }
+                _dbContext.Entry(localSettings)
+                    .Property<string?>(StorageShadowProperties.CustomTuningsJson)
+                    .CurrentValue = TuningJsonSerializer.SerializeTuningList(pull.CustomTunings);
 
                 MarkEntitySynced(localSettings);
             }
@@ -372,8 +362,18 @@ public sealed class SyncAgentService : ISyncAgentService
             }
         }
 
-        // Apply server SRS metadata for skills when total attempt counts match (without overwriting DeviceSettings!)
-        await MergeServerSrsFieldsAsync(localUserId, pull.Aggregates, cancellationToken);
+        foreach (TheorySkill completed in pull.Aggregates.TheorySkills.Where(skill => skill.Status == Core.Enums.TheoryTopicStatus.Completed))
+        {
+            TheorySkill? local = await _dbContext.TheorySkills.SingleOrDefaultAsync(
+                skill => skill.UserId == localUserId && skill.TheoryTopicId == completed.TheoryTopicId, cancellationToken);
+            if (local is not null)
+            {
+                local.Status = Core.Enums.TheoryTopicStatus.Completed;
+            }
+        }
+
+        User user = await _dbContext.Users.SingleAsync(u => u.Id == localUserId, cancellationToken);
+        user.LastSyncedAtUtc = DateTimeOffset.UtcNow;
 
         var newCursor = Math.Max(currentCursor, pull.CursorTicks);
         await SetLastPullCursorAsync(localUserId, deviceId, newCursor, cancellationToken);
@@ -386,26 +386,27 @@ public sealed class SyncAgentService : ISyncAgentService
         return (pulledAttemptsCount, pulledSongsCount, newCursor);
     }
 
-    private async Task MergeServerSrsFieldsAsync(
-        Guid localUserId,
-        SyncAggregatesSnapshot snapshot,
-        CancellationToken cancellationToken)
+    private async Task MergePracticeAsync<T>(
+        DbSet<T> rows, T incoming, PracticeChange change, CancellationToken cancellationToken) where T : class
     {
-        foreach (var serverChord in snapshot.ChordSkills)
+        T? current = await rows.FindAsync([change.Id], cancellationToken);
+        if (current is null)
         {
-            var local = await _dbContext.ChordSkills
-                .FirstOrDefaultAsync(s => s.UserId == localUserId && s.ChordId == serverChord.ChordId, cancellationToken);
-            if (local is not null && local.TotalAttempts == serverChord.TotalAttempts)
-            {
-                local.RepetitionStage = serverChord.RepetitionStage;
-                local.EaseFactor = serverChord.EaseFactor;
-                local.IntervalDays = serverChord.IntervalDays;
-                local.NextReviewAtUtc = serverChord.NextReviewAtUtc;
-                local.IsExcluded = serverChord.IsExcluded;
-                local.ManualPriority = serverChord.ManualPriority;
-                MarkEntitySynced(local);
-            }
+            current = incoming;
+            rows.Add(current);
         }
+        else
+        {
+            if (_dbContext.Entry(current).Property<Guid>("UserId").CurrentValue != _dbContext.Entry(incoming).Property<Guid>("UserId").CurrentValue ||
+                _dbContext.Entry(current).Property<DateTimeOffset>(StorageShadowProperties.UpdatedAtUtc).CurrentValue >= change.UpdatedAtUtc)
+            {
+                return;
+            }
+            _dbContext.Entry(current).CurrentValues.SetValues(incoming);
+        }
+
+        _dbContext.Entry(current).Property<DateTimeOffset>(StorageShadowProperties.UpdatedAtUtc).CurrentValue = change.UpdatedAtUtc;
+        MarkEntitySynced(current);
     }
 
     private async Task<long> GetLastPullCursorAsync(

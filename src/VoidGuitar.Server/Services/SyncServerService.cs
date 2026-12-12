@@ -20,6 +20,39 @@ public sealed class SyncServerService
         _dbContext = dbContext ?? throw new ArgumentNullException(nameof(dbContext));
     }
 
+    private async Task LockAccountAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        if (_dbContext.Database.IsNpgsql())
+        {
+            await _dbContext.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({userId.ToString()}, 0))", cancellationToken);
+        }
+
+        if (!await _dbContext.Accounts.AnyAsync(account => account.Id == userId, cancellationToken))
+        {
+            throw new InvalidDataException("Account does not exist.");
+        }
+    }
+
+    public async Task DeleteAccountAsync(Guid userId, CancellationToken cancellationToken)
+    {
+        await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await LockAccountAsync(userId, cancellationToken);
+        await _dbContext.Songs.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.DeletedSongs.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.CustomChords.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.PracticeAttempts.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.PracticeRecords.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.ChordSkills.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.ChordTransitionSkills.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.TheorySkills.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.ExerciseProgresses.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.SongProgresses.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.UserSettings.Where(row => row.UserId == userId).ExecuteDeleteAsync(cancellationToken);
+        await _dbContext.Accounts.Where(account => account.Id == userId).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
     public async Task<SyncPushResponse> PushAsync(
         Guid userId,
         SyncPushRequest request,
@@ -35,7 +68,24 @@ public sealed class SyncServerService
 
         try
         {
-            var nextTick = await ComputeNextTickAsync(userId, cancellationToken);
+            await LockAccountAsync(userId, cancellationToken);
+            long previousCursor = await GetMaxTickAsync(userId, cancellationToken);
+            long nextTick = previousCursor + 1;
+            foreach (PracticeChange change in request.PracticeChanges.DistinctBy(c => (c.Id, c.Kind)))
+            {
+                PracticeRecord? record = await _dbContext.PracticeRecords.FindAsync([userId, change.Id, change.Kind], cancellationToken);
+                if (record is null)
+                {
+                    record = new PracticeRecord { UserId = userId, Id = change.Id, Kind = change.Kind };
+                    _dbContext.PracticeRecords.Add(record);
+                }
+                if (record.UpdatedAtUtc <= change.UpdatedAtUtc)
+                {
+                    record.UpdatedAtUtc = change.UpdatedAtUtc;
+                    record.Payload = StorageJsonOptions.Serialize(change);
+                    record.ServerSyncTicks = nextTick++;
+                }
+            }
             var maxAssignedTick = nextTick - 1;
             var now = DateTimeOffset.UtcNow;
 
@@ -59,7 +109,11 @@ public sealed class SyncServerService
 
             await _dbContext.SaveChangesAsync(cancellationToken);
 
-            var aggregates = await RecalculateAggregatesAsync(userId, cancellationToken);
+            if (acceptedAttempts > 0 || upsertedSongs > 0)
+            {
+                await RecalculateAggregatesAsync(userId, request, cancellationToken);
+            }
+            SyncAggregatesSnapshot aggregates = await LoadAggregatesSnapshotAsync(userId, cancellationToken);
 
             if (ownedTransaction is not null)
             {
@@ -72,6 +126,7 @@ public sealed class SyncServerService
                 DuplicateAttemptsIgnoredCount = duplicateAttempts,
                 UpsertedSongsCount = upsertedSongs,
                 UserSettingsUpdated = settingsUpdated,
+                PreviousCursorTicks = previousCursor,
                 ServerCursorTicks = maxAssignedTick,
                 Aggregates = aggregates
             };
@@ -98,6 +153,14 @@ public sealed class SyncServerService
         long sinceCursorTicks,
         CancellationToken cancellationToken = default)
     {
+        // Keep all delta queries on the same snapshot so another push cannot advance a partial pull.
+        await using IDbContextTransaction transaction = await _dbContext.Database.BeginTransactionAsync(
+            _dbContext.Database.IsNpgsql() ? System.Data.IsolationLevel.RepeatableRead : System.Data.IsolationLevel.Serializable,
+            cancellationToken);
+        List<PracticeRecord> records = await _dbContext.PracticeRecords.AsNoTracking()
+            .Where(record => record.UserId == userId && record.ServerSyncTicks > sinceCursorTicks)
+            .ToListAsync(cancellationToken);
+
         var attemptsWithTicks = await _dbContext.PracticeAttempts
             .AsNoTracking()
             .Where(a => a.UserId == userId &&
@@ -164,7 +227,8 @@ public sealed class SyncServerService
 
         var aggregates = await LoadAggregatesSnapshotAsync(userId, cancellationToken);
 
-        var newCursor = sinceCursorTicks;
+        await transaction.CommitAsync(cancellationToken);
+        long newCursor = records.Count == 0 ? sinceCursorTicks : records.Max(row => row.ServerSyncTicks);
         if (attemptsWithTicks.Count > 0)
         {
             newCursor = Math.Max(newCursor, attemptsWithTicks.Max(x => x.Tick));
@@ -189,6 +253,8 @@ public sealed class SyncServerService
         return new SyncPullResponse
         {
             CursorTicks = newCursor,
+            PracticeChanges = records.Select(row => System.Text.Json.JsonSerializer.Deserialize<PracticeChange>(
+                row.Payload, StorageJsonOptions.Default)!).ToList(),
             Attempts = attempts,
             Songs = songs,
             DeletedSongIds = deletedSongs.Select(d => d.SongId).Distinct().ToList(),
@@ -199,7 +265,7 @@ public sealed class SyncServerService
         };
     }
 
-    private async Task<long> ComputeNextTickAsync(Guid userId, CancellationToken cancellationToken)
+    private async Task<long> GetMaxTickAsync(Guid userId, CancellationToken cancellationToken)
     {
         var maxAttemptsTick = await _dbContext.PracticeAttempts
             .Where(a => a.UserId == userId)
@@ -230,7 +296,9 @@ public sealed class SyncServerService
             Math.Max(maxAttemptsTick, maxSongsTick),
             Math.Max(maxDeletedTick, Math.Max(maxSettingsTick, maxChordsTick)));
 
-        return Math.Max(DateTimeOffset.UtcNow.UtcTicks, maxExisting + 1);
+        long maxPractice = await _dbContext.PracticeRecords.Where(record => record.UserId == userId)
+            .MaxAsync(record => (long?)record.ServerSyncTicks, cancellationToken) ?? 0L;
+        return Math.Max(maxPractice, maxExisting);
     }
 
     private async Task<(int Accepted, int Duplicates, long NextTick)> UpsertAttemptsAsync(
@@ -260,6 +328,11 @@ public sealed class SyncServerService
             .ToList();
 
         var ids = deduplicated.Select(a => a.Id).ToList();
+        if (await _dbContext.PracticeAttempts.AnyAsync(a => a.UserId != userId && ids.Contains(a.Id), cancellationToken))
+        {
+            throw new InvalidDataException("Attempt identifier belongs to another account.");
+        }
+
         var existingIds = (await _dbContext.PracticeAttempts
                 .AsNoTracking()
                 .Where(a => ids.Contains(a.Id))
@@ -331,7 +404,16 @@ public sealed class SyncServerService
                 .Include(s => s.Sections)
                 .FirstOrDefaultAsync(s => s.Id == songId, cancellationToken);
 
-            if (existing is not null && existing.UserId != userId)
+            List<Guid> fileIds = song.Files.Select(file => file.Id).ToList();
+            List<Guid> sectionIds = song.Sections.Select(section => section.Id).ToList();
+            if ((existing is not null && existing.UserId != userId) ||
+                await _dbContext.SongFiles.AnyAsync(f => f.SongId != songId && fileIds.Contains(f.Id), cancellationToken) ||
+                await _dbContext.SongSections.AnyAsync(s => s.SongId != songId && sectionIds.Contains(s.Id), cancellationToken))
+            {
+                throw new InvalidDataException("Conflicting song or child identifier.");
+            }
+
+            if (await _dbContext.DeletedSongs.AnyAsync(d => d.UserId == userId && d.SongId == songId, cancellationToken))
             {
                 continue;
             }
@@ -365,6 +447,7 @@ public sealed class SyncServerService
                         FileName = f.FileName,
                         FileExtension = f.FileExtension,
                         StoragePath = f.StoragePath,
+                        Content = f.Content,
                         FileSizeBytes = f.FileSizeBytes,
                         ContentHashSha256 = f.ContentHashSha256,
                         DetectedTempoBpm = f.DetectedTempoBpm,
@@ -426,6 +509,11 @@ public sealed class SyncServerService
             if (existing is not null)
             {
                 _dbContext.Songs.Remove(existing);
+            }
+
+            if (await _dbContext.DeletedSongs.AnyAsync(row => row.UserId == userId && row.SongId == deletedId, cancellationToken))
+            {
+                continue;
             }
 
             _dbContext.DeletedSongs.Add(new ServerDeletedSong
@@ -557,13 +645,22 @@ public sealed class SyncServerService
         return (true, nextTick);
     }
 
-    private async Task<SyncAggregatesSnapshot> RecalculateAggregatesAsync(
+    private async Task RecalculateAggregatesAsync(
         Guid userId,
+        SyncPushRequest request,
         CancellationToken cancellationToken)
     {
-        var attempts = (await _dbContext.PracticeAttempts
+        string?[] chords = request.Attempts.Select(a => a.TargetChordId).OfType<string>().Distinct().ToArray();
+        string?[] fromChords = request.Attempts.Select(a => a.FromChordId).OfType<string>().Distinct().ToArray();
+        string?[] topics = request.Attempts.Select(a => a.TheoryTopicId).OfType<string>().Distinct().ToArray();
+        string?[] exercises = request.Attempts.Select(a => a.ExerciseId).OfType<string>().Distinct().ToArray();
+        Guid[] songs = request.Attempts.Select(a => a.SongId).OfType<Guid>().Concat(request.Songs.Select(s => s.Id)).Distinct().ToArray();
+
+        List<PracticeAttempt> attempts = (await _dbContext.PracticeAttempts
                 .AsNoTracking()
-                .Where(a => a.UserId == userId)
+                .Where(a => a.UserId == userId && (chords.Contains(a.TargetChordId) ||
+                    fromChords.Contains(a.FromChordId) || topics.Contains(a.TheoryTopicId) ||
+                    exercises.Contains(a.ExerciseId) || (a.SongId.HasValue && songs.Contains(a.SongId.Value))))
                 .ToListAsync(cancellationToken))
             .OrderBy(a => a.CreatedAtUtc)
             .ThenBy(a => a.Id)
@@ -577,22 +674,13 @@ public sealed class SyncServerService
             .Where(s => s.UserId == userId)
             .ToDictionaryAsync(s => s.Id, s => s.OriginalBpm, cancellationToken);
 
-        var chordSkills = await RebuildChordSkillsAsync(userId, attempts, cancellationToken);
-        var transitionSkills = await RebuildTransitionSkillsAsync(userId, attempts, cancellationToken);
-        var theorySkills = await RebuildTheorySkillsAsync(userId, attempts, cancellationToken);
-        var exerciseProgresses = await RebuildExerciseProgressAsync(userId, attempts, exerciseStartBpms, cancellationToken);
-        var songProgresses = await RebuildSongProgressAsync(userId, attempts, songOriginalBpms, cancellationToken);
+        await RebuildChordSkillsAsync(userId, attempts.Where(a => chords.Contains(a.TargetChordId)).ToList(), cancellationToken);
+        await RebuildTransitionSkillsAsync(userId, attempts.Where(a => fromChords.Contains(a.FromChordId)).ToList(), cancellationToken);
+        await RebuildTheorySkillsAsync(userId, attempts.Where(a => topics.Contains(a.TheoryTopicId)).ToList(), cancellationToken);
+        await RebuildExerciseProgressAsync(userId, attempts.Where(a => exercises.Contains(a.ExerciseId)).ToList(), exerciseStartBpms, cancellationToken);
+        await RebuildSongProgressAsync(userId, attempts.Where(a => a.SongId.HasValue && songs.Contains(a.SongId.Value)).ToList(), songOriginalBpms, cancellationToken);
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-
-        return new SyncAggregatesSnapshot
-        {
-            ChordSkills = chordSkills,
-            ChordTransitionSkills = transitionSkills,
-            TheorySkills = theorySkills,
-            ExerciseProgresses = exerciseProgresses,
-            SongProgresses = songProgresses
-        };
     }
 
     private async Task<SyncAggregatesSnapshot> LoadAggregatesSnapshotAsync(
@@ -607,12 +695,13 @@ public sealed class SyncServerService
             SongProgresses = await _dbContext.SongProgresses.AsNoTracking().Where(p => p.UserId == userId).ToListAsync(cancellationToken)
         };
 
-    private async Task<List<ChordSkill>> RebuildChordSkillsAsync(
+    private async Task RebuildChordSkillsAsync(
         Guid userId,
         List<PracticeAttempt> attempts,
         CancellationToken cancellationToken)
     {
-        var existing = await _dbContext.ChordSkills.Where(s => s.UserId == userId).ToListAsync(cancellationToken);
+        string?[] ids = attempts.Select(a => a.TargetChordId).Distinct().ToArray();
+        List<ChordSkill> existing = await _dbContext.ChordSkills.Where(row => row.UserId == userId && ids.Contains(row.ChordId)).ToListAsync(cancellationToken);
         var map = existing.ToDictionary(s => s.ChordId, StringComparer.Ordinal);
         foreach (var row in map.Values)
         {
@@ -647,15 +736,15 @@ public sealed class SyncServerService
             }
         }
 
-        return map.Values.OrderBy(s => s.ChordId).ToList();
     }
 
-    private async Task<List<ChordTransitionSkill>> RebuildTransitionSkillsAsync(
+    private async Task RebuildTransitionSkillsAsync(
         Guid userId,
         List<PracticeAttempt> attempts,
         CancellationToken cancellationToken)
     {
-        var existing = await _dbContext.ChordTransitionSkills.Where(t => t.UserId == userId).ToListAsync(cancellationToken);
+        string?[] ids = attempts.Select(a => a.FromChordId).Distinct().ToArray();
+        List<ChordTransitionSkill> existing = await _dbContext.ChordTransitionSkills.Where(row => row.UserId == userId && ids.Contains(row.FromChordId)).ToListAsync(cancellationToken);
         var map = existing.ToDictionary(t => (t.FromChordId, t.ToChordId));
         var timesMap = new Dictionary<(string FromChordId, string ToChordId), List<int>>();
 
@@ -704,15 +793,15 @@ public sealed class SyncServerService
             }
         }
 
-        return map.Values.OrderBy(t => t.FromChordId).ThenBy(t => t.ToChordId).ToList();
     }
 
-    private async Task<List<TheorySkill>> RebuildTheorySkillsAsync(
+    private async Task RebuildTheorySkillsAsync(
         Guid userId,
         List<PracticeAttempt> attempts,
         CancellationToken cancellationToken)
     {
-        var existing = await _dbContext.TheorySkills.Where(s => s.UserId == userId).ToListAsync(cancellationToken);
+        string?[] ids = attempts.Select(a => a.TheoryTopicId).Distinct().ToArray();
+        List<TheorySkill> existing = await _dbContext.TheorySkills.Where(row => row.UserId == userId && ids.Contains(row.TheoryTopicId)).ToListAsync(cancellationToken);
         var map = existing.ToDictionary(s => s.TheoryTopicId, StringComparer.Ordinal);
         foreach (var row in map.Values)
         {
@@ -740,23 +829,23 @@ public sealed class SyncServerService
 
         foreach (var row in existing)
         {
-            if (row.TotalAttempts == 0 && row.Status != TheoryTopicStatus.Skipped)
+            if (row.TotalAttempts == 0 && row.Status is not (TheoryTopicStatus.Skipped or TheoryTopicStatus.Completed))
             {
                 _dbContext.TheorySkills.Remove(row);
                 map.Remove(row.TheoryTopicId);
             }
         }
 
-        return map.Values.OrderBy(s => s.TheoryTopicId).ToList();
     }
 
-    private async Task<List<ExerciseProgress>> RebuildExerciseProgressAsync(
+    private async Task RebuildExerciseProgressAsync(
         Guid userId,
         List<PracticeAttempt> attempts,
         IReadOnlyDictionary<string, int> exerciseStartBpms,
         CancellationToken cancellationToken)
     {
-        var existing = await _dbContext.ExerciseProgresses.Where(p => p.UserId == userId).ToListAsync(cancellationToken);
+        string?[] ids = attempts.Select(a => a.ExerciseId).Distinct().ToArray();
+        List<ExerciseProgress> existing = await _dbContext.ExerciseProgresses.Where(row => row.UserId == userId && ids.Contains(row.ExerciseId)).ToListAsync(cancellationToken);
         var map = existing.ToDictionary(p => p.ExerciseId, StringComparer.Ordinal);
         foreach (var row in map.Values)
         {
@@ -799,16 +888,16 @@ public sealed class SyncServerService
             }
         }
 
-        return map.Values.OrderBy(p => p.ExerciseId).ToList();
     }
 
-    private async Task<List<SongProgress>> RebuildSongProgressAsync(
+    private async Task RebuildSongProgressAsync(
         Guid userId,
         List<PracticeAttempt> attempts,
         IReadOnlyDictionary<Guid, int> songOriginalBpms,
         CancellationToken cancellationToken)
     {
-        var existing = await _dbContext.SongProgresses.Where(p => p.UserId == userId).ToListAsync(cancellationToken);
+        Guid?[] ids = attempts.Select(a => a.SongId).Distinct().ToArray();
+        List<SongProgress> existing = await _dbContext.SongProgresses.Where(row => row.UserId == userId && ids.Contains(row.SongId)).ToListAsync(cancellationToken);
         var map = existing.ToDictionary(p => p.SongId);
         foreach (var row in map.Values)
         {
@@ -844,7 +933,6 @@ public sealed class SyncServerService
             }
         }
 
-        return map.Values.OrderBy(p => p.SongId).ToList();
     }
 
     private void SyncFiles(Song existing, List<SongFile> incoming)
@@ -866,6 +954,7 @@ public sealed class SyncServerService
                     FileName = file.FileName,
                     FileExtension = file.FileExtension,
                     StoragePath = file.StoragePath,
+                    Content = file.Content,
                     FileSizeBytes = file.FileSizeBytes,
                     ContentHashSha256 = file.ContentHashSha256,
                     DetectedTempoBpm = file.DetectedTempoBpm,
@@ -882,6 +971,7 @@ public sealed class SyncServerService
                 current.FileName = file.FileName;
                 current.FileExtension = file.FileExtension;
                 current.StoragePath = file.StoragePath;
+                current.Content = file.Content ?? current.Content;
                 current.FileSizeBytes = file.FileSizeBytes;
                 current.ContentHashSha256 = file.ContentHashSha256;
                 current.DetectedTempoBpm = file.DetectedTempoBpm;

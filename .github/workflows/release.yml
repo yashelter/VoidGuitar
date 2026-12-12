@@ -98,6 +98,29 @@ jobs:
           if (!$compiler) { throw 'Inno Setup compiler was not found.' }
           & $compiler "/DAppVersion=$env:RELEASE_VERSION" "/DTagName=$env:RELEASE_TAG" installer/VoidGuitar.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Sign and verify Windows installer
+        shell: pwsh
+        env:
+          PFX: ${{ secrets.WINDOWS_SIGNING_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_SIGNING_PASSWORD }}
+        run: |
+          if (!$env:PFX -and !$env:PFX_PASSWORD) {
+            Write-Warning 'No Authenticode certificate configured.'
+            return
+          }
+          if (!$env:PFX -or !$env:PFX_PASSWORD) { throw 'Incomplete signing credentials.' }
+          $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
+          $cert = [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+            [Convert]::FromBase64String($env:PFX), $env:PFX_PASSWORD, $flags)
+          try {
+            $installer = Get-Item "artifacts/VoidGuitarSetup-$env:RELEASE_TAG-win-x64.exe"
+            Set-AuthenticodeSignature -FilePath $installer.FullName -Certificate $cert -HashAlgorithm SHA256 -TimestampServer http://timestamp.digicert.com
+            if ((Get-AuthenticodeSignature -FilePath $installer.FullName).Status -ne 'Valid') {
+              throw 'Invalid installer signature.'
+            }
+          } finally {
+            $cert.Dispose()
+          }
       - uses: actions/upload-artifact@v6
         with:
           name: windows-installer

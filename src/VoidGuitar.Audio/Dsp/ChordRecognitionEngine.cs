@@ -432,7 +432,7 @@ public sealed class ChordRecognitionEngine
             _ringBuffer.AsSpan(0, _ringWriteIndex).CopyTo(_linearBuffer.AsSpan(tailCount, _ringWriteIndex));
         }
 
-        ChordRecognitionResult eval = EvaluateWindow(_linearBuffer.AsSpan(0, _ringBuffer.Length), sampleRate, target, mode);
+        ChordRecognitionResult eval = EvaluateWindow(_linearBuffer.AsSpan(_ringBuffer.Length - _samplesFilled), sampleRate, target, mode);
         if (eval.Status == ChordRecognitionStatus.NoSignal)
         {
             _sustainGuardEngaged = false;
@@ -530,7 +530,9 @@ public sealed class ChordRecognitionEngine
             {
                 if ((target.ForbiddenPitchClassMask & (1 << pc)) != 0)
                 {
-                    forbiddenPenalty += normalizedChroma[pc] * 0.25f;
+                    // Adjacent bins leak into several pitch classes on short FFT windows.
+                    const float LEAKAGE_FLOOR = 0.18f;
+                    forbiddenPenalty = Math.Max(forbiddenPenalty, (normalizedChroma[pc] - LEAKAGE_FLOOR) * 0.25f);
                 }
             }
         }

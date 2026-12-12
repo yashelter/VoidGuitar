@@ -63,6 +63,7 @@ public sealed class TunerUiController : IAsyncDisposable
         new("dadgad", "DADGAD (D A D G A D)", "DADGAD", GuitarTunerTuning.Dadgad)
     ];
 
+    private readonly UiDataAccessService _dataAccess;
     private readonly IAudioInputService? _inputService;
     private readonly IAudioOutputService? _outputService;
     private readonly MetronomeUiController? _metronomeController;
@@ -92,7 +93,8 @@ public sealed class TunerUiController : IAsyncDisposable
     {
         ArgumentNullException.ThrowIfNull(services);
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _inputService = services.GetService<IAudioInputService>();
+        _dataAccess = services.GetService<UiDataAccessService>() ?? new UiDataAccessService(services);
+        _inputService = services.GetService<AudioInputCoordinator>()?.CreateChannel(tuner: true) ?? services.GetService<IAudioInputService>();
         _outputService = services.GetService<IAudioOutputService>();
         _metronomeController = services.GetService<MetronomeUiController>();
         _overlayState = overlayState ?? services.GetService<ShellOverlayState>();
@@ -108,6 +110,8 @@ public sealed class TunerUiController : IAsyncDisposable
     public bool IsChromaticMode => _isChromaticMode;
     public int? LockedStringNumber => _tunerEngine.LockedStringNumber;
     public IReadOnlySet<int> TunedStrings => _tunedStrings;
+    private const int REQUIRED_STABLE_READINGS = 2;
+    public int TuningProgress => Math.Min(100, _inTuneStreakCount * 100 / REQUIRED_STABLE_READINGS);
     public bool AllStringsTuned => _tunedStrings.Count == 6;
     public bool EnableConfirmationChime { get; set; } = true;
 
@@ -131,6 +135,11 @@ public sealed class TunerUiController : IAsyncDisposable
             var hz = _tunerEngine.Tuning.StringFrequenciesHzLowToHigh[i];
             var (_, noteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(hz);
             var pitchClass = noteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+            if (stringNumber == 1 && pitchClass == "E")
+            {
+                pitchClass = "e";
+            }
+
             slots[i] = new TunerStringSlot(stringNumber, $"{stringNumber}{pitchClass}", noteName, hz);
         }
 
@@ -197,7 +206,7 @@ public sealed class TunerUiController : IAsyncDisposable
                 deviceSettings.NoiseGateMarginDb,
                 deviceSettings.OnsetSensitivity,
                 deviceSettings.ConfidenceThreshold,
-                useMetronomeBlanking: !deviceSettings.UseHeadphoneMode);
+                useMetronomeBlanking: !deviceSettings.UseHeadphoneMode, measuredLatencyMs: deviceSettings.MeasuredLatencyMs);
             _tunerEngine.MinimumPitchConfidence = Math.Clamp((float)deviceSettings.ConfidenceThreshold, 0.40f, 0.95f);
 
             _liveSession.Mode = AudioAnalysisMode.TunerOnly;
@@ -352,7 +361,7 @@ public sealed class TunerUiController : IAsyncDisposable
         try
         {
             var customTunings = await _settingsRepository.GetCustomTuningsAsync(
-                StorageDefaults.DefaultLocalUserId,
+                await _dataAccess.EnsureInitializedAsync(cancellationToken),
                 cancellationToken);
 
             _presets.Clear();
@@ -401,7 +410,7 @@ public sealed class TunerUiController : IAsyncDisposable
         if (_settingsRepository is not null)
         {
             await _settingsRepository.SaveCustomTuningAsync(
-                StorageDefaults.DefaultLocalUserId,
+                await _dataAccess.EnsureInitializedAsync(cancellationToken),
                 tuning,
                 cancellationToken);
         }
@@ -423,7 +432,7 @@ public sealed class TunerUiController : IAsyncDisposable
         try
         {
             return await _settingsRepository.GetDeviceSettingsAsync(
-                StorageDefaults.DefaultLocalUserId,
+                await _dataAccess.EnsureInitializedAsync(cancellationToken),
                 cancellationToken: cancellationToken);
         }
         catch (OperationCanceledException)
@@ -714,7 +723,7 @@ public sealed class TunerUiController : IAsyncDisposable
                         _inTuneStreakCount = 1;
                     }
 
-                    if (_inTuneStreakCount >= 2)
+                    if (_inTuneStreakCount >= REQUIRED_STABLE_READINGS)
                     {
                         MarkStringTuned(stringReading.TargetStringNumber);
                     }

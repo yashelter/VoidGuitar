@@ -10,6 +10,35 @@ namespace VoidGuitar.Storage.Tests;
 public class PracticeRepositoryTests
 {
     [Fact]
+    public async Task RecalculateAggregatesAsync_PreservesLegacyLessonCompletionWithoutCoverageAsync()
+    {
+        await using SqliteInMemoryTestFixture fixture = new();
+        await using VoidGuitarDbContext db = await fixture.CreateInitializedDbContextAsync();
+        PracticeRepository repository = new(db);
+        Guid userId = StorageDefaults.DefaultLocalUserId;
+        TheorySkill skill = new()
+        {
+            UserId = userId,
+            TheoryTopicId = "theory-stage-2",
+            Status = TheoryTopicStatus.Completed
+        };
+        db.TheorySkills.Add(skill);
+        db.PracticeAttempts.Add(new PracticeAttempt
+        {
+            UserId = userId,
+            TheoryTopicId = skill.TheoryTopicId,
+            ModuleType = PracticeModuleType.Theory,
+            Outcome = AttemptOutcome.Correct
+        });
+        await db.SaveChangesAsync();
+
+        await repository.RecalculateAggregatesAsync(userId);
+
+        Assert.Equal(TheoryTopicStatus.Completed, skill.Status);
+        Assert.NotNull(skill.NextReviewAtUtc);
+    }
+
+    [Fact]
     public async Task RecordAttemptAsync_ShouldBeIdempotentForDuplicateAttemptId()
     {
         await using var fixture = new SqliteInMemoryTestFixture();
@@ -394,7 +423,7 @@ public class PracticeRepositoryTests
                 CreatedAtUtc = baseTime.AddMinutes(2).AddSeconds(10)
             },
 
-            // Theory attempts: 4 correct -> 0.80 mastery + >= 3 correct => Completed
+            // Theory attempts: repeated successes without topic coverage do not complete the lesson
             new()
             {
                 Id = Guid.NewGuid(),
@@ -555,7 +584,7 @@ public class PracticeRepositoryTests
         Assert.Equal(820.0, incTransitions[("Am", "C")].MedianTransitionTimeMs, 6);
         Assert.Equal(1150.0, incTransitions[("C", "Am")].MedianTransitionTimeMs, 6);
         Assert.Equal(2, incTransitions[("Am", "C")].AudioVerifiedAttempts);
-        Assert.Equal(TheoryTopicStatus.Completed, incTheory["theory-stage-2"].Status);
+        Assert.Equal(TheoryTopicStatus.InProgress, incTheory["theory-stage-2"].Status);
         Assert.Equal(1, incExercises["ex-finger-chromatic-1234"].ConsecutiveCleanRuns);
         Assert.Equal(65, incExercises["ex-finger-chromatic-1234"].BestCleanBpm);
         Assert.Equal(SongLearningStatus.CanPlayOriginalTempo, incSongs[song.Id].Status);
@@ -590,6 +619,9 @@ public class PracticeRepositoryTests
         {
             var expected = incChords[chordId];
             var actual = recChords[chordId];
+            Assert.NotNull(actual.NextReviewAtUtc);
+            Assert.Equal(expected.RepetitionStage, actual.RepetitionStage);
+            Assert.Equal(expected.NextReviewAtUtc, actual.NextReviewAtUtc);
             Assert.Equal(expected.SymbolKnowledge, actual.SymbolKnowledge, 9);
             Assert.Equal(expected.RussianNameKnowledge, actual.RussianNameKnowledge, 9);
             Assert.Equal(expected.ShapeRecognition, actual.ShapeRecognition, 9);
@@ -612,6 +644,9 @@ public class PracticeRepositoryTests
             var actual = recTransitions[pair];
             Assert.Equal(expected.TotalAttempts, actual.TotalAttempts);
             Assert.Equal(expected.SuccessfulAttempts, actual.SuccessfulAttempts);
+            Assert.NotNull(actual.NextReviewAtUtc);
+            Assert.Equal(expected.RepetitionStage, actual.RepetitionStage);
+            Assert.Equal(expected.NextReviewAtUtc, actual.NextReviewAtUtc);
             Assert.Equal(expected.AudioVerifiedAttempts, actual.AudioVerifiedAttempts);
             Assert.Equal(expected.MedianTransitionTimeMs, actual.MedianTransitionTimeMs, 9);
             Assert.Equal(expected.BestTransitionTimeMs, actual.BestTransitionTimeMs, 9);
@@ -624,6 +659,9 @@ public class PracticeRepositoryTests
         Assert.Equal(TheoryTopicStatus.Skipped, recTheory["theory-stage-9"].Status);
         var expStage2 = incTheory["theory-stage-2"];
         var actStage2 = recTheory["theory-stage-2"];
+        Assert.NotNull(actStage2.NextReviewAtUtc);
+        Assert.Equal(expStage2.RepetitionStage, actStage2.RepetitionStage);
+        Assert.Equal(expStage2.NextReviewAtUtc, actStage2.NextReviewAtUtc);
         Assert.Equal(expStage2.Status, actStage2.Status);
         Assert.Equal(expStage2.MasteryScore, actStage2.MasteryScore, 9);
         Assert.Equal(expStage2.TotalAttempts, actStage2.TotalAttempts);

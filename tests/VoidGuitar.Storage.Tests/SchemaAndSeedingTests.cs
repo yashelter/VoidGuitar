@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
 using VoidGuitar.Core.Catalogs;
 using VoidGuitar.Core.Entities;
 using VoidGuitar.Core.Enums;
@@ -39,7 +41,7 @@ public class SchemaAndSeedingTests
         ];
 
         Assert.Equal(18, expectedEntities.Length);
-        Assert.Equal(18, entityTypes.Count);
+        Assert.Equal(19, entityTypes.Count);
         foreach (var expected in expectedEntities)
         {
             Assert.Contains(expected, entityTypes);
@@ -91,7 +93,7 @@ public class SchemaAndSeedingTests
             var userSettings = await db2.UserSettings.ToListAsync();
             var deviceSettings = await db2.DeviceSettings.ToListAsync();
 
-            Assert.Equal(25, chords.Count);
+            Assert.Equal(35, chords.Count);
             Assert.Equal(DefaultChordCatalog.All.Sum(c => c.Shapes.Count), chords.Sum(c => c.Shapes.Count));
             Assert.Equal(9, topics.Count);
             Assert.Equal(15, exercises.Count);
@@ -241,7 +243,8 @@ public class SchemaAndSeedingTests
 
         await using (var db = fixture.CreateDbContext())
         {
-            await db.Database.EnsureCreatedAsync();
+            await db.GetService<IMigrator>().MigrateAsync("20261211000000_Baseline");
+            await db.Database.ExecuteSqlRawAsync("DROP TABLE __EFMigrationsHistory");
             db.Users.Add(new User
             {
                 Id = customUserId,
@@ -259,7 +262,7 @@ public class SchemaAndSeedingTests
             var device = await db.DeviceSettings.SingleAsync();
             Assert.Equal(customUserId, settings.UserId);
             Assert.Equal(customUserId, device.UserId);
-            Assert.Equal(25, await db.Chords.CountAsync());
+            Assert.Equal(35, await db.Chords.CountAsync());
         }
     }
 }

@@ -100,6 +100,31 @@ export function downloadBase64File(fileName, mimeType, base64) {
 }
 
 let desktopShortcutHandler = null;
+let dialogObserver;
+let currentDialog;
+const returnFocus = new WeakMap();
+
+function visibleDialogs() {
+    return [...document.querySelectorAll('.vg-overlay-backdrop')].filter(el =>
+        el.getClientRects().length && getComputedStyle(el).visibility !== 'hidden');
+}
+
+function focusable(dialog) {
+    return [...dialog.querySelectorAll('button, a[href], input, select, textarea, [tabindex]')]
+        .filter(el => el.tabIndex >= 0 && !el.disabled && el.getClientRects().length);
+}
+
+function syncDialogFocus() {
+    const next = visibleDialogs().at(-1);
+    if (next === currentDialog) return;
+    if (currentDialog && !currentDialog.isConnected) {
+        returnFocus.get(currentDialog)?.focus();
+    }
+    currentDialog = next;
+    if (!next || next.contains(document.activeElement)) return;
+    returnFocus.set(next, document.activeElement);
+    focusable(next)[0]?.focus();
+}
 
 function isEditableElement(target) {
     if (!target || !(target instanceof Element)) {
@@ -132,7 +157,20 @@ function clickVisibleShortcut(selector) {
 export function registerDesktopShortcuts() {
     unregisterDesktopShortcuts();
 
+    dialogObserver = new MutationObserver(syncDialogFocus);
+    dialogObserver.observe(document.body, { childList: true, subtree: true });
+    syncDialogFocus();
     desktopShortcutHandler = (event) => {
+        if (event.code === 'Tab' && currentDialog) {
+            const items = focusable(currentDialog);
+            if (!items.length) return;
+            const index = items.indexOf(document.activeElement);
+            if (index < 0 || (event.shiftKey ? index === 0 : index === items.length - 1)) {
+                event.preventDefault();
+                items.at(event.shiftKey ? -1 : 0).focus();
+            }
+            return;
+        }
         if (event.defaultPrevented || event.repeat || event.ctrlKey || event.metaKey || event.altKey) {
             return;
         }
@@ -145,13 +183,35 @@ export function registerDesktopShortcuts() {
             return;
         }
 
-        const hasOpenDialog = Boolean(document.querySelector('.vg-overlay-backdrop'));
+        const hasOpenDialog = visibleDialogs().length > 0;
+        if (!hasOpenDialog && event.key === '?') {
+            event.preventDefault();
+            window.alert('1–4 — выбрать ответ\n← / → — листать урок\nПробел — пауза\nH — подсказка, S — пропуск, R — повтор\nT — тюнер, M — метроном, Esc — закрыть');
+            return;
+        }
+        if (!hasOpenDialog && /^[1-4]$/.test(event.key)) {
+            const choices = [...document.querySelectorAll('.vg-choice-btn, .vg-theory-choice-btn')]
+                .filter(el => el.getClientRects().length && !el.disabled);
+            const choice = choices[Number(event.key) - 1];
+            if (choice) {
+                event.preventDefault();
+                choice.click();
+            }
+            return;
+        }
+        if (!hasOpenDialog && ['ArrowLeft', 'ArrowRight'].includes(event.code)) {
+            const direction = event.code === 'ArrowLeft' ? 'previous' : 'next';
+            if (clickVisibleShortcut('[data-slide="' + direction + '"]')) event.preventDefault();
+            return;
+        }
 
         switch (event.code) {
             case 'Escape':
                 if (hasOpenDialog) {
-                    if (clickVisibleShortcut('.vg-overlay-backdrop .vg-close-btn')) {
+                    const close = visibleDialogs().at(-1)?.querySelector('.vg-close-btn, .vg-tuner-close, [aria-label="Закрыть"]');
+                    if (close) {
                         event.preventDefault();
+                        close.click();
                     }
                 }
                 break;
@@ -201,6 +261,8 @@ export function registerDesktopShortcuts() {
 }
 
 export function unregisterDesktopShortcuts() {
+    dialogObserver?.disconnect();
+    currentDialog = null;
     if (desktopShortcutHandler) {
         window.removeEventListener('keydown', desktopShortcutHandler);
         desktopShortcutHandler = null;
