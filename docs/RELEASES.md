@@ -4,7 +4,13 @@
 
 ## Публикация
 
-После отправки изменений в GitHub отправьте тег новой версии:
+Для выпуска только Android из проверенного коммита в main запустите workflow с новым тегом. После проверки подписи APK команда gh в workflow создаст тег и релиз с одним вложением.
+
+```powershell
+gh workflow run release.yml --ref main -f tag=v1.1.0 -f android_only=true
+```
+
+Для совместного выпуска Windows и Android после отправки изменений в GitHub отправьте тег новой версии:
 
 ```powershell
 git tag v1.0.1

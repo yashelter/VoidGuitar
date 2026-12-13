@@ -7,6 +7,10 @@ on:
     types: [published]
   workflow_dispatch:
     inputs:
+      android_only:
+        description: "Выпустить только Android из выбранной ветки с новым тегом"
+        type: boolean
+        default: false
       tag:
         description: "Тег релиза (например, v1.0.1)"
         required: true
@@ -51,6 +55,7 @@ jobs:
           echo "version_code=$code" >> "$GITHUB_OUTPUT"
 
   build-windows:
+    if: ${{ !inputs.android_only }}
     needs: resolve-version
     runs-on: windows-latest
     env:
@@ -141,7 +146,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.resolve-version.outputs.tag }}
+          ref: ${{ inputs.android_only && github.sha || needs.resolve-version.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -196,6 +201,31 @@ jobs:
           name: android-apk
           path: artifacts/VoidGuitar-*-android.apk
           if-no-files-found: error
+
+  publish-android:
+    if: inputs.android_only
+    needs: [resolve-version, build-android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: android-apk
+          path: downloaded
+      - name: Publish signed Android APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --silent 2>/dev/null; then
+            echo "::error::Android-only releases require a new version."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "VoidGuitar $RELEASE_TAG · Android" --generate-notes downloaded/*.apk
 
   publish-release:
     needs: [resolve-version, build-windows, build-android]
