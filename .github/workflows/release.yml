@@ -62,7 +62,7 @@ jobs:
       RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
       RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve-version.outputs.tag }}
           persist-credentials: false
@@ -144,7 +144,7 @@ jobs:
       ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
       ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           ref: ${{ inputs.android_only && github.sha || needs.resolve-version.outputs.tag }}
           persist-credentials: false
