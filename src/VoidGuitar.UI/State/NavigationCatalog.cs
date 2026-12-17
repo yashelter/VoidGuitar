@@ -20,15 +20,16 @@ public static class NavigationCatalog
 {
     public static IReadOnlyList<NavigationItem> All { get; } =
     [
-        new("/", "", "Главная", "Главная", "home", true, true),
-        new("/chords", "chords", "Аккорды", "Аккорды", "chords", false, true),
-        new("/theory", "theory", "Ноты и теория", "Ноты", "theory", false, true),
-        new("/transitions", "transitions", "Переходы", "Переходы", "transitions", false, true),
+        new("/", "", "Сегодня", "Сегодня", "home", true, true),
+        new("/practice", "practice", "Практика", "Практика", "guitar", false, true),
+        new("/chords", "chords", "Аккорды", "Аккорды", "chords", false, false),
+        new("/theory", "theory", "Ноты и теория", "Ноты", "theory", false, false),
+        new("/transitions", "transitions", "Переходы", "Переходы", "transitions", false, false),
         new("/songs", "songs", "Мои песни", "Песни", "songs", false, true),
         new("/exercises", "exercises", "Упражнения", "Упражнения", "exercises", false, false),
-        new("/stats", "stats", "Статистика", "Статистика", "stats", false, false),
+        new("/stats", "stats", "Прогресс", "Прогресс", "stats", false, true),
         new("/settings", "settings", "Настройки", "Настройки", "settings", false, false),
-        new("/prototype", "prototype", "Прототип", "Прототип", "prototype", false, false, true)
+        new("/prototype", "prototype", "Диагностика", "Диагностика", "prototype", false, false, true)
     ];
 
     public static IReadOnlyList<NavigationItem> PrimarySections { get; } =

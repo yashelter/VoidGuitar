@@ -29,7 +29,7 @@
                     class="vg-tab-btn @(_activeTab == ChordsTab.Catalog ? "is-active" : null)"
                     aria-selected="@(_activeTab == ChordsTab.Catalog)"
                     @onclick="() => SwitchTabAsync(ChordsTab.Catalog)">
-                Справочник (@_allChords.Count)
+                Каталог
             </button>
         </div>
 
@@ -142,7 +142,7 @@
                             <h2 class="vg-chord-symbol vg-hero-token">@chord.Symbol</h2>
                             <span class="vg-ellipsis vg-card-muted">@chord.RussianName</span>
                         </div>
-                        <span class="vg-badge vg-mono">Сл. @chord.Difficulty/5</span>
+                        <span class="vg-badge vg-mono">Уровень @chord.Difficulty/5</span>
                     </div>
 
                     <div class="vg-nowrap-scroll vg-chip-group">
@@ -155,7 +155,7 @@
                                 <button type="button"
                                         class="vg-chip vg-chip-sm @(_selectedShapeIndex == idx ? "is-selected" : null)"
                                         @onclick="() => _selectedShapeIndex = idx">
-                                    Вар.@(idx + 1) (@(sh.IsBarre ? "Баррэ" : "Откр."))
+                                    Вариант @(idx + 1) (@(sh.IsBarre ? "Баррэ" : "Откр."))
                                 </button>
                             }
                         }

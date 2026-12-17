@@ -21,7 +21,7 @@
         <div class="vg-badge-group" style="flex-wrap: nowrap; overflow-x: auto; align-items: center;">
             <button type="button"
                     class="vg-btn vg-btn-compact @(_showConfigPanel ? "vg-btn-primary" : null)"
-                    @onclick="() => _showConfigPanel = !_showConfigPanel">
+                    @onclick="() => { _reviewTransition = false; _showConfigPanel = true; }">
                 Настроить @(_engine is not null ? $"· {GetModeLabel(_engine.Mode)}" : string.Empty)
             </button>
             @if (_engine is not null)
@@ -49,12 +49,14 @@
             <div class="vg-overlay-backdrop" @onclick="() => _showConfigPanel = false">
                 <section class="vg-dialog" role="dialog" aria-modal="true" aria-label="Параметры тренировки переходов" @onclick:stopPropagation="true">
                     <header class="vg-dialog-header">
-                        <h2 class="vg-dialog-title">Режим и параметры</h2>
+                        <h2 class="vg-dialog-title">@(_reviewTransition ? "Как проверять игру?" : "Что тренируем?")</h2>
                         <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="() => _showConfigPanel = false">
                             <UiIcon Name="close" Size="20" />
                         </button>
                     </header>
 
+                    @if (!_reviewTransition)
+                    {
                     <div class="vg-chip-group" role="tablist" aria-label="Режим переходов">
                         @foreach (var mode in s_modes)
                         {
@@ -129,14 +131,22 @@
                         </div>
                     }
 
+                    <button type="button" class="vg-btn vg-btn-primary" @onclick="() => _reviewTransition = true">Далее</button>
+                    }
+                    else
+                    {
+                    <button type="button" class="vg-btn vg-btn-ghost" @onclick="() => _reviewTransition = false">
+                        <UiIcon Name="chevron-left" Size="18" /> Изменить задание
+                    </button>
                     @if (_selectedMode == TransitionTrainerMode.MetronomePaced)
                     {
                         <div class="vg-metronome-config-row">
                             <div class="vg-field">
-                                <span class="vg-field-label">Начальный темп (BPM)</span>
+                                <span class="vg-field-label">Начальный темп, уд/мин</span>
                                 <div class="vg-btn-row">
                                     <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(-5)">-5</button>
-                                    <strong class="vg-mono vg-bpm-badge">@_configuredBpm BPM</strong>
+                                    <input type="number" inputmode="numeric" min="30" max="220" class="vg-input vg-bpm-badge"
+                                           aria-label="Темп в ударах в минуту" @bind:get="_configuredBpm" @bind:set="(int bpm) => AdjustConfiguredBpm(bpm - _configuredBpm)" />
                                     <button type="button" class="vg-chip" @onclick="() => AdjustConfiguredBpm(5)">+5</button>
                                 </div>
                             </div>
@@ -169,12 +179,12 @@
                                 <button type="button"
                                         class="vg-chip @(_verificationMode == CoreVerificationMode.Fast ? "is-selected" : null)"
                                         @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Fast)">
-                                    Fast (быстрая)
+                                    Быстрая
                                 </button>
                                 <button type="button"
                                         class="vg-chip @(_verificationMode == CoreVerificationMode.Strict ? "is-selected" : null)"
                                         @onclick="() => SetVerificationModeAsync(CoreVerificationMode.Strict)">
-                                    Strict (строгая)
+                                    Строгая
                                 </button>
                             </div>
                         </div>
@@ -207,6 +217,7 @@
                         <UiIcon Name="play" Size="18" />
                         <span>Применить и начать</span>
                     </button>
+                    }
                 </section>
             </div>
         }
@@ -572,6 +583,7 @@
     private int _pendingSuggestedBpm;
 
     private bool _isLoading = true;
+    private bool _reviewTransition;
     private bool _showConfigPanel;
     private bool _showHelpModal;
     private bool _isPaused;

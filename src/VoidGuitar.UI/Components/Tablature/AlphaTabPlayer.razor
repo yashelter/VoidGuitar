@@ -78,9 +78,16 @@
 
         <div class="vg-at-subcontrols">
             <div class="vg-at-control-group">
-                <span class="vg-card-muted">Скорость: <strong class="vg-mono">@($"{(int)Math.Round(_speed * 100)}%")</strong></span>
-                <div class="vg-chip-group">
-                    <button type="button" class="vg-chip" @onclick="() => SetSpeedAsync(_speed - 0.1)">-10%</button>
+                <span class="vg-card-muted">Скорость, %</span>
+                <div class="vg-speed-step">
+                    <button type="button" class="vg-btn" aria-label="Замедлить на 10 процентов" @onclick="() => SetSpeedAsync(_speed - 0.1)">−</button>
+                    <input type="number" class="vg-input" inputmode="numeric" min="25" max="150" aria-label="Скорость в процентах"
+                           @bind:get="(int)Math.Round(_speed * 100)" @bind:set="(int percent) => SetSpeedAsync(percent / 100.0)" />
+                    <button type="button" class="vg-btn" aria-label="Ускорить на 10 процентов" @onclick="() => SetSpeedAsync(_speed + 0.1)">+</button>
+                </div>
+                <details>
+                    <summary>Выбрать скорость</summary>
+                    <div class="vg-chip-group">
                     @foreach (var preset in SpeedPresets)
                     {
                         var isSelected = Math.Abs(_speed - preset) < 0.01;
@@ -90,8 +97,8 @@
                             @($"{(int)Math.Round(preset * 100)}%")
                         </button>
                     }
-                    <button type="button" class="vg-chip" @onclick="() => SetSpeedAsync(_speed + 0.1)">+10%</button>
-                </div>
+                    </div>
+                </details>
             </div>
 
             <details class="vg-at-control-group">

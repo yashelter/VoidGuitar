@@ -22,16 +22,15 @@
     }
     else
     {
-        @* 1. Calm Hero Card: "Тренировка на сегодня" *@
         <section class="vg-card vg-workout-shell">
             <div class="vg-compact-bar">
                 <div class="vg-home-hero-head">
-                    <h2 class="vg-card-title">Тренировка на сегодня</h2>
+                    <h2 class="vg-card-title">Сегодня</h2>
                     <span class="vg-home-meta vg-mono">
                         Аккорды @_learnedChordsCount/@_allChords.Count · Теория @_completedTheoryCount/@DefaultTheoryCatalog.All.Count · @FormatTotalDuration(_totalPracticeSeconds)
                         @if (_dueSrsReviewsCount > 0)
                         {
-                            <span class="vg-home-srs-due"> · SRS: @_dueSrsReviewsCount</span>
+                            <span class="vg-home-srs-due"> · Повторить: @_dueSrsReviewsCount</span>
                         }
                     </span>
                 </div>
@@ -457,45 +456,64 @@
             }
             else
             {
-                @* Plan Duration Selector & Preview *@
-                <div class="vg-workout-controls">
-                    <div class="vg-home-duration-pills" role="group" aria-label="Длительность тренировки">
-                        @foreach (var mins in DurationPresets)
-                        {
-                            <button type="button"
-                                    class="vg-home-dur-btn @(_selectedDurationMinutes == mins ? "is-selected" : null)"
-                                    @onclick="() => GenerateWorkoutPlanAsync(mins)">
-                                @mins мин
-                            </button>
-                        }
-                    </div>
-
-                    <div class="vg-custom-minutes">
-                        <input id="vg-custom-mins"
-                               type="number"
-                               min="5"
-                               max="120"
-                               aria-label="Своё время (мин)"
-                               class="vg-mins-input vg-mono"
-                               @bind="_customMinutes" />
-                        <button type="button" class="vg-btn vg-btn-compact" @onclick="() => GenerateWorkoutPlanAsync(Math.Clamp(_customMinutes, 5, 120))">
-                            ОК
-                        </button>
-                    </div>
-                </div>
-
                 @if (_activePlan is not null)
                 {
-                    <div class="vg-list vg-scroll-y">
-                        @foreach (var b in _activePlan.Blocks.OrderBy(x => x.OrderIndex))
+                    PracticePlan displayedPlan = _previewPlan ?? _activePlan;
+                    @if (!_editingDuration)
+                    {
+                        <div class="vg-day">
+                            <strong>Тренировка дня</strong>
+                            <b>@_selectedDurationMinutes мин</b>
+                            <button type="button" class="vg-btn" @onclick="StartWorkoutRunnerAsync">
+                                <UiIcon Name="play" Size="18" />
+                                @(_activePlan.Status == PracticePlanStatus.InProgress ? "Продолжить" : "Начать")
+                            </button>
+                        </div>
+                        <div class="vg-compact-bar">
+                            <h3 class="vg-plan-heading">План занятия</h3>
+                            <button type="button" class="vg-btn vg-btn-ghost" @onclick="() => { _customMinutes = _selectedDurationMinutes; _editingDuration = true; }">Изменить</button>
+                        </div>
+                    }
+                    else if (_previewPlan is null)
+                    {
+                        <h3>Сколько у вас времени?</h3>
+                        <div class="vg-home-duration-pills">
+                            @foreach (int minutes in DurationPresets)
+                            {
+                                <button type="button" class="vg-home-dur-btn @(_customMinutes == minutes ? "is-selected" : null)" @onclick="() => _customMinutes = minutes">@minutes мин</button>
+                            }
+                        </div>
+                        <div class="vg-custom-minutes">
+                            <button type="button" class="vg-btn" aria-label="Уменьшить" @onclick="() => _customMinutes = Math.Max(5, _customMinutes - 1)">−</button>
+                            <input type="number" inputmode="numeric" min="5" max="120" aria-label="Минуты" class="vg-mins-input" @bind="_customMinutes" />
+                            <button type="button" class="vg-btn" aria-label="Увеличить" @onclick="() => _customMinutes = Math.Min(120, _customMinutes + 1)">+</button>
+                        </div>
+                        <button type="button" class="vg-btn vg-btn-primary" @onclick="PreviewWorkout">Посмотреть план</button>
+                        <button type="button" class="vg-btn" @onclick="() => _editingDuration = false">Отмена</button>
+                    }
+                    else
+                    {
+                        <h3>Новый план · @_customMinutes мин</h3>
+                        <div class="vg-compact-bar">
+                            <button type="button" class="vg-btn" @onclick="() => _previewPlan = null">Назад</button>
+                            <button type="button" class="vg-btn" @onclick="PreviewWorkout">Пересобрать</button>
+                            <button type="button" class="vg-btn vg-btn-primary" @onclick="() => GenerateWorkoutPlanAsync(_customMinutes)">Сохранить</button>
+                        </div>
+                    }
+
+                    <div class="vg-list vg-day-list" hidden="@(_editingDuration && _previewPlan is null)">
+                        @foreach (PracticePlanBlock b in displayedPlan.Blocks.OrderBy(x => x.OrderIndex))
                         {
                             <div class="vg-list-row vg-plan-row @(b.IsCompleted ? "is-completed" : b.IsSkipped ? "is-skipped" : null)">
                                 <div class="vg-plan-row-info">
                                     <div class="vg-plan-row-title">
-                                        <span class="vg-plan-step-num vg-mono">@b.OrderIndex</span>
-                                        <strong>@b.Title</strong>
+                                        <span class="vg-plan-step-num"><UiIcon Name="@(b.ModuleType.ToString().ToLowerInvariant())" Size="21" /></span>
+                                        <strong>@GetModuleLabel(b.ModuleType)</strong>
                                     </div>
-                                    <p class="vg-card-muted">@b.Description</p>
+                                    <details class="vg-plan-description">
+                                        <summary>@(b.Title.Contains(':') ? b.Title[(b.Title.IndexOf(':') + 1)..].Trim() : b.Title)</summary>
+                                        <p class="vg-card-muted">@b.Description</p>
+                                    </details>
                                 </div>
                                 <div class="vg-plan-row-meta">
                                     <span class="vg-plan-mins vg-mono">@b.DurationMinutes мин</span>
@@ -511,71 +529,11 @@
                             </div>
                         }
                     </div>
-
-                    <div class="vg-home-cta-row">
-                        <button type="button" class="vg-btn vg-btn-primary vg-home-start-cta" @onclick="StartWorkoutRunnerAsync">
-                            <UiIcon Name="play" Size="18" />
-                            <span>@(_activePlan.Status == PracticePlanStatus.InProgress ? "Продолжить тренировку" : "Начать тренировку")</span>
-                        </button>
-                        <button type="button" class="vg-btn vg-btn-ghost" @onclick="() => GenerateWorkoutPlanAsync(_selectedDurationMinutes)">
-                            Пересобрать
-                        </button>
-                    </div>
                 }
             }
         </section>
 
-        @if (!_workoutRunnerActive)
-        {
-            <section class="vg-home-quick-section" aria-label="Быстрый старт">
-                <div class="vg-quick-grid">
-                    <a class="vg-quick-tile" href="theory">
-                        <UiIcon Name="theory" Size="20" />
-                        <div class="vg-quick-tile-text">
-                            <strong>Уроки нот</strong>
-                            <span>Гриф и нотный стан</span>
-                        </div>
-                    </a>
-                    <a class="vg-quick-tile" href="chords">
-                        <UiIcon Name="chords" Size="20" />
-                        <div class="vg-quick-tile-text">
-                            <strong>Аккорды</strong>
-                            <span>Схемы и тренажёр</span>
-                        </div>
-                    </a>
-                    <a class="vg-quick-tile" href="transitions">
-                        <UiIcon Name="transitions" Size="20" />
-                        <div class="vg-quick-tile-text">
-                            <strong>Переходы</strong>
-                            <span>Смена и темп</span>
-                        </div>
-                    </a>
-                    <button type="button"
-                            class="vg-quick-tile vg-home-tuner-pill"
-                            title="Открыть тюнер"
-                            aria-label="Открыть тюнер"
-                            @onclick="() => Overlay?.OpenTuner()">
-                        <UiIcon Name="tuner" Size="20" />
-                        <div class="vg-quick-tile-text">
-                            <strong>Тюнер</strong>
-                            <span>Настройка гитары</span>
-                        </div>
-                    </button>
-                </div>
 
-                <div class="vg-home-secondary-links">
-                    <a class="vg-home-sec-link" href="songs">
-                        <UiIcon Name="songs" Size="16" />
-                        <span>Песни</span>
-                    </a>
-                    <span aria-hidden="true">·</span>
-                    <a class="vg-home-sec-link" href="exercises">
-                        <UiIcon Name="exercises" Size="16" />
-                        <span>Упражнения</span>
-                    </a>
-                </div>
-            </section>
-        }
     }
 
     @if (_showHelpModal)
@@ -753,16 +711,17 @@
         _dueSrsReviewsCount = dueChords + dueTransitions + dueTheory;
     }
 
-    private async Task GenerateWorkoutPlanAsync(int minutes, bool persistPlan = true)
-    {
-        var clamped = Math.Clamp(minutes, 5, 120);
-        _selectedDurationMinutes = clamped;
-        _customMinutes = clamped;
-        _workoutSummary = null;
-        _workoutRunnerActive = false;
-        _workoutNotice = null;
+    private bool _editingDuration;
+    private PracticePlan? _previewPlan;
 
-        _activePlan = _workoutGenerator.GeneratePlan(new DailyWorkoutRequest
+    private void PreviewWorkout()
+    {
+        _customMinutes = Math.Clamp(_customMinutes, 5, 120);
+        _previewPlan = CreateWorkout(_customMinutes);
+    }
+
+    private PracticePlan CreateWorkout(int clamped) =>
+        _workoutGenerator.GeneratePlan(new DailyWorkoutRequest
         {
             UserId = _userId,
             TotalMinutes = clamped,
@@ -775,6 +734,19 @@
             ExerciseProgresses = _exerciseProgresses,
             Songs = _songs
         });
+
+    private async Task GenerateWorkoutPlanAsync(int minutes, bool persistPlan = true)
+    {
+        var clamped = Math.Clamp(minutes, 5, 120);
+        _selectedDurationMinutes = clamped;
+        _customMinutes = clamped;
+        _workoutSummary = null;
+        _workoutRunnerActive = false;
+        _workoutNotice = null;
+
+        _activePlan = _previewPlan ?? CreateWorkout(clamped);
+        _previewPlan = null;
+        _editingDuration = false;
 
         if (persistPlan)
         {

@@ -1,0 +1,146 @@
+.vg-progress-heading { margin: 0; font-size: clamp(28px,8vw,34px); letter-spacing: -1px; }
+.vg-speed-step { display: grid; grid-template-columns: 48px minmax(0,1fr) 48px; gap: 8px; align-items: center; }
+.vg-speed-step .vg-input { text-align: center; padding: 8px; }
+.vg-speed-step button { font-size: 22px; }
+.vg-back { display: grid; place-items: center; min-width: 44px; height: 44px; color: var(--vg-text); }
+.vg-week { flex: none; }
+.vg-shell .vg-at-viewport-shell { background: #faf9ff; color: #211a35; }
+.vg-shell .vg-at-viewport .at-cursor-beat { background-color: #6544c6; }
+.vg-shell .vg-page .vg-active-days { display: flex; justify-content: space-around; align-items: flex-end; gap: 4px; }
+.vg-shell .vg-page .vg-active-days span { flex: 1; text-align: center; font-size: 13px; color: var(--vg-text-muted); }
+.vg-shell .vg-page .vg-active-days i { display: block; width: 65%; margin: 6px auto; border-radius: 6px; background: var(--vg-accent); }
+@media (max-width: 767px) {
+    .vg-shell .vg-app-updates { flex-flow: row wrap; }
+    .vg-shell .vg-settings-tab-panel .vg-app-updates { max-height: none; margin: 0; }
+    .vg-shell .vg-page .vg-ex-cats-scroll .vg-chip { flex: none; white-space: nowrap; }
+    .vg-shell .vg-page .vg-slide { animation: none; }
+    .vg-shell .vg-dialog-header { flex-wrap: wrap; }
+    .vg-shell .vg-dialog-title { word-break: normal; overflow-wrap: normal; }
+    .vg-shell .vg-segmented-btn { flex-direction: column; font-size: 13px; padding: 8px 4px; white-space: nowrap; }
+    .vg-shell .vg-settings-page .vg-compact-bar .vg-tabs { display: grid; grid-template-columns: repeat(2,1fr); }
+    .vg-shell .vg-page .vg-compact-bar .vg-tabs .vg-tab-btn { min-width: 0; }
+    .vg-shell .vg-page .vg-compact-bar .vg-tabs { flex-basis: 100%; }
+    .vg-shell .vg-stats-page > .vg-compact-bar .vg-toolbar-items { margin-left: auto; }
+    .vg-shell .vg-page .vg-stats-tab-body { display: flex; flex-direction: column; gap: 16px; }
+    .vg-shell .vg-page .vg-stats-tab-body > * { flex: none; }
+    .vg-shell .vg-settings-section-head { flex-wrap: wrap; }
+    .vg-shell .vg-settings-section-head > .vg-btn { width: 100%; }
+    .vg-shell .vg-page .vg-day .vg-btn { min-width: 120px; }
+    .vg-shell .vg-page .vg-player-hud { flex-direction: column; white-space: normal; gap: 10px; align-items: stretch; }
+    .vg-shell .vg-page .vg-player-hud-title { flex-wrap: wrap; overflow-wrap: anywhere; }
+    .vg-shell .vg-player-hud-title strong { width: 100%; font-size: 19px; }
+    .vg-shell .vg-player-stage .vg-at-viewport-shell { order: -1; max-height: 36dvh; overflow: auto; }
+    .vg-shell .vg-player-stage .vg-at-header { flex-direction: column; align-items: flex-start; }
+    .vg-shell .vg-player-stage .vg-at-controls { min-width: 0; }
+    .vg-shell .vg-page .vg-settings-tabs { min-width: 0; }
+    .vg-shell .vg-page.vg-settings-page > .vg-compact-bar, .vg-shell .vg-page .vg-exercises-top-bar > .vg-compact-bar { flex-wrap: nowrap; }
+    .vg-shell .vg-page.vg-settings-page .vg-compact-bar .vg-tabs { flex: 1 1 auto; }
+    .vg-shell .vg-page .vg-exercises-top-bar .vg-ex-cats-scroll { flex: 1 1 auto; min-width: 0; }
+    .vg-shell .vg-page .vg-compact-bar > .vg-help-btn { flex: 0 0 44px; }
+    .vg-shell .vg-page .vg-song-card .vg-status-select { min-width: 0; min-height: 44px; width: 100%; }
+    .vg-shell .vg-page .vg-song-card-top { flex-wrap: wrap; width: 100%; }
+    .vg-shell .vg-page .vg-song-card-select > * { max-width: 100%; overflow-wrap: anywhere; }
+    .vg-shell .vg-song-card-actions { flex-wrap: wrap; }
+    .vg-shell .vg-song-card-actions .vg-btn { width: 100%; }
+    .vg-shell .vg-page .vg-empty-library { align-items: center; text-align: center; padding: 22px 10px; background: transparent; border: 0; }
+    .vg-shell .vg-empty-library .vg-btn-row { flex-direction: column; width: 100%; }
+    .vg-shell .vg-page .vg-at-controls > .vg-btn-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); }
+    .vg-shell .vg-page .vg-at-controls .vg-btn { padding-inline: 8px; }
+    .vg-shell .vg-at-controls summary { padding-block: 12px; }
+    .vg-shell .vg-page .vg-at-subcontrols { grid-template-columns: minmax(0,1fr); }
+    .vg-shell .vg-page .vg-player-hud-controls { flex-wrap: wrap; }
+    .vg-shell .vg-page .vg-at-seek { min-width: 0; }
+    .vg-shell .vg-page .vg-at-loop-row { flex-wrap: wrap; }
+    .vg-shell .vg-dialog-header .vg-dialog-title { font-size: 18px; }
+    .vg-shell .vg-page { gap: 14px; padding-block: 4px 12px; }
+    .vg-shell .vg-topbar-section { font-size: clamp(15px,4.7vw,19px); font-weight: 650; letter-spacing: -.5px; }
+    .vg-shell .vg-compact-bar { flex-wrap: wrap; height: auto; }
+    .vg-shell .vg-compact-bar > * { min-width: 0; max-width: 100%; }
+    .vg-shell .vg-compact-bar :is(.vg-tabs,.vg-tabs-compact), .vg-shell .vg-theory-topbar .vg-tabs-compact {
+        display: flex;
+        flex: 1 0 100%;
+        flex-wrap: wrap;
+        padding: 4px;
+        gap: 4px;
+        border: 0;
+        border-radius: 18px;
+        background: var(--vg-surface-subtle);
+    }
+    .vg-shell .vg-page .vg-compact-bar :is(.vg-tabs,.vg-tabs-compact) [role=tab], .vg-shell .vg-theory-topbar [role=tab] {
+        flex: 1 1 auto;
+        padding: 4px 8px;
+        min-height: 44px;
+        font-size: 14px;
+        font-weight: 600;
+        border-radius: 15px;
+        border: 0;
+    }
+    .vg-shell .vg-page .vg-compact-bar [role=tab].is-active, .vg-shell .vg-theory-topbar [role=tab].is-active {
+        background: var(--vg-surface);
+        color: var(--vg-accent-text);
+    }
+    .vg-shell .vg-content .vg-card { min-width: 0; overflow-wrap: anywhere; }
+    .vg-shell .vg-page .vg-card-muted { font: 400 14px/1.5 var(--vg-font-sans); }
+    .vg-shell .vg-page .vg-card-title { font-weight: 650; line-height: 1.25; }
+    .vg-shell .vg-page .vg-home-hero-head .vg-card-title { font-weight: 700; }
+    .vg-shell .vg-day-list .vg-plan-description summary { padding-bottom: 5px; }
+    .vg-shell .vg-runner-header { gap: 8px; }
+    .vg-shell .vg-runner-stage .vg-compact-bar > div:first-child { flex-basis: 100%; }
+    .vg-shell .vg-runner-stage .vg-compact-bar .vg-btn { flex: 1 1 auto; min-height: 44px; }
+    .vg-shell .vg-runner-stage .vg-runner-title { font-size: 21px; line-height: 1.25; }
+    .vg-shell .vg-page .vg-chords-top-actions, .vg-shell .vg-songs-top-actions { width: 100%; justify-content: space-between; }
+    .vg-shell .vg-chords-catalog-layout { overflow: visible; flex: none; }
+    .vg-shell .vg-chord-detail-card { background: transparent; padding: 0; overflow: visible; gap: 14px; }
+    .vg-shell .vg-chord-detail-card > * { flex: none; max-width: 100%; }
+    .vg-shell .vg-chord-detail-card .vg-chord-svg-wrap { min-height: 205px; margin-block: 6px; }
+    .vg-shell .vg-chord-svg-wrap svg { max-width: 100%; max-height: 245px; }
+    .vg-shell .vg-chord-detail-card .vg-btn-primary { flex: 1 0 100%; }
+    .vg-shell .vg-chord-detail-card .vg-chip-group { flex-wrap: wrap; }
+    .vg-shell .vg-page .vg-trainer-stage { grid-template-rows: auto auto; grid-template-columns: minmax(0,1fr); gap: 10px; }
+    .vg-shell .vg-trainer-prompt-card { align-items: center; padding: 16px; text-align: center; }
+    .vg-shell .vg-trainer-prompt-card .vg-hero-token { font-size: 46px; }
+    .vg-shell:has(.vg-action-bar) .vg-bottom-nav { display: none; }
+    .vg-shell .vg-page .vg-action-bar {
+        grid-auto-flow: row;
+        grid-template-columns: repeat(3,minmax(0,1fr));
+        gap: 6px;
+        border: none;
+        background: var(--vg-bg);
+        padding: 6px 0 calc(6px + env(safe-area-inset-bottom));
+    }
+    .vg-shell .vg-page .vg-action-btn { min-height: 48px; gap: 4px; font-size: 12px; font-weight: 600; border: 0; }
+    .vg-shell .vg-action-btn span { white-space: normal; overflow-wrap: normal; }
+    .vg-shell .vg-exercises-grid, .vg-shell .vg-player-metrics-grid { grid-template-columns: minmax(0,1fr); }
+    .vg-shell .vg-exercise-card-top { flex-wrap: wrap; }
+    .vg-shell .vg-exercise-card .vg-btn-primary, .vg-shell .vg-roadmap-item:not(.is-current) .vg-roadmap-cta {
+        background: var(--vg-accent-soft); color: var(--vg-accent-text); border: none;
+    }
+    .vg-shell .vg-roadmap-title { font-size: 18px; line-height: 1.3; }
+    .vg-shell .vg-roadmap-card .vg-btn-row { flex-wrap: wrap; }
+    .vg-shell .vg-page .vg-theory-lesson-card { padding: 8px 0; gap: 16px; line-height: 1.55; }
+    .vg-shell .vg-page .vg-kpi-grid { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 0; background: var(--vg-surface); border-radius: 22px; }
+    .vg-shell .vg-page .vg-kpi-card { background: transparent; border: none; padding: 14px; min-width: 0; }
+    .vg-shell .vg-kpi-card .vg-kpi-value { font: 650 24px/1.25 var(--vg-font-sans); }
+    .vg-shell .vg-stats-page .vg-pill-strip { flex-wrap: wrap; }
+    .vg-shell .vg-page .vg-settings-tab-panel > section { padding: 8px 0; background: transparent; border: none; }
+    .vg-shell .vg-settings-page .vg-card > .vg-compact-bar > button { width: 100%; }
+    .vg-shell .vg-page .vg-input { min-width: 0; max-width: 100%; min-height: 46px; }
+    .vg-shell .vg-page input[type=file] { max-width: 100%; }
+    .vg-shell .vg-dialog { max-width: 100%; overflow-wrap: anywhere; }
+    .vg-shell .vg-dialog.vg-tuner-dialog { width: 100%; gap: 14px; padding: 14px; }
+    .vg-shell .vg-tuner-dialog .vg-tuner-headstock-stage {
+        grid-template-columns: minmax(48px,1fr) minmax(0,2.4fr) minmax(48px,1fr);
+        min-height: 292px; gap: 4px;
+    }
+    .vg-shell .vg-tuner-headstock-stage .vg-tuner-peg-col { max-height: none; height: auto; gap: 6px; }
+    .vg-shell .vg-tuner-peg-col .vg-tuner-peg-wrap:is(.is-left,.is-right) { flex-direction: column; gap: 0; }
+    .vg-shell .vg-tuner-peg-wrap .vg-tuner-peg { width: 100%; min-height: 46px; padding-inline: 3px; border: none; background: var(--vg-surface-subtle); }
+    .vg-shell .vg-tuner-peg-wrap .vg-tuner-peg.is-locked { background: var(--vg-accent); color: var(--vg-accent-contrast); }
+    .vg-shell .vg-tuner-peg-wrap .vg-tuner-tone-btn { min-width: 44px; min-height: 44px; border: none; }
+    .vg-shell .vg-tuner-dialog .vg-tuner-header { gap: 8px; }
+    .vg-shell .vg-tuner-header .vg-tuner-preset-wrap { flex-basis: 100%; order: 2; }
+    .vg-shell .vg-tuner-header .vg-tuner-header-actions { flex-wrap: wrap; }
+    .vg-shell .vg-dialog.vg-metronome-dialog > .vg-btn-row:last-child { position: sticky; bottom: 0; padding-block: 8px; background: var(--vg-surface); }
+    .vg-shell .vg-page .vg-card :is(pre,code) { max-width: 100%; overflow-wrap: anywhere; white-space: pre-wrap; }
+    .vg-shell .vg-page .vg-card > * { min-width: 0; max-width: 100%; }
+}

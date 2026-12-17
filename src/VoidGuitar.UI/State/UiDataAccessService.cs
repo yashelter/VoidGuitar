@@ -130,6 +130,21 @@ public sealed class UiDataAccessService
             : [];
     }
 
+    public async Task<ChordTransitionSkill?> GetTransitionToReviewAsync(CancellationToken cancellationToken)
+    {
+        if (_chordRepo is null)
+        {
+            return null;
+        }
+
+        Guid userId = await EnsureInitializedAsync(cancellationToken);
+        IReadOnlyList<ChordTransitionSkill> skills = await _chordRepo.GetTransitionSkillsAsync(userId, cancellationToken);
+        return skills.Where(skill => skill.TotalAttempts > 0)
+            .OrderBy(skill => skill.SuccessRate)
+            .ThenBy(skill => skill.LastPracticedAtUtc)
+            .FirstOrDefault();
+    }
+
     public async Task UpsertChordSkillAsync(ChordSkill skill, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(skill);

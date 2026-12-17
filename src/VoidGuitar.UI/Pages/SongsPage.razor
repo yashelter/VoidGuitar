@@ -19,7 +19,10 @@
 @implements IAsyncDisposable
 
 <div class="vg-page vg-songs-page">
-    @* Compact 44px Top Bar *@
+    @if (_activeTab == SongsTab.Library)
+    {
+        <h1>Мои песни</h1>
+    }
     <div class="vg-compact-bar vg-songs-topbar">
         <div class="vg-tabs-compact" role="tablist" aria-label="Разделы песен">
             <button type="button"
@@ -27,7 +30,7 @@
                     class="vg-tab-compact @(_activeTab == SongsTab.Library ? "is-active" : null)"
                     aria-selected="@(_activeTab == SongsTab.Library)"
                     @onclick="() => _activeTab = SongsTab.Library">
-                Мои песни (@_songs.Count)
+                Все (@_songs.Count)
             </button>
             <button type="button"
                     role="tab"
@@ -63,10 +66,10 @@
             else
             {
                 <button type="button" class="vg-btn vg-btn-primary vg-compact-btn" @onclick="OpenNewSongForm">
-                    + Песня
+                    Добавить песню
                 </button>
                 <button type="button" class="vg-chip vg-compact-chip" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
-                    Демо Am–C–G–Em
+                    Открыть этюд
                 </button>
             }
         </div>
@@ -126,15 +129,16 @@
             @if (FilteredSongs.Count == 0)
             {
                 <div class="vg-empty-library">
+                    <UiIcon Name="songs" Size="40" />
                     <p class="vg-card-muted">
                         @(_songs.Count == 0
-                            ? "В библиотеке пока нет песен. Добавьте песню, загрузите .gp/.musicxml, импортируйте с Songsterr или откройте встроенный этюд."
+                            ? "Пока нет песен. Начните с учебного примера или добавьте свою песню."
                             : "Нет песен по текущему фильтру.")
                     </p>
                     @if (_songs.Count == 0)
                     {
                         <div class="vg-btn-row">
-                            <button type="button" class="vg-btn vg-btn-primary" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
+                            <button type="button" class="vg-btn" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
                                 Этюд Am–C–G–Em
                             </button>
                             <button type="button" class="vg-btn" @onclick="() => _activeTab = SongsTab.Songsterr">
@@ -241,7 +245,7 @@
                     {
                         <span class="vg-card-muted">· @selected.Artist</span>
                     }
-                    <span class="vg-badge vg-mono">@selected.CurrentPracticeBpm/@selected.OriginalBpm BPM</span>
+                    <span class="vg-badge vg-mono">@selected.CurrentPracticeBpm/@selected.OriginalBpm уд/мин</span>
                 </div>
 
                 <div class="vg-player-hud-controls">
@@ -262,10 +266,10 @@
                             class="vg-chip vg-compact-chip"
                             title="Записать чистый прогон"
                             @onclick="() => RecordSongPlaythroughAsync(selected, AttemptOutcome.Correct)">
-                        <UiIcon Name="check" Size="16" /> Прогон
+                        <UiIcon Name="check" Size="16" /> Сыграно
                     </button>
                     <button type="button" class="vg-chip vg-compact-chip" @onclick="() => OpenEditSongForm(selected)">
-                        Изм.
+                        Изменить
                     </button>
                 </div>
             </div>
@@ -287,7 +291,7 @@
                         <p class="vg-card-muted">
                             К этой песне ещё не прикреплён файл табулатуры (.gp3–.gp5/.gpx/.gp/.musicxml).
                         </p>
-                        <label class="vg-btn vg-btn-primary" style="cursor: pointer;">
+                        <label class="vg-btn" style="cursor: pointer;">
                             <span>Прикрепить табулатуру к песне</span>
                             <InputFile OnChange="AttachTabToSelectedSongAsync"
                                        accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex"
@@ -431,7 +435,14 @@
                 <button type="button" class="vg-close-btn" aria-label="Закрыть" @onclick="CloseSongForm"><UiIcon Name="close" Size="16" /></button>
             </div>
 
-            <div class="vg-import-dropzone">
+            @if (!_editingSongId.HasValue && _pendingFile is null)
+            {
+                <div class="vg-song-method">
+                    <button type="button" class="vg-chip @(!_importSong ? "is-selected" : null)" @onclick="() => _importSong = false">Вручную</button>
+                    <button type="button" class="vg-chip @(_importSong ? "is-selected" : null)" @onclick="() => _importSong = true">Из файла</button>
+                </div>
+            }
+            <div class="vg-import-dropzone" hidden="@(!_importSong && !_editingSongId.HasValue && _pendingFile is null)">
                 <div>
                     <strong>Импорт табулатуры (.gp3–.gp5 / .gpx / .gp / .musicxml)</strong>
                     <p class="vg-card-muted">Автоматически заполнит название, темп, строй и аккорды.</p>
@@ -477,7 +488,7 @@
 
                 <label class="vg-field">
                     <span>Жанр</span>
-                    <input type="text" class="vg-input" placeholder="Rock, Acoustic..." @bind="_formGenre" />
+                    <input type="text" class="vg-input" placeholder="Рок, акустика…" @bind="_formGenre" />
                 </label>
 
                 <label class="vg-field">
@@ -490,8 +501,12 @@
                     </select>
                 </label>
 
+            </div>
+            <details class="vg-extra">
+                <summary>Темп, строй и детали песни</summary>
+                <div class="vg-form-grid">
                 <label class="vg-field">
-                    <span>Оригинальный BPM</span>
+                    <span>Исходный темп, уд/мин</span>
                     <input type="number" min="20" max="260" class="vg-input vg-mono" @bind="_formOriginalBpm" />
                 </label>
 
@@ -534,7 +549,8 @@
                     <span>Заметки</span>
                     <input type="text" class="vg-input" placeholder="Бой, перебор..." @bind="_formNotes" />
                 </label>
-            </div>
+                </div>
+            </details>
 
             <div class="vg-btn-row">
                 <button type="button" class="vg-btn vg-btn-primary" disabled="@_isSaving" @onclick="SaveSongFormAsync">
@@ -850,6 +866,7 @@
     // Add / Edit Song form state
     private bool _showSongForm;
     private Guid? _editingSongId;
+    private bool _importSong;
     private string _formTitle = string.Empty;
     private string _formArtist = string.Empty;
     private string _formGenre = string.Empty;
@@ -1261,6 +1278,7 @@
 
     private void OpenNewSongForm()
     {
+        _importSong = false;
         _editingSongId = null;
         _formTitle = string.Empty;
         _formArtist = string.Empty;

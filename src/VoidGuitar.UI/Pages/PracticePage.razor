@@ -1,0 +1,52 @@
+@page "/practice"
+@using VoidGuitar.Core.Entities
+@inject UiDataAccessService DataAccess
+
+<div class="vg-page vg-practice-hub vg-scroll-y">
+    <h1>Практика</h1>
+    @if (_review is { } pair)
+    {
+        <a class="vg-session-link" href="@($"transitions?from={Uri.EscapeDataString(pair.FromChordId)}&to={Uri.EscapeDataString(pair.ToChordId)}")">
+            <span>Повторить переход</span>
+            <strong>@pair.FromChordId → @pair.ToChordId</strong>
+            <span>Успешно @pair.SuccessfulAttempts из @pair.TotalAttempts</span>
+        </a>
+        <a class="vg-skill" href="transitions">
+            <UiIcon Name="transitions" Size="24" />
+            <span><strong>Смена аккордов</strong><small>Пары и последовательности</small></span>
+            <UiIcon Name="chevron-right" Size="18" />
+        </a>
+    }
+    else
+    {
+        <a class="vg-session-link" href="transitions">
+            <UiIcon Name="transitions" Size="32" />
+            <strong>Смена аккордов</strong>
+            <span>Выбрать пару и темп →</span>
+        </a>
+    }
+    <a class="vg-skill" href="chords">
+        <UiIcon Name="chords" Size="24" />
+        <span><strong>Аккорды</strong><small>Каталог и карточки</small></span>
+        <UiIcon Name="chevron-right" Size="18" />
+    </a>
+    <a class="vg-skill" href="exercises">
+        <UiIcon Name="exercises" Size="24" />
+        <span><strong>Техника</strong><small>Упражнения на координацию и ритм</small></span>
+        <UiIcon Name="chevron-right" Size="18" />
+    </a>
+    <a class="vg-skill" href="theory">
+        <UiIcon Name="theory" Size="24" />
+        <span><strong>Ноты и теория</strong><small>Уроки и проверка знаний</small></span>
+        <UiIcon Name="chevron-right" Size="18" />
+    </a>
+</div>
+
+@code {
+    private ChordTransitionSkill? _review;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _review = await DataAccess.GetTransitionToReviewAsync(CancellationToken.None);
+    }
+}

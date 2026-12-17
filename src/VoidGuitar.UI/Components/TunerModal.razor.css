@@ -432,38 +432,12 @@
     max-height: 215px;
 }
 
-.vg-headstock-body {
-    fill: var(--vg-surface-subtle);
-    stroke: var(--vg-border-strong);
-    stroke-width: 2.5;
-}
-
-.vg-headstock-nut {
-    fill: var(--vg-text-muted);
-    opacity: 0.55;
-}
-
-.vg-headstock-string {
-    stroke: var(--vg-text-muted);
-    opacity: 0.45;
-    transition: stroke 0.12s ease, opacity 0.12s ease;
-}
-
-.vg-headstock-string.is-active {
-    stroke: var(--vg-accent);
-    opacity: 1;
-}
-
-.vg-headstock-post {
-    fill: var(--vg-surface);
-    stroke: var(--vg-border-strong);
-    stroke-width: 2;
-}
-
-.vg-headstock-post.is-active {
-    stroke: var(--vg-accent);
-    fill: var(--vg-accent-soft);
-}
+.vg-headstock-body { fill: url(#vg-ebony); stroke: #837696; stroke-width: 2; }
+.vg-headstock-nut { fill: #e0d9ce; }
+.vg-headstock-string { stroke: #e6e3f0; opacity: .73; }
+.vg-headstock-string.is-active { stroke: #c7abff; stroke-width: 3.7; opacity: 1; }
+.vg-headstock-post { fill: url(#vg-chrome); stroke: #181627; stroke-width: 2; }
+.vg-headstock-post.is-active { stroke: #cfbbff; fill: #7654cf; stroke-width: 4; }
 
 .vg-headstock-post.is-tuned {
     fill: var(--vg-success);

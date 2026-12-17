@@ -1,4 +1,5 @@
 @import url("./interaction.css");
+@import url("./mobile.css");
 /* VoidGuitar High-Contrast Adaptive Design System (Offline-First, Mobile Thumb Ergonomics) */
 
 :root,
@@ -102,6 +103,129 @@
         --vg-shadow: 0 18px 42px rgba(0, 0, 0, 0.55);
         color-scheme: dark;
     }
+}
+
+.vg-shell[data-theme] {
+    --vg-bg: light-dark(#fbfaff, #141419);
+    --vg-bg-elevated: light-dark(#fff, #202027);
+    --vg-surface: var(--vg-bg-elevated);
+    --vg-surface-subtle: light-dark(#eeedf5, #292932);
+    --vg-surface-hover: light-dark(#e9e6f4, #35343f);
+    --vg-surface-active: light-dark(#ded7f7, #403854);
+    --vg-text: light-dark(#1d1b28, #f7f6fc);
+    --vg-text-muted: light-dark(#656371, #afafbd);
+    --vg-border: light-dark(#e6e4ee, #303039);
+    --vg-border-strong: light-dark(#cbc6db, #51505f);
+    --vg-accent: light-dark(#6544c6, #b8a4ff);
+    --vg-accent-text: var(--vg-accent);
+    --vg-accent-hover: light-dark(#5937ba, #cbbaff);
+    --vg-accent-soft: light-dark(#ece6ff, #332c4b);
+    --vg-accent-contrast: light-dark(#fff, #201735);
+    --vg-radius-sm: 14px;
+    --vg-radius-md: 18px;
+    --vg-radius-lg: 24px;
+    --vg-card-shadow: none;
+    color: var(--vg-text);
+    background: var(--vg-bg);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+.vg-shell .vg-metronome-dialog .vg-centered-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vg-metronome-dialog .vg-centered-actions button { padding-inline: 5px; }
+.vg-metronome-dialog .vg-centered-actions button:last-child { grid-column: 1 / -1; }
+.vg-metronome-dialog .vg-extra > div { margin-block: 12px; }
+.vg-metronome-dialog .vg-bpm-number { color: var(--vg-accent-text); }
+.vg-shell .vg-page :is(.vg-roadmap-card, .vg-exercise-card, .vg-song-card:not(.is-selected)) {
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+    border-bottom: 1px solid var(--vg-border);
+    box-shadow: none;
+    padding: 16px 6px;
+}
+.vg-shell .vg-chord-grid { grid-template-columns: repeat(auto-fill, minmax(min(126px, 45%), 1fr)); }
+.vg-shell .vg-chord-tile { border-radius: 18px; padding: 14px; }
+.vg-shell .vg-chord-tile-symbol { font-size: 24px; }
+.vg-shell .vg-page :is(.vg-trainer-diagram-card, .vg-transitions-stage-card, .vg-theory-lesson-card) {
+    background: transparent;
+    border: 0;
+}
+.vg-shell .vg-tool-btn-tuner { order: -1; }
+.vg-shell .vg-import-dropzone[hidden] { display: none; }
+.vg-song-method { display: flex; gap: 8px; }
+.vg-song-method button { flex: 1; min-height: 44px; }
+.vg-extra summary { font-weight: 600; padding-block: 14px; cursor: pointer; }
+.vg-shell input.vg-bpm-badge { width: 96px; text-align: center; font-size: 22px; }
+.vg-shell .vg-dialog { border-radius: 24px; }
+.vg-shell .vg-page :is(.vg-tab-btn,.vg-tab-compact).is-active {
+    background: var(--vg-accent-soft);
+    color: var(--vg-accent-text);
+    box-shadow: none;
+}
+.vg-shell .vg-card { border-color: transparent; box-shadow: none; }
+.vg-shell .vg-btn { border-radius: 22px; font-weight: 600; }
+.vg-shell .vg-btn-primary { min-height: 46px; }
+.vg-shell .vg-topbar { background: var(--vg-bg); border: none; }
+.vg-topbar-title-group strong { font-size: 19px; letter-spacing: -.7px; }
+.vg-shell .vg-bottom-nav {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    padding: 8px 2% calc(10px + env(safe-area-inset-bottom));
+}
+.vg-shell .vg-bottom-nav-item {
+    gap: 4px;
+    font-size: 12px;
+    font-weight: 500;
+    background: transparent;
+}
+.vg-shell .vg-bottom-nav-item.active { background: transparent; }
+.vg-shell .vg-bottom-nav-item svg {
+    box-sizing: content-box;
+    padding: 6px 17px;
+    border-radius: 24px;
+}
+.vg-shell .vg-bottom-nav-item.active { color: var(--vg-accent); font-weight: 650; }
+.vg-shell .vg-bottom-nav-item.active svg { background: var(--vg-accent-soft); }
+.vg-page > h1, .vg-home-hero-head .vg-card-title {
+    margin: 0;
+    font-size: clamp(28px, 8vw, 34px);
+    line-height: 1.18;
+    letter-spacing: -1px;
+}
+.vg-practice-hub, .vg-home-page { width: min(100%, 720px); margin-inline: auto; }
+.vg-session-link, .vg-day {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    padding: 22px 5%;
+    border-radius: 24px;
+    background: light-dark(#d1c5ff, #c0afff) url("../guitar.svg") right center / auto 100% no-repeat;
+    color: #21193b;
+    text-decoration: none;
+}
+.vg-session-link strong { font-size: 19px; max-width: 55%; }
+.vg-session-link span { font-size: 14px; max-width: 55%; }
+.vg-day b { font-size: clamp(36px, 11vw, 48px); line-height: 1.14; letter-spacing: -2px; }
+.vg-day .vg-btn { margin-top: 8px; padding: 0 16px; height: 46px; background: #211a35; color: white; border: 0; }
+.vg-skill { display: flex; gap: 15px; align-items: center; padding: 16px 4px; text-decoration: none; color: var(--vg-text); }
+.vg-skill:hover { background: var(--vg-surface-subtle); }
+.vg-skill svg:first-child { color: var(--vg-accent); }
+.vg-skill span { flex: 1; }
+.vg-skill small { display: block; color: var(--vg-text-muted); margin-top: 4px; }
+.vg-day-list[hidden], .vg-shell:has(.vg-runner-stage) .vg-bottom-nav { display: none; }
+@media (max-width: 767px) {
+    .vg-shell .vg-topbar { padding-inline: 4%; min-height: calc(60px + env(safe-area-inset-top)); }
+    .vg-shell .vg-tool-btn { width: 44px; height: 44px; background: transparent; border: none; padding: 0; }
+    .vg-shell .vg-tool-btn :is(span,kbd), .vg-shell .vg-theme-quick-btn { display: none; }
+    .vg-shell .vg-topbar-actions { gap: 0; }
+    .vg-shell .vg-content { padding-inline: 4.5%; }
+    .vg-shell :is(input,textarea,select) { font-size: 16px; scroll-margin-block: 70px; }
+    .vg-shell:has(input:focus,textarea:focus) .vg-bottom-nav { display: none; }
+    .vg-shell .vg-page .vg-tabs { display: flex; flex-wrap: wrap; height: auto; }
+    .vg-shell .vg-page .vg-tab-btn { min-height: 44px; border-radius: 15px; }
+}
+@media (max-width: 365px) {
+    .vg-session-link, .vg-day { background-position: right -28px center; }
+    .vg-topbar-title-group strong { font-size: 16px; }
 }
 
 :root {
@@ -589,7 +713,28 @@ h1, h2, h3, h4, p {
     display: flex;
     flex-direction: column;
     gap: 0.5rem;
-    overflow: hidden;
+    overflow-y: auto;
+}
+
+.vg-tabs, .vg-tabs-compact {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+[role="tablist"] > [role="tab"] {
+    flex-shrink: 0;
+    white-space: nowrap;
+}
+
+@media (max-width: 767px), (max-height: 540px) {
+    .vg-content > .vg-page > * {
+        flex-shrink: 0;
+    }
+
+    .vg-content > .vg-page > .vg-scroll-y {
+        flex-basis: auto;
+    }
 }
 
 .vg-scroll-y {
@@ -1409,7 +1554,7 @@ a, button, .is-clickable, svg [role="button"] {
     touch-action: manipulation;
 }
 
-.vg-content, .vg-dialog, .vg-fretboard-scroll, .vg-workout-shell {
+.vg-content, .vg-dialog, .vg-fretboard-scroll {
     overscroll-behavior: contain;
 }
 

@@ -184,10 +184,28 @@
 
             <div class="vg-tuner-headstock-svg-wrap" aria-hidden="true">
                 <svg class="vg-tuner-headstock-svg" viewBox="0 0 180 230" fill="none">
-                    <!-- Guitar Neck & Headstock Silhouette -->
+                    <defs>
+                        <linearGradient id="vg-ebony" x2="1" y2=".3">
+                            <stop stop-color="#292539" />
+                            <stop offset=".45" stop-color="#423954" />
+                            <stop offset="1" stop-color="#201e2e" />
+                        </linearGradient>
+                        <linearGradient id="vg-chrome">
+                            <stop stop-color="#858292" />
+                            <stop offset=".4" stop-color="#eeeefa" />
+                            <stop offset="1" stop-color="#736e83" />
+                        </linearGradient>
+                    </defs>
+                    @foreach (int y in new[] { 40, 88, 136 })
+                    {
+                        <rect x="12" y="@(y - 4)" width="156" height="8" fill="url(#vg-chrome)" />
+                        <rect x="4" y="@(y - 11)" width="14" height="22" rx="5" fill="url(#vg-chrome)" />
+                        <rect x="162" y="@(y - 11)" width="14" height="22" rx="5" fill="url(#vg-chrome)" />
+                    }
                     <path d="M 60 230 L 60 170 L 34 148 C 26 140 24 128 28 114 L 40 24 C 42 12 52 6 90 6 C 128 6 138 12 140 24 L 152 114 C 156 128 154 140 146 148 L 120 170 L 120 230 Z"
                           class="vg-headstock-body" />
-                    <!-- Nut -->
+                    <path d="M78 26Q90 20 102 26Q102 36 90 47Q78 36 78 26" fill="#cab9ff" />
+                    <path d="M85 30v3m3-6v10m4-8v10m3-9v4" stroke="#362f44" stroke-width="1.7" stroke-linecap="round" />
                     <rect x="58" y="168" width="64" height="6" rx="2" class="vg-headstock-nut" />
                     <!-- Tuning Posts (Left: 4D top, 5A mid, 6E bot | Right: 3G top, 2B mid, 1e bot) -->
                     <circle cx="48" cy="40" r="6" class="vg-headstock-post @(IsPegActive(4, snap) ? "is-active" : null) @(Controller.TunedStrings.Contains(4) ? "is-tuned" : null)" />

@@ -26,6 +26,40 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
 
     private BunitContext _ctx = default!;
 
+    [Fact]
+    public void PracticePage_AllModulesAvailableWithoutHistory()
+    {
+        IRenderedComponent<PracticePage> page = _ctx.Render<PracticePage>();
+        Assert.Equal(new[] { "transitions", "chords", "exercises", "theory" },
+            page.FindAll(".vg-practice-hub a").Select(link => link.GetAttribute("href")));
+    }
+
+    [Fact]
+    public void TransitionsPage_BackFromVerificationPreservesPair()
+    {
+        _ctx.Services.GetRequiredService<NavigationManager>().NavigateTo("/transitions?from=C&to=G");
+        IRenderedComponent<TransitionsPage> page = _ctx.Render<TransitionsPage>();
+        page.WaitForElement(".vg-compact-bar .vg-btn-compact").Click();
+        page.Find(".vg-dialog .vg-btn-primary").Click();
+        Assert.NotEmpty(page.FindAll(".vg-verification-row"));
+        page.Find(".vg-dialog .vg-btn-ghost").Click();
+        Assert.Equal("C", page.Find(".vg-pair-config-grid select").GetAttribute("value"));
+        Assert.Equal("G", page.FindAll(".vg-pair-config-grid select").Last().GetAttribute("value"));
+    }
+
+    [Fact]
+    public void SongForm_ChangingImportMethodPreservesTitle()
+    {
+        IRenderedComponent<SongsPage> page = _ctx.Render<SongsPage>();
+        page.WaitForElement(".vg-songs-top-actions .vg-btn-primary").Click();
+        page.Find(".vg-form-grid input").Change("Этюд");
+        page.Find(".vg-song-method button:last-child").Click();
+        Assert.False(page.Find(".vg-import-dropzone").HasAttribute("hidden"));
+        page.Find(".vg-song-method button:first-child").Click();
+        Assert.True(page.Find(".vg-import-dropzone").HasAttribute("hidden"));
+        Assert.Equal("Этюд", page.Find(".vg-form-grid input").GetAttribute("value"));
+    }
+
     public async Task InitializeAsync()
     {
         _ctx = new BunitContext();
@@ -440,29 +474,35 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
     }
 
     [Fact]
-    public void MainLayout_MobileTopbar_DoesNotRenderVoidGuitarBrandTitle()
+    public void MainLayout_ShowsFourDestinationsAndGlobalTuner()
     {
-        var cut = _ctx.Render<MainLayout>(parameters => parameters
-            .Add(p => p.Body, builder => builder.AddContent(0, "Test Body")));
-
-        var topbar = cut.Find("header.vg-topbar");
-        Assert.Empty(cut.FindAll(".vg-topbar .vg-topbar-brand"));
-        Assert.DoesNotContain("VoidGuitar", topbar.TextContent, StringComparison.Ordinal);
-
-        var tunerBtn = cut.Find("button.vg-tool-btn-tuner");
-        Assert.Contains("Тюнер", tunerBtn.TextContent, StringComparison.Ordinal);
+        IRenderedComponent<MainLayout> layout = _ctx.Render<MainLayout>(parameters => parameters
+            .Add(p => p.Body, builder => { builder.OpenComponent<HomePage>(0); builder.CloseComponent(); }));
+        Assert.Contains("VoidGuitar", layout.Find("header.vg-topbar").TextContent, StringComparison.Ordinal);
+        Assert.Equal(new[] { "", "practice", "songs", "stats" },
+            layout.FindAll(".vg-bottom-nav a").Select(link => link.GetAttribute("href")));
+        layout.WaitForElement(".vg-day");
+        layout.Find("button.vg-tool-btn-tuner").Click();
+        layout.WaitForElement(".vg-tuner-headstock-svg");
     }
 
     [Fact]
-    public void HomePage_RendersQuickTunerPill()
+    public void HomePage_PreviewsDurationBeforeSaving()
     {
-        var cut = _ctx.Render<HomePage>();
-
-        cut.WaitForAssertion(() =>
-        {
-            var tunerPill = cut.Find("button.vg-home-tuner-pill");
-            Assert.Contains("Тюнер", tunerPill.TextContent, StringComparison.Ordinal);
-        }, timeout: TimeSpan.FromSeconds(5));
+        IRenderedComponent<HomePage> page = _ctx.Render<HomePage>();
+        string original = page.WaitForElement(".vg-day b").TextContent;
+        page.Find(".vg-compact-bar .vg-btn-ghost").Click();
+        page.Find(".vg-mins-input").Change("17");
+        page.Find(".vg-btn-primary").Click();
+        Assert.Contains("17 мин", page.Find("h3").TextContent);
+        page.Find(".vg-compact-bar .vg-btn").Click();
+        page.FindAll(".vg-workout-shell > .vg-btn").Last().Click();
+        Assert.Equal(original, page.Find(".vg-day b").TextContent);
+        page.Find(".vg-compact-bar .vg-btn-ghost").Click();
+        page.Find(".vg-mins-input").Change("17");
+        page.Find(".vg-btn-primary").Click();
+        page.Find(".vg-btn-primary").Click();
+        Assert.Equal("17 мин", page.Find(".vg-day b").TextContent);
     }
 
     [Fact]
@@ -472,7 +512,7 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
 
         cut.WaitForAssertion(() =>
         {
-            Assert.Contains("Уроки (Roadmap)", cut.Markup, StringComparison.Ordinal);
+            Assert.Equal("Уроки", cut.Find(".vg-theory-topbar [role=tab]").TextContent.Trim());
             Assert.Contains("Тренажёр по темам", cut.Markup, StringComparison.Ordinal);
             Assert.Equal(9, cut.FindAll(".vg-roadmap-item").Count);
             Assert.Contains("Урок 1", cut.Markup, StringComparison.Ordinal);

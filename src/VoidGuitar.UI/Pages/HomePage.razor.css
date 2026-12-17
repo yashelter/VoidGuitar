@@ -54,6 +54,42 @@
     }
 }
 
+.vg-home-page .vg-workout-shell:has(.vg-day-list) {
+    background: transparent;
+    border: 0;
+    padding: 4px 0 16px;
+    display: block;
+}
+.vg-workout-shell:has(.vg-day-list) > * { margin-bottom: 14px; }
+.vg-workout-shell .vg-plan-heading { margin: 0; font-size: 20px; }
+.vg-day-list .vg-plan-row {
+    flex-wrap: nowrap;
+    background: transparent;
+    padding: 10px 0;
+    border: none;
+    align-items: flex-start;
+}
+.vg-plan-row .vg-plan-row-info { min-width: 0; flex: 1; overflow-wrap: anywhere; }
+.vg-plan-description { margin: -13px 0 0 52px; font-size: 13px; color: var(--vg-text-muted); }
+.vg-plan-description summary { cursor: pointer; }
+.vg-plan-description p { margin: 6px 0; }
+.vg-day-list .vg-plan-row-title { align-items: flex-start; }
+.vg-day-list .vg-plan-row-title strong { font-size: 16px; font-weight: 600; }
+.vg-day-list .vg-plan-step-num {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    background: var(--vg-surface-subtle);
+    border-radius: 15px;
+    color: var(--vg-accent);
+    border: none;
+}
+.vg-plan-row .vg-plan-row-meta { flex-direction: column; padding-top: 10px; }
+.vg-workout-shell .vg-home-dur-btn { min-height: 44px; padding-inline: 8px; }
+.vg-workout-shell .vg-custom-minutes { display: flex; justify-content: center; gap: 12px; }
+.vg-custom-minutes .vg-btn { width: 48px; height: 48px; font-size: 22px; }
+.vg-custom-minutes .vg-mins-input { width: 94px; font-size: 24px; text-align: center; }
+
 .vg-home-dur-btn.is-selected {
     background-color: var(--vg-surface);
     color: var(--vg-accent-text);
@@ -81,73 +117,29 @@
     color: var(--vg-text-muted);
 }
 
-.vg-home-cta-row {
-    flex: 0 0 auto;
+.vg-plan-heading {
     display: flex;
     align-items: center;
-    gap: 0.6rem;
-    padding-top: 0.15rem;
+    gap: 0.5rem;
+    font-size: 0.9rem;
+    margin: 0;
 }
 
-.vg-home-start-cta {
-    flex: 1 1 auto;
-    min-height: 48px;
-    font-size: 1rem;
-}
+@media (max-width: 767px), (max-height: 540px) {
+    .vg-home-page > .vg-workout-shell {
+        flex: none;
+        overflow: visible;
+        padding: 0.65rem;
+    }
 
-.vg-home-quick-section {
-    flex: 0 0 auto;
-    display: flex;
-    flex-direction: column;
-    gap: 0.45rem;
-}
+    .vg-workout-shell > .vg-list {
+        flex: none;
+        overflow: visible;
+    }
 
-.vg-quick-tile-text {
-    display: flex;
-    flex-direction: column;
-    gap: 0.05rem;
-    min-width: 0;
-    text-align: left;
-}
-
-.vg-quick-tile-text strong {
-    font-size: 0.92rem;
-    font-weight: 800;
-    color: var(--vg-text);
-}
-
-.vg-quick-tile-text span {
-    font-size: 0.74rem;
-    color: var(--vg-text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-}
-
-.vg-home-secondary-links {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.75rem;
-    font-size: 0.84rem;
-    color: var(--vg-text-muted);
-}
-
-.vg-home-sec-link {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.35rem;
-    color: var(--vg-text-muted);
-    text-decoration: none;
-    font-weight: 700;
-    padding: 0.2rem 0.5rem;
-    border-radius: var(--vg-radius-sm);
-}
-
-@media (hover: hover) {
-    .vg-home-sec-link:hover {
-        color: var(--vg-accent-text);
-        background-color: var(--vg-surface-subtle);
+    .vg-home-duration-pills {
+        max-width: 100%;
+        overflow-x: auto;
     }
 }
 
@@ -179,14 +171,6 @@
     border: 1.5px solid var(--vg-accent);
     background-color: var(--vg-accent-soft);
     font-weight: 700;
-}
-
-.vg-workout-controls {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.75rem;
 }
 
 .vg-custom-minutes {
@@ -341,42 +325,10 @@
     gap: 0.9rem;
 }
 
-.vg-quick-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.5rem;
-}
-
-.vg-quick-tile {
-    display: flex;
-    align-items: center;
-    gap: 0.65rem;
-    min-height: 54px;
-    padding: 0.6rem 0.75rem;
-    border-radius: var(--vg-radius-md);
-    border: 1px solid var(--vg-border);
-    background-color: var(--vg-surface);
-    color: var(--vg-text);
-    text-decoration: none;
-    box-shadow: var(--vg-card-shadow);
-    transition: background-color 0.14s ease, border-color 0.14s ease;
-}
-
-@media (hover: hover) {
-    .vg-quick-tile:hover {
-        background-color: var(--vg-surface-hover);
-        border-color: var(--vg-border-strong);
-    }
-}
-
 @media (min-width: 960px) {
     .vg-home-summary-grid {
         grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 0.9rem;
     }
 
-    .vg-quick-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-        gap: 0.75rem;
-    }
 }

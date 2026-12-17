@@ -65,7 +65,21 @@
     <div class="vg-main-column">
         <header class="vg-topbar">
             <div class="vg-topbar-title-group">
-                <span class="vg-topbar-section">@CurrentSectionTitle</span>
+                @if (NavigationCatalog.FindByRelativePath(CurrentRelativePath)?.ShowInBottomBar == true)
+                {
+                    <svg width="28" height="31" viewBox="0 0 30 32" aria-hidden="true">
+                        <path fill="var(--vg-accent)" d="M2 5Q15 -2 28 5Q33 12 18 29Q15 33 12 29Q-3 12 2 5"/>
+                        <path stroke="var(--vg-bg)" stroke-width="2.3" stroke-linecap="round" d="M8 12v3m4.5-7v11M17 10v12m4.5-12v5"/>
+                    </svg>
+                    <strong>VoidGuitar</strong>
+                }
+                else
+                {
+                    <a class="vg-back" href="@(IsPracticeSection ? "practice" : "")" aria-label="@(IsPracticeSection ? "К практике" : "На главную")">
+                        <UiIcon Name="chevron-left" Size="22" />
+                    </a>
+                    <span class="vg-topbar-section">@CurrentSectionTitle</span>
+                }
             </div>
 
             <div class="vg-topbar-actions">
@@ -82,6 +96,10 @@
                     <kbd class="vg-kbd-badge" aria-hidden="true">M</kbd>
                 </button>
 
+                <button type="button" class="vg-tool-btn" aria-label="Настройки и разделы"
+                        aria-expanded="@_overlayState.IsMoreMenuOpen" @onclick="_overlayState.ToggleMoreMenu">
+                    <UiIcon Name="settings" Size="21" />
+                </button>
                 <button type="button"
                         class="vg-tool-btn vg-tool-btn-tuner @(_overlayState.IsTunerOpen ? "is-open" : null)"
                         aria-pressed="@_overlayState.IsTunerOpen"
@@ -118,7 +136,7 @@
     <nav class="vg-bottom-nav" aria-label="Нижняя навигация">
         @foreach (var item in NavigationCatalog.BottomBarItems)
         {
-            <NavLink class="vg-bottom-nav-item"
+            <NavLink class="@(item.Href == "practice" && IsPracticeSection ? "vg-bottom-nav-item active" : "vg-bottom-nav-item")"
                      href="@item.Href"
                      Match="@(item.IsExactMatch ? NavLinkMatch.All : NavLinkMatch.Prefix)"
                      @onclick="_overlayState.CloseMoreMenu">
@@ -127,14 +145,6 @@
             </NavLink>
         }
 
-        <button type="button"
-                class="vg-bottom-nav-item @(IsMoreHighlighted ? "active" : null)"
-                aria-expanded="@_overlayState.IsMoreMenuOpen"
-                aria-haspopup="dialog"
-                @onclick="_overlayState.ToggleMoreMenu">
-            <UiIcon Name="more" Size="21" />
-            <span>Ещё</span>
-        </button>
     </nav>
 
     @if (_overlayState.IsMoreMenuOpen)
@@ -221,8 +231,8 @@
     private string CurrentSectionTitle =>
         NavigationCatalog.FindByRelativePath(CurrentRelativePath)?.Title ?? "VoidGuitar";
 
-    private bool IsMoreHighlighted =>
-        _overlayState.IsMoreMenuOpen || NavigationCatalog.IsMoreSectionActive(CurrentRelativePath);
+    private bool IsPracticeSection =>
+        NavigationCatalog.FindByRelativePath(CurrentRelativePath)?.Href is "chords" or "transitions" or "exercises" or "theory";
 
     private string ThemeIconName => _themeState.Mode switch
     {

@@ -52,7 +52,7 @@
 
         <div class="vg-bpm-readout">
             <span class="vg-bpm-number">@((int)Math.Round(Controller.EffectiveBpm))</span>
-            <span class="vg-card-muted">BPM</span>
+            <span class="vg-card-muted">уд/мин</span>
             @if (Controller.IsPlaying)
             {
                 <span class="vg-badge vg-mono">Такт @Controller.CurrentBarNumber</span>
@@ -83,14 +83,17 @@
             <button type="button" class="vg-btn" @onclick="() => Controller.AdjustBpm(1)">+1</button>
             <button type="button" class="vg-btn" @onclick="() => Controller.AdjustBpm(5)">+5</button>
             <button type="button" class="vg-btn" @onclick="HandleTapTempo">
-                Tap Tempo @(Controller.TapTempo.TapCount > 0 ? $"({Controller.TapTempo.TapCount})" : string.Empty)
+                Настучать темп @(Controller.TapTempo.TapCount > 0 ? $"({Controller.TapTempo.TapCount})" : string.Empty)
             </button>
         </div>
 
         <div>
             <label for="vg-bpm-slider" class="vg-field-caption vg-card-muted">
-                Темп: @((int)Math.Round(Controller.Options.Bpm)) BPM (20–260)
+                Темп от 20 до 260 уд/мин
             </label>
+            <input class="vg-input vg-bpm-badge" type="number" inputmode="numeric" aria-label="Темп в ударах в минуту"
+                   min="@((int)MetronomeEngine.MinBpm)" max="@((int)MetronomeEngine.MaxBpm)"
+                   value="@((int)Math.Round(Controller.Options.Bpm))" @onchange="HandleBpmSlider" />
             <input id="vg-bpm-slider"
                    type="range"
                    min="@((int)MetronomeEngine.MinBpm)"
@@ -114,127 +117,133 @@
             </div>
         </div>
 
-        <div>
-            <div class="vg-label-space vg-card-muted">Подразделение</div>
-            <div class="vg-chip-group">
-                @foreach (var div in Subdivisions)
-                {
-                    var isSelected = Controller.Options.Subdivision == div.Value;
-                    <button type="button"
-                            class="vg-chip @(isSelected ? "is-selected" : null)"
-                            @onclick="() => SetSubdivision(div.Value)">
-                        @div.Label
-                    </button>
-                }
-            </div>
-        </div>
-
-        <div>
-            <div class="vg-label-space vg-card-muted">Звук клика и акцент</div>
-            <div class="vg-chip-group">
-                @foreach (var sound in ClickSounds)
-                {
-                    var isSelected = Controller.Options.ClickSound == sound.Value;
-                    <button type="button"
-                            class="vg-chip @(isSelected ? "is-selected" : null)"
-                            @onclick="() => SetClickSound(sound.Value)">
-                        @sound.Label
-                    </button>
-                }
-                <button type="button"
-                        class="vg-chip @(Controller.Options.AccentFirstBeat ? "is-selected" : null)"
-                        @onclick="ToggleAccentFirstBeat">
-                    Акцент 1-й доли
-                </button>
-            </div>
-        </div>
-
-        <div class="vg-metro-settings">
+        <details class="vg-extra">
+            <summary>Ритм, звук и отсчёт</summary>
             <div>
-                <div class="vg-field-space vg-card-muted">Отсчёт (Count-in)</div>
+                <div class="vg-label-space vg-card-muted">Подразделение</div>
                 <div class="vg-chip-group">
-                    @foreach (var bars in CountInOptions)
+                    @foreach (var div in Subdivisions)
                     {
-                        var isSelected = Controller.Options.CountInBars == bars;
+                        var isSelected = Controller.Options.Subdivision == div.Value;
                         <button type="button"
                                 class="vg-chip @(isSelected ? "is-selected" : null)"
-                                @onclick="() => SetCountInBars(bars)">
-                            @(bars == 0 ? "Выкл." : $"{bars} такт(а)")
+                                @onclick="() => SetSubdivision(div.Value)">
+                            @div.Label
                         </button>
                     }
                 </div>
             </div>
 
             <div>
-                <label for="vg-metro-vol" class="vg-field-caption vg-card-muted">
-                    Громкость: @($"{(int)Math.Round(Controller.Options.Volume * 100)}%")
-                </label>
-                <input id="vg-metro-vol"
-                       type="range"
-                       min="0"
-                       max="100"
-                       value="@((int)Math.Round(Controller.Options.Volume * 100))" class="vg-range"
-                       @oninput="HandleVolumeSlider" />
-            </div>
-        </div>
-
-        <div class="vg-list">
-            <div class="vg-wrap vg-list-row">
-                <button type="button"
-                        class="vg-chip @(Controller.Options.SpeedTrainer.Enabled ? "is-selected" : null)"
-                        @onclick="ToggleSpeedTrainer">
-                    Speed Trainer: @(Controller.Options.SpeedTrainer.Enabled ? "Вкл." : "Выкл.")
-                </button>
-                @if (Controller.Options.SpeedTrainer.Enabled)
-                {
-                    <div class="vg-metro-fields">
-                        <label>Старт, BPM
-                            <input class="vg-input" type="number" min="20" max="260"
-                                   @bind:get="Controller.Options.SpeedTrainer.StartBpm"
-                                   @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { StartBpm = Math.Clamp(value, 20, 260) } })" />
-                        </label>
-                        <label>Цель, BPM
-                            <input class="vg-input" type="number" min="20" max="260"
-                                   @bind:get="Controller.Options.SpeedTrainer.TargetBpm"
-                                   @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { TargetBpm = Math.Clamp(value, 20, 260) } })" />
-                        </label>
-                        <label>Шаг, BPM
-                            <input class="vg-input" type="number" min="1" max="100"
-                                   @bind:get="Controller.Options.SpeedTrainer.BpmStep"
-                                   @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { BpmStep = Math.Clamp(value, 1, 100) } })" />
-                        </label>
-                        <label>Тактов на шаг
-                            <input class="vg-input" type="number" min="1" max="64"
-                                   @bind:get="Controller.Options.SpeedTrainer.BarsPerStep"
-                                   @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { BarsPerStep = Math.Clamp(value, 1, 64) } })" />
-                        </label>
-                    </div>
-                }
+                <div class="vg-label-space vg-card-muted">Звук клика и акцент</div>
+                <div class="vg-chip-group">
+                    @foreach (var sound in ClickSounds)
+                    {
+                        var isSelected = Controller.Options.ClickSound == sound.Value;
+                        <button type="button"
+                                class="vg-chip @(isSelected ? "is-selected" : null)"
+                                @onclick="() => SetClickSound(sound.Value)">
+                            @sound.Label
+                        </button>
+                    }
+                    <button type="button"
+                            class="vg-chip @(Controller.Options.AccentFirstBeat ? "is-selected" : null)"
+                            @onclick="ToggleAccentFirstBeat">
+                        Акцент 1-й доли
+                    </button>
+                </div>
             </div>
 
-            <div class="vg-wrap vg-list-row">
-                <button type="button"
-                        class="vg-chip @(Controller.Options.MutedBars.Enabled ? "is-selected" : null)"
-                        @onclick="ToggleMutedBars">
-                    Тихие такты (Muted Bars): @(Controller.Options.MutedBars.Enabled ? "Вкл." : "Выкл.")
-                </button>
-                @if (Controller.Options.MutedBars.Enabled)
-                {
-                    <div class="vg-metro-fields">
-                        <label>Тактов со звуком
-                            <input class="vg-input" type="number" min="1" max="64"
-                                   @bind:get="Controller.Options.MutedBars.PlayBars"
-                                   @bind:set="value => Controller.UpdateOptions(o => o with { MutedBars = o.MutedBars with { PlayBars = Math.Clamp(value, 1, 64) } })" />
-                        </label>
-                        <label>Тихих тактов
-                            <input class="vg-input" type="number" min="1" max="64"
-                                   @bind:get="Controller.Options.MutedBars.MuteBars"
-                                   @bind:set="value => Controller.UpdateOptions(o => o with { MutedBars = o.MutedBars with { MuteBars = Math.Clamp(value, 1, 64) } })" />
-                        </label>
+            <div class="vg-metro-settings">
+                <div>
+                    <div class="vg-field-space vg-card-muted">Отсчёт</div>
+                    <div class="vg-chip-group">
+                        @foreach (var bars in CountInOptions)
+                        {
+                            var isSelected = Controller.Options.CountInBars == bars;
+                            <button type="button"
+                                    class="vg-chip @(isSelected ? "is-selected" : null)"
+                                    @onclick="() => SetCountInBars(bars)">
+                                @(bars == 0 ? "Выкл." : $"{bars} такт(а)")
+                            </button>
+                        }
                     </div>
-                }
+                </div>
+
+                <div>
+                    <label for="vg-metro-vol" class="vg-field-caption vg-card-muted">
+                        Громкость: @($"{(int)Math.Round(Controller.Options.Volume * 100)}%")
+                    </label>
+                    <input id="vg-metro-vol"
+                           type="range"
+                           min="0"
+                           max="100"
+                           value="@((int)Math.Round(Controller.Options.Volume * 100))" class="vg-range"
+                           @oninput="HandleVolumeSlider" />
+                </div>
             </div>
-        </div>
+
+        </details>
+        <details class="vg-extra">
+            <summary>Ускорение и тихие такты</summary>
+            <div class="vg-list">
+                <div class="vg-wrap vg-list-row">
+                    <button type="button"
+                            class="vg-chip @(Controller.Options.SpeedTrainer.Enabled ? "is-selected" : null)"
+                            @onclick="ToggleSpeedTrainer">
+                        Ускорение: @(Controller.Options.SpeedTrainer.Enabled ? "Вкл." : "Выкл.")
+                    </button>
+                    @if (Controller.Options.SpeedTrainer.Enabled)
+                    {
+                        <div class="vg-metro-fields">
+                            <label>Старт, BPM
+                                <input class="vg-input" type="number" min="20" max="260"
+                                       @bind:get="Controller.Options.SpeedTrainer.StartBpm"
+                                       @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { StartBpm = Math.Clamp(value, 20, 260) } })" />
+                            </label>
+                            <label>Цель, BPM
+                                <input class="vg-input" type="number" min="20" max="260"
+                                       @bind:get="Controller.Options.SpeedTrainer.TargetBpm"
+                                       @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { TargetBpm = Math.Clamp(value, 20, 260) } })" />
+                            </label>
+                            <label>Шаг, BPM
+                                <input class="vg-input" type="number" min="1" max="100"
+                                       @bind:get="Controller.Options.SpeedTrainer.BpmStep"
+                                       @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { BpmStep = Math.Clamp(value, 1, 100) } })" />
+                            </label>
+                            <label>Тактов на шаг
+                                <input class="vg-input" type="number" min="1" max="64"
+                                       @bind:get="Controller.Options.SpeedTrainer.BarsPerStep"
+                                       @bind:set="value => Controller.UpdateOptions(o => o with { SpeedTrainer = o.SpeedTrainer with { BarsPerStep = Math.Clamp(value, 1, 64) } })" />
+                            </label>
+                        </div>
+                    }
+                </div>
+
+                <div class="vg-wrap vg-list-row">
+                    <button type="button"
+                            class="vg-chip @(Controller.Options.MutedBars.Enabled ? "is-selected" : null)"
+                            @onclick="ToggleMutedBars">
+                        Тихие такты: @(Controller.Options.MutedBars.Enabled ? "Вкл." : "Выкл.")
+                    </button>
+                    @if (Controller.Options.MutedBars.Enabled)
+                    {
+                        <div class="vg-metro-fields">
+                            <label>Тактов со звуком
+                                <input class="vg-input" type="number" min="1" max="64"
+                                       @bind:get="Controller.Options.MutedBars.PlayBars"
+                                       @bind:set="value => Controller.UpdateOptions(o => o with { MutedBars = o.MutedBars with { PlayBars = Math.Clamp(value, 1, 64) } })" />
+                            </label>
+                            <label>Тихих тактов
+                                <input class="vg-input" type="number" min="1" max="64"
+                                       @bind:get="Controller.Options.MutedBars.MuteBars"
+                                       @bind:set="value => Controller.UpdateOptions(o => o with { MutedBars = o.MutedBars with { MuteBars = Math.Clamp(value, 1, 64) } })" />
+                            </label>
+                        </div>
+                    }
+                </div>
+            </div>
+        </details>
 
         <div class="vg-btn-row">
             <button type="button"

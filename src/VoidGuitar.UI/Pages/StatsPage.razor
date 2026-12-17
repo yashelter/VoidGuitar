@@ -8,6 +8,19 @@
 
 <div class="vg-page vg-stats-page">
     <div class="vg-compact-bar">
+        <h1 class="vg-progress-heading">Прогресс</h1>
+        <div class="vg-toolbar-items">
+            <button type="button" class="vg-chip vg-chip-sm" disabled="@_isLoading" @onclick="LoadAnalyticsAsync" title="Обновить">
+                <UiIcon Name="refresh" Size="16" />
+            </button>
+            <button type="button"
+                    class="vg-help-btn"
+                    title="Справка"
+                    aria-label="Справка по статистике"
+                    @onclick="() => _showHelpModal = true">?</button>
+        </div>
+    </div>
+    <div class="vg-compact-bar">
         <div class="vg-tabs vg-stats-tabs" role="tablist" aria-label="Разделы статистики">
             <button type="button"
                     role="tab"
@@ -21,7 +34,7 @@
                     class="vg-tab-btn @(_activeTab == StatsTab.Details ? "is-active" : null)"
                     aria-selected="@(_activeTab == StatsTab.Details)"
                     @onclick="() => _activeTab = StatsTab.Details">
-                Аккорды и переходы
+                Навыки
             </button>
             <button type="button"
                     role="tab"
@@ -32,16 +45,6 @@
             </button>
         </div>
 
-        <div class="vg-toolbar-items">
-            <button type="button" class="vg-chip vg-chip-sm" disabled="@_isLoading" @onclick="LoadAnalyticsAsync" title="Обновить">
-                <UiIcon Name="refresh" Size="16" />
-            </button>
-            <button type="button"
-                    class="vg-help-btn"
-                    title="Справка"
-                    aria-label="Справка по статистике"
-                    @onclick="() => _showHelpModal = true">?</button>
-        </div>
     </div>
 
     @if (!string.IsNullOrWhiteSpace(_statusMessage))
@@ -68,6 +71,10 @@
                     @days д.
                 </button>
             }
+        </div>
+        @if (_activeTab != StatsTab.Overview)
+        {
+        <div class="vg-pill-strip">
             <button type="button"
                     class="vg-chip vg-chip-sm @(_sourceFilter == SourceFilterMode.Both ? "is-selected" : null)"
                     @onclick="() => _sourceFilter = SourceFilterMode.Both">
@@ -81,13 +88,44 @@
             <button type="button"
                     class="vg-chip vg-chip-sm @(_sourceFilter == SourceFilterMode.ManualOnly ? "is-selected" : null)"
                     @onclick="() => _sourceFilter = SourceFilterMode.ManualOnly">
-                Ручн.
+                Вручную
             </button>
         </div>
+        }
 
         @if (_activeTab == StatsTab.Overview)
         {
             <div class="vg-scroll-y vg-stats-tab-body">
+                @{
+                    IReadOnlyList<DateOnly> week = BuildCalendarDays(DAYS_PER_WEEK);
+                    double Minutes(DateOnly date) => _report.Charts.DailyPracticeMinutes.FirstOrDefault(point => point.Date == date)?.Value ?? 0;
+                    double peak = week.Max(Minutes);
+                }
+                <section class="vg-card vg-week">
+                    <div class="vg-compact-bar">
+                        <h2 class="vg-card-title">Последние 7 дней</h2>
+                        <strong>@week.Sum(Minutes).ToString("0.#") мин</strong>
+                    </div>
+                    @if (peak > 0)
+                    {
+                        <div class="vg-active-days">
+                            @foreach (DateOnly date in week)
+                            {
+                                double minutes = Minutes(date);
+                                <span>
+                                    @minutes.ToString("0.#")
+                                    <i style="height: @((minutes / peak * 90).ToString("0.#", CultureInfo.InvariantCulture))px"></i>
+                                    @date.ToString("ddd", CultureInfo.GetCultureInfo("ru-RU"))
+                                </span>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="vg-card-muted">После занятия здесь появится время практики по дням.</p>
+                        <a class="vg-btn vg-btn-primary" href="">К плану занятия</a>
+                    }
+                </section>
                 <section class="vg-kpi-grid" aria-label="Ключевые показатели прогресса">
                     <article class="vg-kpi-card">
                         <span class="vg-kpi-label">Практика</span>
@@ -435,6 +473,7 @@
         Alphabetical = 2
     }
 
+    private const int DAYS_PER_WEEK = 7;
     private static readonly int[] PeriodOptions = [7, 14, 30, 90];
 
     [Inject] private UiDataAccessService DataAccess { get; set; } = default!;

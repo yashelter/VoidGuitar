@@ -27,7 +27,7 @@
                     role="tab"
                     class="vg-tab-btn @(_activeSection == SettingsSection.Audio ? "is-active" : null)"
                     @onclick="() => _activeSection = SettingsSection.Audio">
-                Аудио / ASIO
+                Звук
             </button>
             <button type="button"
                     role="tab"
@@ -39,7 +39,7 @@
                     role="tab"
                     class="vg-tab-btn @(_activeSection == SettingsSection.BackupSync ? "is-active" : null)"
                     @onclick="() => _activeSection = SettingsSection.BackupSync">
-                Бэкап и синк
+                Данные
             </button>
             <button type="button"
                     role="tab"
@@ -79,9 +79,9 @@
             <section class="vg-card" aria-label="Аудиовход и калибровка устройства">
                 <div class="vg-settings-section-head">
                     <div>
-                        <h2 class="vg-card-title">1. Аудио и калибровка (локально на устройстве)</h2>
+                        <h2 class="vg-card-title">Звук и калибровка</h2>
                         <p class="vg-card-muted">
-                            Хранится в <span class="vg-mono">DeviceSettings</span> и не перезаписывается облачной синхронизацией.
+                            Настройки звука действуют только на этом устройстве.
                         </p>
                     </div>
                     <button type="button"
@@ -388,9 +388,9 @@
             <section class="vg-card" aria-label="Профиль и параметры обучения">
                 <div class="vg-settings-section-head">
                     <div>
-                        <h2 class="vg-card-title">2. Профиль и параметры обучения</h2>
+                        <h2 class="vg-card-title">Профиль и параметры обучения</h2>
                         <p class="vg-card-muted">
-                            Хранится в <span class="vg-mono">UserSettings</span> и участвует в синхронизации между устройствами.
+                            Профиль синхронизируется между устройствами.
                         </p>
                     </div>
                     <button type="button"
@@ -444,8 +444,8 @@
                     <label class="vg-field">
                         <span class="vg-field-label">Режим проверки аккордов</span>
                         <select class="vg-input" @bind="_userSettings.DefaultVerificationMode">
-                            <option value="@CoreVerificationMode.Fast">Fast (быстрый отклик)</option>
-                            <option value="@CoreVerificationMode.Strict">Strict (строгий: бас + чистые струны)</option>
+                            <option value="@CoreVerificationMode.Fast">Быстрый отклик</option>
+                            <option value="@CoreVerificationMode.Strict">Строгая проверка баса и чистоты струн</option>
                         </select>
                     </label>
 
@@ -511,7 +511,7 @@
             <section class="vg-card" aria-label="Резервное копирование и сброс профиля">
                 <div class="vg-settings-section-head">
                     <div>
-                        <h2 class="vg-card-title">3. Резервная копия (JSON / ZIP) и сброс данных</h2>
+                        <h2 class="vg-card-title">Резервная копия (JSON / ZIP) и сброс данных</h2>
                         <p class="vg-card-muted">
                             Экспорт и импорт прогресса, песен, настроек и истории попыток без перезаписи локальной калибровки устройства.
                         </p>
@@ -612,7 +612,7 @@
             <section class="vg-card" aria-label="Облачная синхронизация">
                 <div class="vg-settings-section-head">
                     <div>
-                        <h2 class="vg-card-title">4. Облачная синхронизация (Offline-First)</h2>
+                        <h2 class="vg-card-title">Облачная синхронизация</h2>
                         <p class="vg-card-muted">
                             Идемпотентная отправка очереди попыток и получение обновлений с сервера <span class="vg-mono">VoidGuitar.Server</span>.
                         </p>
@@ -629,12 +629,12 @@
                     </label>
 
                     <label class="vg-field">
-                        <span class="vg-field-label">JWT Токен доступа (или войдите ниже)</span>
+                        <span class="vg-field-label">Токен доступа или вход по почте</span>
                         <input type="password" class="vg-input" placeholder="Bearer JWT token..." @bind="_syncAccessToken" @bind:after="SaveConnectionAsync" />
                     </label>
 
                     <label class="vg-field">
-                        <span class="vg-field-label">Email для входа / регистрации</span>
+                        <span class="vg-field-label">Электронная почта</span>
                         <input type="email" class="vg-input" placeholder="user@example.com" @bind="_syncEmail" />
                     </label>
 
