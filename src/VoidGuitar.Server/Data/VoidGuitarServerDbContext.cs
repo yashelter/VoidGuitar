@@ -37,6 +37,7 @@ public sealed class VoidGuitarServerDbContext : DbContext
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
+        configurationBuilder.IgnoreAny<RepertoireEntry>();
         if (Database.IsNpgsql())
         {
             configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcOffsetConverter>();
@@ -87,6 +88,9 @@ public sealed class VoidGuitarServerDbContext : DbContext
         modelBuilder.Entity<Song>(entity =>
         {
             entity.ToTable("Songs");
+            entity.Property(song => song.Repertoire).HasConversion(
+                value => System.Text.Json.JsonSerializer.Serialize(value, System.Text.Json.JsonSerializerOptions.Default),
+                json => System.Text.Json.JsonSerializer.Deserialize<RepertoireEntry>(json, System.Text.Json.JsonSerializerOptions.Default));
             entity.HasKey(s => s.Id);
             entity.Property(s => s.Id).ValueGeneratedNever();
             entity.Property(s => s.Title).IsRequired().HasMaxLength(256);

@@ -138,8 +138,10 @@ public class SyncEndToEndTests
             await settingsRepoA.SaveCustomTuningAsync(localUserId, Tuning.CreateCustom(
                 "drop-b", "Drop B", "Drop B", [35, 42, 47, 52, 56, 61]));
 
+            Guid focusId = Guid.NewGuid();
             var songA = await songRepoA.UpsertSongAsync(new Song
             {
+                Repertoire = new RepertoireEntry("Wish You Were Here", DateTimeOffset.UnixEpoch, new(3), focusId),
                 Id = Guid.NewGuid(),
                 UserId = localUserId,
                 Title = "Wish You Were Here",
@@ -163,7 +165,7 @@ public class SyncEndToEndTests
                 [
                     new SongSection
                     {
-                        Id = Guid.NewGuid(),
+                        Id = focusId,
                         Name = "Acoustic Intro",
                         Kind = SongSectionKind.Intro,
                         StartBar = 1,
@@ -312,6 +314,9 @@ public class SyncEndToEndTests
 
             var songB = await songRepoB.GetByIdAsync(songA.Id);
             Assert.NotNull(songB);
+            Assert.Equal(songA.Repertoire, songB.Repertoire);
+            Assert.Equal(3, songB.Repertoire?.Progress.Completed);
+            Assert.Equal(songB.Sections.Single().Id, songB.Repertoire?.SectionId);
             Assert.Single(songB!.Files);
             Assert.Single(songB.Sections);
             Assert.Equal(songA.UpdatedAtUtc, songB.UpdatedAtUtc);

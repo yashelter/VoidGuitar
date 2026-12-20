@@ -1,0 +1,234 @@
+@page "/concert/{SongId:guid}"
+@using System.Diagnostics
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Storage.Repositories
+@inject ISongRepository Repository
+@inject UiDataAccessService Data
+@inject IJSRuntime JS
+@implements IAsyncDisposable
+
+<div class="vg-page">
+    <section class="vg-card">
+        <h1 class="vg-card-title">Концерт · @_song?.Title</h1>
+        @if (_watch.IsRunning)
+        {
+            <p role="status">@(_recording ? "Идёт запись" : "Идёт выступление")</p>
+            <button class="vg-btn vg-btn-primary" disabled="@_busy" @onclick="() => FinishAsync(CancellationToken.None)">Завершить выступление</button>
+        }
+        else if (_song is not null)
+        {
+            <label><input type="checkbox" @bind="_consent" disabled="@_busy" /> Записать этот дубль на микрофон</label>
+            <p class="vg-card-muted">Записи хранятся только на устройстве. Играйте до конца, даже если ошиблись.</p>
+            <button class="vg-btn vg-btn-primary" disabled="@_busy" @onclick="() => BeginAsync(CancellationToken.None)">Начать выступление</button>
+            @if (_seconds > 0)
+            {
+                <p>Длительность · @TimeSpan.FromSeconds(_seconds).ToString(@"mm\:ss")</p>
+                <p>Удалось сохранить пульс и дойти до финала без подсказок?</p>
+                <button class="vg-btn" @onclick="() => ConfirmAsync(CancellationToken.None)">Да, учесть длительность в программе</button>
+            }
+            @if (_takes.Count > 0)
+            {
+                <h2 class="vg-card-title">Сравнение дублей</h2>
+                <p>Сравните ровность переходов и звучание финала в двух записях.</p>
+                @foreach (string take in _takes)
+                {
+                    <div class="vg-btn-row">
+                        <span>@File.GetLastWriteTime(take).ToString("dd.MM.yyyy HH:mm:ss")</span>
+                        <button class="vg-btn" @onclick="() => LoadAsync(take, true, CancellationToken.None)">В плеер А</button>
+                        <button class="vg-btn" @onclick="() => LoadAsync(take, false, CancellationToken.None)">В плеер Б</button>
+                        @if (_deleting == take)
+                        {
+                            <button class="vg-btn vg-btn-danger" @onclick="() => DeleteAsync(take, CancellationToken.None)">Удалить навсегда</button>
+                            <button class="vg-btn" @onclick="() => _deleting = null">Отмена</button>
+                        }
+                        else
+                        {
+                            <button class="vg-btn" @onclick="() => _deleting = take">Удалить</button>
+                        }
+                    </div>
+                }
+            }
+        }
+        <div hidden="@(_watch.IsRunning || _takes.Count == 0)">
+            <p>А · @TakeLabel(_leftPath)</p>
+            <audio controls @ref="_left" style="width:100%"></audio>
+            <p>Б · @TakeLabel(_rightPath)</p>
+            <audio controls @ref="_right" style="width:100%"></audio>
+        </div>
+        <p role="status">@_message</p>
+        @if (!_watch.IsRunning)
+        {
+            <a href="/" class="vg-btn">К репертуару</a>
+        }
+    </section>
+</div>
+
+@code {
+    [Inject] private AudioInputCoordinator Coordinator { get; set; } = default!;
+    [Parameter] public Guid SongId { get; set; }
+    private readonly Stopwatch _watch = new();
+    private Song? _song;
+    private ConcertRecorder? _recorder;
+    private string _directory = string.Empty;
+    private string _pending = string.Empty;
+    private string _message = string.Empty;
+    private string? _deleting;
+    private string? _leftPath;
+    private string? _rightPath;
+    private bool _recording;
+    private bool _consent;
+    private bool _busy;
+    private int _seconds;
+    private IReadOnlyList<string> _takes = [];
+    private ElementReference _left;
+    private ElementReference _right;
+    private IJSObjectReference? _module;
+
+    protected override async Task OnInitializedAsync()
+    {
+        Guid user = await Data.EnsureInitializedAsync();
+        Song? song = await Repository.GetByIdAsync(SongId);
+        if (song?.UserId != user || song.Repertoire is null)
+        {
+            _message = "Сначала выбери аранжировку в репертуаре.";
+            return;
+        }
+
+        _song = song;
+        _directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "VoidGuitar", "Concert", user.ToString("N"), SongId.ToString("N"));
+        RefreshTakes();
+    }
+
+    private static string TakeLabel(string? path) => path is null ? "Выбери дубль" : File.GetLastWriteTime(path).ToString("dd.MM HH:mm:ss");
+
+    private void RefreshTakes()
+    {
+        _takes = Directory.Exists(_directory)
+            ? Directory.EnumerateFiles(_directory, "*.wav").OrderByDescending(File.GetLastWriteTimeUtc).ToList()
+            : [];
+    }
+
+    private async Task BeginAsync(CancellationToken cancellationToken)
+    {
+        _busy = true;
+        _message = string.Empty;
+        _seconds = 0;
+        await ClearAsync(cancellationToken);
+        _recording = false;
+        if (_consent)
+        {
+            _consent = false;
+            _pending = Path.Combine(_directory, $"{Guid.NewGuid():N}.tmp");
+            _recorder = new ConcertRecorder(Coordinator.CreateChannel());
+            _recording = await _recorder.StartAsync(_pending, cancellationToken);
+            if (!_recording)
+            {
+                _message = "Запись недоступна. Проверь доступ к микрофону или начни без записи.";
+                _busy = false;
+                return;
+            }
+        }
+
+        _watch.Restart();
+        _busy = false;
+    }
+
+    private async Task FinishAsync(CancellationToken cancellationToken)
+    {
+        _busy = true;
+        _watch.Stop();
+        _seconds = (int)_watch.Elapsed.TotalSeconds;
+        try
+        {
+            if (_recording && _recorder is not null)
+            {
+                if (await _recorder.StopAsync(cancellationToken))
+                {
+                    File.Move(_pending, Path.ChangeExtension(_pending, ".wav"));
+                    RefreshTakes();
+                }
+                else
+                {
+                    _message = "Нет аудиоданных. Дубль не сохранён.";
+                }
+            }
+        }
+        catch (IOException)
+        {
+            _message = "Не удалось сохранить запись. Проверь свободное место.";
+        }
+        finally
+        {
+            _recording = false;
+            _busy = false;
+            if (File.Exists(_pending))
+            {
+                File.Delete(_pending);
+            }
+        }
+    }
+
+    private async Task ConfirmAsync(CancellationToken cancellationToken)
+    {
+        if (_song?.Repertoire is { } entry)
+        {
+            _song.Repertoire = entry with { PerformanceSeconds = _seconds };
+            await Repository.UpsertSongAsync(_song, cancellationToken);
+            _seconds = 0;
+            _message = "Длительность обновлена. В программе учитывается один подтверждённый дубль готовой пьесы.";
+        }
+    }
+
+    private async Task LoadAsync(string path, bool left, CancellationToken cancellationToken)
+    {
+        _module ??= await JS.InvokeAsync<IJSObjectReference>("import", cancellationToken, "./_content/VoidGuitar.UI/js/concert.js");
+        using DotNetStreamReference stream = new(File.OpenRead(path));
+        await _module.InvokeVoidAsync("loadTake", cancellationToken, left ? _left : _right, stream);
+        if (left)
+        {
+            _leftPath = path;
+        }
+        else
+        {
+            _rightPath = path;
+        }
+    }
+
+    private async Task ClearAsync(CancellationToken cancellationToken)
+    {
+        if (_module is not null)
+        {
+            await _module.InvokeVoidAsync("clearTake", cancellationToken, _left);
+            await _module.InvokeVoidAsync("clearTake", cancellationToken, _right);
+            _leftPath = _rightPath = null;
+        }
+    }
+
+    private async Task DeleteAsync(string path, CancellationToken cancellationToken)
+    {
+        await ClearAsync(cancellationToken);
+        File.Delete(path);
+        _deleting = null;
+        RefreshTakes();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_recorder is not null)
+        {
+            await _recorder.DisposeAsync();
+        }
+
+        if (File.Exists(_pending))
+        {
+            File.Delete(_pending);
+        }
+
+        if (_module is not null)
+        {
+            await ClearAsync(CancellationToken.None);
+            await _module.DisposeAsync();
+        }
+    }
+}

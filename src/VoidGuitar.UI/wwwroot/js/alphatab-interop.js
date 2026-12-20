@@ -97,7 +97,13 @@ export function createPlayer(containerElement, dotNetRef, options) {
             name: t.name || `Track ${idx + 1}`,
             isPercussion: Boolean(t.isPercussion),
             isMuted: Boolean(t.playbackInfo?.isMute),
-            isSolo: Boolean(t.playbackInfo?.isSolo)
+            isSolo: Boolean(t.playbackInfo?.isSolo),
+            melody: (t.staves?.[0]?.bars ?? []).map(bar =>
+                (bar.voices?.[0]?.beats ?? []).flatMap(beat => {
+                    const pitches = (beat.notes ?? []).filter(note => !note.isTieDestination)
+                        .map(note => note.realValue).filter(Number.isFinite);
+                    return pitches.length ? [Math.max(...pitches)] : [];
+                }))
         }));
 
         dotNetRef.invokeMethodAsync('OnScoreLoaded', {

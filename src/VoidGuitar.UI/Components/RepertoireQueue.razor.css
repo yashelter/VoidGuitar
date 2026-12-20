@@ -1,0 +1,4 @@
+summary, label, article { display: block; padding-block: .6rem; }
+summary { cursor: pointer; font-weight: 600; }
+input, select { max-width: 100%; }
+article { overflow-wrap: anywhere; border-top: 1px solid currentColor; }

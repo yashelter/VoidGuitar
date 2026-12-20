@@ -278,6 +278,8 @@
                 @if (HasPlayableScore(primaryFile))
                 {
                     <AlphaTabPlayer @ref="_playerRef"
+                                    @key="selected.Id"
+                                    PracticeSong="selected"
                                     ScoreUrl="@ResolvePlayerUrl(primaryFile)"
                                     ScoreData="@ResolvePlayerBytes(primaryFile)"
                                     TitleOverride="@selected.Title"
@@ -816,6 +818,9 @@
         (SongSectionKind.Custom, "Свой фрагмент")
     ];
 
+    [SupplyParameterFromQuery(Name = "find")]
+    public string? FindTitle { get; set; }
+
     [SupplyParameterFromQuery(Name = "songId")]
     public string? QuerySongId { get; set; }
 
@@ -925,6 +930,19 @@
         }
 
         await LoadLibraryAsync();
+        if (Guid.TryParse(QuerySongId, out Guid requested) && _selectedSong?.Id == requested)
+        {
+            _activeTab = SongsTab.Player;
+        }
+        if (!string.IsNullOrWhiteSpace(FindTitle))
+        {
+            _activeTab = SongsTab.Songsterr;
+            _songsterrQuery = FindTitle;
+            if (RepertoireGoal.StarterSet.Any(goal => goal.SongsterrId.ToString(CultureInfo.InvariantCulture) == FindTitle))
+            {
+                await SearchSongsterrAsync();
+            }
+        }
         _isLoading = false;
     }
 
@@ -939,7 +957,7 @@
         if (Guid.TryParse(QuerySongId, out var queryGuid))
         {
             var match = _songs.FirstOrDefault(s => s.Id == queryGuid);
-            if (match is not null && _selectedSong?.Id != match.Id)
+            if (match is not null)
             {
                 await SelectSongAndOpenPlayerAsync(match);
             }
@@ -1138,7 +1156,11 @@
     {
         _songsterrSelectedMeta = meta;
         var selected = new HashSet<int>();
-        if (meta.Tracks.Any(t => t.Index == meta.PopularTrack && !t.IsEmpty))
+        if (RepertoireGoal.StarterSet.Any(goal => goal.SongsterrId == meta.SongId) && meta.Tracks.Any(track => track.Index == 0 && !track.IsEmpty))
+        {
+            selected.Add(0);
+        }
+        else if (meta.Tracks.Any(t => t.Index == meta.PopularTrack && !t.IsEmpty))
         {
             selected.Add(meta.PopularTrack);
         }
@@ -1238,6 +1260,12 @@
                 UpdatedAtUtc = DateTimeOffset.UtcNow,
                 Files = [songFile]
             };
+
+            RepertoireGoal? goal = RepertoireGoal.StarterSet.FirstOrDefault(item => item.SongsterrId == _songsterrSelectedMeta.SongId);
+            if (goal is not null && trackIndices.Contains(0))
+            {
+                Repertoire.BindArrangement(song, goal, result.Metadata.TotalBars, DateTimeOffset.UtcNow);
+            }
 
             var songRepo = Services.GetService<ISongRepository>();
             if (songRepo is not null)
@@ -1515,6 +1543,7 @@
                     ExternalUrl = string.IsNullOrWhiteSpace(_formExternalUrl) ? null : _formExternalUrl.Trim(),
                     Notes = string.IsNullOrWhiteSpace(_formNotes) ? null : _formNotes.Trim(),
                     IsBuiltInDemo = existing.IsBuiltInDemo,
+                    Repertoire = existing.Repertoire,
                     CreatedAtUtc = existing.CreatedAtUtc,
                     UpdatedAtUtc = DateTimeOffset.UtcNow,
                     Files = [.. existing.Files],

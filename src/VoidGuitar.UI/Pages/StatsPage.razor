@@ -62,6 +62,16 @@
     {
         var sum = _report.Summary;
 
+        <section class="vg-card">
+            <h2 class="vg-card-title">Концертная программа</h2>
+            <p>Готово · @_program.Ready из 6 · @((int)_program.Duration.TotalMinutes) мин @_program.Duration.Seconds с из 10 мин</p>
+            <p class="vg-card-muted">Для каждой готовой пьесы учитывается последний подтверждённый хронометраж выбранной версии.</p>
+            @foreach (Song piece in _program.Reviews)
+            {
+                <a class="vg-btn" href="@($"/concert/{piece.Id}")">@piece.Repertoire!.Goal · повтор с @piece.Repertoire.Progress.ReviewAt?.ToLocalTime().ToString("dd.MM HH:mm")</a>
+            }
+        </section>
+
         <div class="vg-tight-gap vg-pill-strip">
             @foreach (var days in PeriodOptions)
             {
@@ -482,6 +492,7 @@
     private readonly AnalyticsService _analyticsService = new();
 
     private Guid _userId;
+    private RepertoireSummary _program = Repertoire.Summarize([]);
     private bool _isLoading = true;
     private bool _isBusy;
     private bool _hasPracticeRepo;
@@ -630,6 +641,7 @@
 
             _catalogChordsCount = chords.Count;
             _songsCount = songs.Count;
+            _program = Repertoire.Summarize(songs);
 
             _lastInput = new AnalyticsInput
             {

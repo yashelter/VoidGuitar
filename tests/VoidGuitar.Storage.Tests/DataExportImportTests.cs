@@ -124,8 +124,10 @@ public class DataExportImportTests
                 ]
             });
 
+            Guid focusId = Guid.NewGuid();
             var song = await songRepo.UpsertSongAsync(new Song
             {
+                Repertoire = new RepertoireEntry("Blackbird", DateTimeOffset.UnixEpoch, new(3), focusId),
                 Id = Guid.NewGuid(),
                 UserId = userId,
                 Title = "Blackbird",
@@ -149,7 +151,7 @@ public class DataExportImportTests
                 [
                     new SongSection
                     {
-                        Id = Guid.NewGuid(),
+                        Id = focusId,
                         Name = "Verse Riff",
                         Kind = SongSectionKind.Riff,
                         StartBar = 1,
@@ -379,6 +381,9 @@ public class DataExportImportTests
 
             var restoredSong = await songRepo.GetByIdAsync(expectedSong.Id);
             Assert.NotNull(restoredSong);
+            Assert.Equal(expectedSong.Repertoire, restoredSong.Repertoire);
+            Assert.Equal(3, restoredSong.Repertoire?.Progress.Completed);
+            Assert.Equal(restoredSong.Sections.Single().Id, restoredSong.Repertoire?.SectionId);
             Assert.Equal(expectedSong.Title, restoredSong!.Title);
             Assert.Single(restoredSong.Files);
             Assert.Single(restoredSong.Sections);

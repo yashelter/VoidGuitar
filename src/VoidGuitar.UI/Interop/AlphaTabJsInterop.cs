@@ -8,7 +8,8 @@ public sealed record AlphaTabJsTrackDto(
     string Name,
     bool IsPercussion,
     bool IsMuted,
-    bool IsSolo);
+    bool IsSolo,
+    List<List<int>>? Melody = null);
 
 public sealed record AlphaTabJsScoreDto(
     string Title,

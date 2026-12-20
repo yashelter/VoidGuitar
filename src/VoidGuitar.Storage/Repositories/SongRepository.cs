@@ -147,6 +147,7 @@ public sealed class SongRepository : ISongRepository
         existing.Status = song.Status;
         existing.ChordSymbols = [.. song.ChordSymbols];
         existing.Notes = song.Notes;
+        existing.Repertoire = song.Repertoire;
         existing.ExternalUrl = song.ExternalUrl;
         existing.IsBuiltInDemo = song.IsBuiltInDemo;
         existing.UpdatedAtUtc = song.UpdatedAtUtc;

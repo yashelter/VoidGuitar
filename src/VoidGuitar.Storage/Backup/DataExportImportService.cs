@@ -561,6 +561,7 @@ public sealed class DataExportImportService : IDataExportImportService
                 Status = song.Status,
                 ChordSymbols = [.. song.ChordSymbols],
                 Notes = song.Notes,
+                Repertoire = song.Repertoire,
                 ExternalUrl = song.ExternalUrl,
                 IsBuiltInDemo = song.IsBuiltInDemo,
                 CreatedAtUtc = song.CreatedAtUtc,

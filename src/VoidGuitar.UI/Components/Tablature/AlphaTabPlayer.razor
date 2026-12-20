@@ -177,7 +177,13 @@
         }
     </div>
 
-    <div class="vg-at-viewport-shell">
+    @if (PracticeSong is not null && _loadedScore is { BarCount: > 0 } score)
+    {
+        <PhrasePractice @key="(score, _selectedTrackIndex)" Player="this" Song="PracticeSong"
+                        Melody="score.Tracks.FirstOrDefault(track => track.Index == _selectedTrackIndex)?.Melody"
+                        VisibilityChanged="value => _visibility = value" />
+    }
+    <div class="vg-at-viewport-shell" style="opacity:@_visibility.ToString(System.Globalization.CultureInfo.InvariantCulture)">
         <div @ref="_containerRef" class="vg-at-viewport"></div>
     </div>
 </div>
@@ -189,6 +195,8 @@
     [Inject] private IServiceProvider Services { get; set; } = default!;
 
     [Parameter] public string? ScoreUrl { get; set; }
+    [Parameter] public VoidGuitar.Core.Entities.Song? PracticeSong { get; set; }
+    private double _visibility = 1;
     [Parameter] public byte[]? ScoreData { get; set; }
     [Parameter] public string? TitleOverride { get; set; }
     [Parameter] public double InitialSpeed { get; set; } = 1.0;
@@ -544,6 +552,7 @@
     private async Task SelectTrackAsync(int trackIndex)
     {
         _selectedTrackIndex = trackIndex;
+        _visibility = 1;
         if (_interop is not null && _instanceId > 0)
         {
             await _interop.SelectTrackAsync(_instanceId, trackIndex);

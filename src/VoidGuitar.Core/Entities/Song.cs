@@ -21,6 +21,7 @@ public sealed class Song
     public SongLearningStatus Status { get; set; } = SongLearningStatus.WantToLearn;
     public List<string> ChordSymbols { get; set; } = [];
     public string? Notes { get; set; }
+    public RepertoireEntry? Repertoire { get; set; }
     public string? ExternalUrl { get; set; }
     public bool IsBuiltInDemo { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;

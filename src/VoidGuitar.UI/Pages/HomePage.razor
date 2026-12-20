@@ -22,6 +22,10 @@
     }
     else
     {
+        @if (!_workoutRunnerActive)
+        {
+            <RepertoirePanel UserId="_userId" @bind-Songs="_songs" />
+        }
         <section class="vg-card vg-workout-shell">
             <div class="vg-compact-bar">
                 <div class="vg-home-hero-head">
@@ -93,7 +97,10 @@
                                 @(_workoutAudio is null ? "Проверка по звуку" : "Остановить микрофон")
                             </button>
                         }
-                        <a class="vg-btn vg-btn-compact" href="@GetBlockDeepLink(block)">Модуль →</a>
+                        @if (block.ModuleType != PracticeModuleType.DailyWorkout)
+                        {
+                            <a class="vg-btn vg-btn-compact" href="@GetBlockDeepLink(block)">Модуль →</a>
+                        }
                     </div>
 
                     @switch (block.ModuleType)
@@ -323,6 +330,7 @@
                             break;
 
                         case PracticeModuleType.Songs:
+                            <p>@block.Description</p>
                             var song = block.TargetSongId.HasValue ? _songs.FirstOrDefault(s => s.Id == block.TargetSongId.Value) : null;
                             var section = song?.Sections.FirstOrDefault(sec => sec.Id == block.TargetSongSectionId);
                             <div class="vg-inline-drill">
@@ -355,6 +363,9 @@
                                     </button>
                                 </div>
                             </div>
+                            break;
+                        case PracticeModuleType.DailyWorkout:
+                            <p>@block.Description</p>
                             break;
                     }
 
@@ -472,6 +483,12 @@
                         <div class="vg-compact-bar">
                             <h3 class="vg-plan-heading">План занятия</h3>
                             <button type="button" class="vg-btn vg-btn-ghost" @onclick="() => { _customMinutes = _selectedDurationMinutes; _editingDuration = true; }">Изменить</button>
+                        </div>
+                        <div class="vg-btn-row">
+                            @foreach (int duration in RepertoireWorkout.Durations)
+                            {
+                                <button class="vg-btn" @onclick="() => PreviewRepertoire(duration)">Репертуар · @duration мин</button>
+                            }
                         </div>
                     }
                     else if (_previewPlan is null)
@@ -718,6 +735,13 @@
     {
         _customMinutes = Math.Clamp(_customMinutes, 5, 120);
         _previewPlan = CreateWorkout(_customMinutes);
+    }
+
+    private void PreviewRepertoire(int minutes)
+    {
+        _editingDuration = true;
+        _customMinutes = minutes;
+        _previewPlan = RepertoireWorkout.Create(_userId, _songs, minutes);
     }
 
     private PracticePlan CreateWorkout(int clamped) =>

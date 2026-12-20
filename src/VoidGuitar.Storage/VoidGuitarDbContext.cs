@@ -39,6 +39,7 @@ public sealed class VoidGuitarDbContext : DbContext
 
     protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
     {
+        configurationBuilder.IgnoreAny<RepertoireEntry>();
         configurationBuilder.Properties<DateTimeOffset>().HaveConversion<UtcDateTimeOffsetConverter>();
         configurationBuilder.Properties<DateTimeOffset?>().HaveConversion<NullableUtcDateTimeOffsetConverter>();
     }
@@ -244,6 +245,9 @@ public sealed class VoidGuitarDbContext : DbContext
         modelBuilder.Entity<Song>(entity =>
         {
             entity.ToTable("Songs");
+            entity.Property(song => song.Repertoire).HasConversion(
+                value => System.Text.Json.JsonSerializer.Serialize(value, System.Text.Json.JsonSerializerOptions.Default),
+                json => System.Text.Json.JsonSerializer.Deserialize<RepertoireEntry>(json, System.Text.Json.JsonSerializerOptions.Default));
             entity.HasKey(s => s.Id);
             entity.Property(s => s.Id).ValueGeneratedNever();
             entity.Property(s => s.Title).IsRequired().HasMaxLength(256);

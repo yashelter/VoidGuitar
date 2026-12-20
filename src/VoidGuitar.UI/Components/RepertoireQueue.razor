@@ -1,0 +1,97 @@
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@inject ISongRepository Repository
+
+<details>
+    <summary>Добавить в очередь из медиатеки</summary>
+    <p class="vg-card-muted">Выбери треки на устройстве. Используются только имена файлов. Доступные табы из библиотеки показаны первыми.</p>
+    <InputFile multiple accept="audio/*" OnChange="ChooseFiles" />
+    <label>Поиск <input @bind="_search" @bind:event="oninput" /></label>
+    <label>Инструмент
+        <select @bind="_instrument">
+            <option>Электрогитара</option>
+            <option>Акустика</option>
+        </select>
+    </label>
+    <label>Сложность до @_level из 5 <input type="range" min="1" max="5" @bind="_level" /></label>
+    <label><input type="checkbox" @bind="_soloOnly" /> Только сольные версии</label>
+    <p class="vg-card-muted">Инструмент и сольная игра определяются по названию. Для неизвестных версий отметь пригодность вручную. Сложность учитывается, если она указана в библиотеке.</p>
+    <div style="max-height: 18rem; overflow: auto">
+        @foreach (Song candidate in Candidates)
+        {
+            <article @key="candidate.Id">
+                <strong>@candidate.Title</strong> · @(candidate.Files.Count > 0 ? "Есть табы" : "Нужны табы")
+                <label><input type="checkbox" checked="@IsSolo(candidate)" @onchange="args => _solo[candidate.Id] = args.Value is true" /> Можно сыграть без вокала</label>
+                <button class="vg-btn" disabled="@(_saving || !IsSolo(candidate))" @onclick="() => AddAsync(candidate, CancellationToken.None)">В репертуар</button>
+            </article>
+        }
+    </div>
+    <p role="status">@_message</p>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public Guid UserId { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<Song> Songs { get; set; } = [];
+    [Parameter] public EventCallback Added { get; set; }
+    private const int MAX_FILES = 1000;
+    private const int MAX_LEVEL = 5;
+    private const string ELECTRIC = "Электрогитара";
+    private readonly Dictionary<Guid, bool> _solo = new();
+    private IReadOnlyList<Song> _files = [];
+    private string _search = string.Empty;
+    private string _message = string.Empty;
+    private string _instrument = ELECTRIC;
+    private int _level = MAX_LEVEL;
+    private bool _soloOnly;
+    private bool _saving;
+
+    private IEnumerable<Song> Candidates => Songs.Concat(_files)
+        .Where(song => song.Repertoire is null && !song.IsBuiltInDemo && song.Difficulty <= _level &&
+            song.Title.Contains(_search, StringComparison.OrdinalIgnoreCase) && (!_soloOnly || IsSolo(song)) &&
+            !Songs.Any(item => string.Equals(item.Repertoire?.Goal, song.Title, StringComparison.OrdinalIgnoreCase)))
+        .OrderByDescending(song => song.Files.Count > 0)
+        .ThenByDescending(song => MatchesInstrument(song.Title))
+        .ThenBy(song => song.Difficulty)
+        .DistinctBy(song => song.Title, StringComparer.OrdinalIgnoreCase);
+
+    private bool MatchesInstrument(string title) => _instrument == ELECTRIC
+        ? title.Contains("electric", StringComparison.OrdinalIgnoreCase) || title.Contains("электро", StringComparison.OrdinalIgnoreCase)
+        : title.Contains("acoustic", StringComparison.OrdinalIgnoreCase) || title.Contains("акуст", StringComparison.OrdinalIgnoreCase);
+
+    private bool IsSolo(Song song) => _solo.GetValueOrDefault(song.Id,
+        song.Title.Contains("fingerstyle", StringComparison.OrdinalIgnoreCase) ||
+        song.Title.Contains("solo guitar", StringComparison.OrdinalIgnoreCase) ||
+        song.Title.Contains("фингерстайл", StringComparison.OrdinalIgnoreCase));
+
+    private void ChooseFiles(InputFileChangeEventArgs args)
+    {
+        if (args.FileCount > MAX_FILES)
+        {
+            _message = $"Выбери до {MAX_FILES} треков за один раз.";
+            return;
+        }
+
+        _files = args.GetMultipleFiles(MAX_FILES).Select(file => new Song
+        {
+            Id = Guid.NewGuid(), UserId = UserId, Title = Path.GetFileNameWithoutExtension(file.Name)
+        }).Where(song => !string.IsNullOrWhiteSpace(song.Title)).ToList();
+        _message = $"Загружено названий · {_files.Count}";
+    }
+
+    private async Task AddAsync(Song candidate, CancellationToken cancellationToken)
+    {
+        _saving = true;
+        try
+        {
+            candidate.Repertoire = new RepertoireEntry(candidate.Title, DateTimeOffset.UtcNow, new(), Instrument: _instrument);
+            await Repository.UpsertSongAsync(candidate, cancellationToken);
+            await Added.InvokeAsync();
+            _message = $"В очереди · {candidate.Title}";
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}

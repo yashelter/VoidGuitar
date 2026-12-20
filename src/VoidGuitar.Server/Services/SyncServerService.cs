@@ -436,6 +436,7 @@ public sealed class SyncServerService
                     Status = song.Status,
                     ChordSymbols = [.. song.ChordSymbols],
                     Notes = song.Notes,
+                    Repertoire = song.Repertoire,
                     ExternalUrl = song.ExternalUrl,
                     IsBuiltInDemo = song.IsBuiltInDemo,
                     CreatedAtUtc = song.CreatedAtUtc == default ? DateTimeOffset.UtcNow : song.CreatedAtUtc,
@@ -490,6 +491,7 @@ public sealed class SyncServerService
                 existing.Status = song.Status;
                 existing.ChordSymbols = [.. song.ChordSymbols];
                 existing.Notes = song.Notes;
+                existing.Repertoire = song.Repertoire;
                 existing.ExternalUrl = song.ExternalUrl;
                 existing.IsBuiltInDemo = song.IsBuiltInDemo;
                 existing.UpdatedAtUtc = song.UpdatedAtUtc;

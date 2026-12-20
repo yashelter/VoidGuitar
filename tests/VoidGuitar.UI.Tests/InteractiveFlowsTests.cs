@@ -27,6 +27,94 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
     private BunitContext _ctx = default!;
 
     [Fact]
+    public async Task ConcertRunsWithoutHintsAndRequiresConsentForEachTakeAsync()
+    {
+        ISongRepository songs = _ctx.Services.GetRequiredService<ISongRepository>();
+        Song song = await songs.UpsertSongAsync(new Song
+        {
+            UserId = StorageDefaults.DefaultLocalUserId,
+            Title = "Pacific Rim",
+            Repertoire = new RepertoireEntry("Pacific Rim", DateTimeOffset.UtcNow, new())
+        });
+        SimulatedAudioInputService input = _ctx.Services.GetRequiredService<SimulatedAudioInputService>();
+        IRenderedComponent<ConcertPage> page = _ctx.Render<ConcertPage>(parameters => parameters.Add(item => item.SongId, song.Id));
+        page.WaitForElement(".vg-btn-primary").Click();
+        Assert.Empty(page.FindAll("input"));
+        Assert.Equal(AudioInputStatus.Stopped, input.Status);
+        page.Find(".vg-btn-primary").Click();
+        input.SimulateStatus(AudioInputStatus.PermissionDenied);
+        page.Find("input").Change(true);
+        page.Find(".vg-btn-primary").Click();
+        page.WaitForAssertion(() => Assert.Contains("Запись недоступна", page.Find("section").TextContent));
+        input.SimulateStatus(AudioInputStatus.Stopped);
+        page.Find("input").Change(true);
+        page.Find(".vg-btn-primary").Click();
+        page.WaitForAssertion(() => Assert.Equal(AudioInputStatus.Running, input.Status));
+        input.EnqueueSamples(new float[1024]);
+        Assert.True(input.PumpNextFrame());
+        page.Find(".vg-btn-primary").Click();
+        page.WaitForElement(".vg-btn-row");
+        Assert.False(page.Find("input").HasAttribute("checked"));
+        page.Find(".vg-btn-row button:last-child").Click();
+        page.Find(".vg-btn-danger").Click();
+        page.WaitForAssertion(() => Assert.Empty(page.FindAll(".vg-btn-row")));
+    }
+
+    [Fact]
+    public async Task RepertoireMigratesLegacyMarkAndRemovesItAfterSaveAsync()
+    {
+        Guid user = StorageDefaults.DefaultLocalUserId;
+        string key = $"voidguitar.repertoire.v1.{user}.Pacific Rim";
+        _ctx.JSInterop.Setup<string>("localStorage.getItem", key).SetResult("""{"Completed":4}""");
+        IRenderedComponent<RepertoirePanel> panel = _ctx.Render<RepertoirePanel>(parameters => parameters
+            .Add(component => component.UserId, user).Add(component => component.Songs, Array.Empty<Song>()));
+        panel.WaitForAssertion(() => Assert.Contains("4/7", panel.Find("article").TextContent));
+        ISongRepository songs = _ctx.Services.GetRequiredService<ISongRepository>();
+        Song saved = Assert.Single(await songs.GetSongsAsync(user), item => item.Repertoire?.Goal == "Pacific Rim");
+        Assert.Equal(4, saved.Repertoire!.Progress.Completed);
+        Assert.Single(_ctx.JSInterop.Invocations["localStorage.removeItem"]);
+    }
+
+    [Fact]
+    public void RepertoireQueueFiltersSoloAndDifficulty()
+    {
+        Song[] library =
+        [
+            new() { Id = Guid.NewGuid(), Title = "City Ruins fingerstyle", Difficulty = 4 },
+            new() { Id = Guid.NewGuid(), Title = "Rhythm Guitar", Difficulty = 2 }
+        ];
+        IRenderedComponent<RepertoireQueue> panel = _ctx.Render<RepertoireQueue>(parameters => parameters
+            .Add(component => component.UserId, StorageDefaults.DefaultLocalUserId)
+            .Add(component => component.Songs, library));
+        Assert.Equal(2, panel.FindAll("article").Count);
+        panel.Find("input[type=checkbox]").Change(true);
+        Assert.Contains("City Ruins", Assert.Single(panel.FindAll("article")).TextContent);
+        panel.Find("input[type=range]").Change("3");
+        Assert.Empty(panel.FindAll("article"));
+    }
+
+    [Fact]
+    public async Task RepertoireKeepsEachVersionIndependentAsync()
+    {
+        Guid userId = StorageDefaults.DefaultLocalUserId;
+        ISongRepository songs = _ctx.Services.GetRequiredService<ISongRepository>();
+        Song lead = await songs.UpsertSongAsync(new Song { UserId = userId, Title = "Pacific Rim (lead)" });
+        Song other = await songs.UpsertSongAsync(new Song { UserId = userId, Title = "Pacific Rim (solo)" });
+        IReadOnlyList<Song> library = await songs.GetSongsAsync(userId);
+        IRenderedComponent<RepertoirePanel> panel = _ctx.Render<RepertoirePanel>(parameters => parameters
+            .Add(component => component.UserId, userId).Add(component => component.Songs, library));
+        panel.WaitForElement("article select").Change(lead.Id.ToString());
+        panel.WaitForElement($"a[href='/songs?songId={lead.Id}']");
+        panel.Find("article button").Click();
+        panel.WaitForAssertion(() => Assert.Contains("1/7", panel.Find("article").TextContent));
+        panel.Find("article select").Change(other.Id.ToString());
+        panel.WaitForAssertion(() => Assert.Contains("0/7", panel.Find("article").TextContent));
+        panel.Find("article select").Change(lead.Id.ToString());
+        panel.WaitForAssertion(() => Assert.Contains("1/7", panel.Find("article").TextContent));
+        Assert.Contains("0/7", panel.FindAll("article")[1].TextContent);
+    }
+
+    [Fact]
     public void PracticePage_AllModulesAvailableWithoutHistory()
     {
         IRenderedComponent<PracticePage> page = _ctx.Render<PracticePage>();
@@ -493,15 +581,15 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
         string original = page.WaitForElement(".vg-day b").TextContent;
         page.Find(".vg-compact-bar .vg-btn-ghost").Click();
         page.Find(".vg-mins-input").Change("17");
-        page.Find(".vg-btn-primary").Click();
+        page.Find(".vg-workout-shell .vg-btn-primary").Click();
         Assert.Contains("17 мин", page.Find("h3").TextContent);
         page.Find(".vg-compact-bar .vg-btn").Click();
         page.FindAll(".vg-workout-shell > .vg-btn").Last().Click();
         Assert.Equal(original, page.Find(".vg-day b").TextContent);
         page.Find(".vg-compact-bar .vg-btn-ghost").Click();
         page.Find(".vg-mins-input").Change("17");
-        page.Find(".vg-btn-primary").Click();
-        page.Find(".vg-btn-primary").Click();
+        page.Find(".vg-workout-shell .vg-btn-primary").Click();
+        page.Find(".vg-workout-shell .vg-btn-primary").Click();
         Assert.Equal("17 мин", page.Find(".vg-day b").TextContent);
     }
 

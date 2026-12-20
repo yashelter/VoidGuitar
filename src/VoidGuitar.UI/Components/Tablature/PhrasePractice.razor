@@ -1,0 +1,164 @@
+@using VoidGuitar.Audio
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@inject TrainingAudioSessionBridge Audio
+@inject ISongRepository Repository
+@implements IAsyncDisposable
+
+<details class="vg-card">
+    <summary>Разучивание · такты @_phrase.Start–@_phrase.End · @_phrase.Bpm уд/мин</summary>
+    <p>Три чистых повтора повышают темп. Серия · @_phrase.Streak из 3</p>
+    <div class="vg-btn-row">
+        <button class="vg-btn" @onclick="() => LoopAsync(_phrase, CancellationToken.None)">Слушать петлю</button>
+        <button class="vg-btn" @onclick="() => LoopAsync(_phrase.Junction(Player.TotalBars), CancellationToken.None)">Стык</button>
+        <button class="vg-btn" @onclick="() => LoopAsync(_phrase.Next(Player.TotalBars), CancellationToken.None)">Следующая фраза</button>
+        <button class="vg-btn" @onclick="() => ReportAsync(true, CancellationToken.None)">Чисто</button>
+        <button class="vg-btn" @onclick="() => ReportAsync(false, CancellationToken.None)">Сложно</button>
+        <button class="vg-btn" @onclick="ToggleHintsAsync">@HintLabel</button>
+        <button class="vg-btn" @onclick="() => ListenAsync(CancellationToken.None)">@(_listening ? "Остановить проверку" : "Проверить мелодию")</button>
+    </div>
+    <p role="status">@_message</p>
+</details>
+
+@code {
+    [Parameter, EditorRequired] public AlphaTabPlayer Player { get; set; } = default!;
+    [Parameter, EditorRequired] public Song Song { get; set; } = default!;
+    [Parameter] public List<List<int>>? Melody { get; set; }
+    [Parameter] public EventCallback<double> VisibilityChanged { get; set; }
+
+    private const int FIRST_PHRASE_END = 4;
+    private const float MIN_CONFIDENCE = 0.75f;
+    private const float SILENCE_DB = -55;
+    private const int POLL_MS = 60;
+    private static readonly double[] Visibility = [1, 0.3, 0];
+    private PhrasePracticeState _phrase = default!;
+    private int _hint;
+    private string HintLabel => _hint switch { 0 => "Приглушить табы", 1 => "Скрыть табы", _ => "Показать табы" };
+    private string _message = "Для проверки сыграй верхние ноты по одной, с короткими паузами.";
+    private bool _listening;
+    private CancellationTokenSource? _poll;
+
+    protected override void OnInitialized()
+    {
+        SongSection? focus = Repertoire.Focus(Song);
+        _phrase = PhrasePracticeState.Create(focus?.StartBar ?? 1, focus?.EndBar ?? FIRST_PHRASE_END,
+            focus?.CurrentBpm ?? Song.CurrentPracticeBpm, focus?.TargetBpm ?? Song.OriginalBpm, Player.TotalBars);
+    }
+
+    private async Task ToggleHintsAsync()
+    {
+        _hint = (_hint + 1) % Visibility.Length;
+        await VisibilityChanged.InvokeAsync(Visibility[_hint]);
+    }
+
+    private async Task LoopAsync(PhrasePracticeState phrase, CancellationToken cancellationToken)
+    {
+        await StopAsync(cancellationToken);
+        _phrase = phrase;
+        await Player.SetPlaybackSpeedAsync((double)phrase.Bpm / Math.Max(1, Song.OriginalBpm));
+        await Player.SetLoopRangeAsync(phrase.Start, phrase.End);
+        await Player.PlayAsync();
+    }
+
+    private async Task ReportAsync(bool clean, CancellationToken cancellationToken)
+    {
+        await StopAsync(cancellationToken);
+        _phrase = _phrase.Report(clean);
+        await Player.SetPlaybackSpeedAsync((double)_phrase.Bpm / Math.Max(1, Song.OriginalBpm));
+        SongSection? section = Song.Sections.FirstOrDefault(item => item.StartBar == _phrase.Start && item.EndBar == _phrase.End);
+        if (section is not null)
+        {
+            section.CurrentBpm = _phrase.Bpm;
+            section.LastPracticedAtUtc = DateTimeOffset.UtcNow;
+            await Repository.UpsertSectionAsync(section, cancellationToken);
+        }
+    }
+
+    private async Task ListenAsync(CancellationToken cancellationToken)
+    {
+        if (_listening)
+        {
+            await StopAsync(cancellationToken);
+            return;
+        }
+
+        List<int> notes = Melody?.Skip(_phrase.Start - 1).Take(_phrase.End - _phrase.Start + 1)
+            .SelectMany(bar => bar).ToList() ?? [];
+        if (notes.Count == 0)
+        {
+            _message = "Нет нот для проверки. Выбери мелодическую дорожку.";
+            return;
+        }
+
+        await Player.PauseAsync();
+        LiveAudioAnalysisSession? session = await Audio.StartSessionAsync(AudioAnalysisMode.SingleNote, cancellationToken: cancellationToken);
+        if (session is null || !Audio.IsLiveRunning)
+        {
+            _message = "Микрофон недоступен. Отметь результат вручную.";
+            await Audio.StopSessionAsync(cancellationToken);
+            return;
+        }
+
+        _listening = true;
+        _poll = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        using PeriodicTimer timer = new(TimeSpan.FromMilliseconds(POLL_MS));
+        CancellationToken token = _poll.Token;
+        long lastSample = session.LatestPitch.SamplePosition;
+        int index = 0;
+        int previous = -1;
+        _message = $"Сыграй мелодию · 0 из {notes.Count}";
+        StateHasChanged();
+        try
+        {
+            while (await timer.WaitForNextTickAsync(token))
+            {
+                LivePitchReading pitch = session.LatestPitch;
+                if (!pitch.HasPitch || pitch.Confidence < MIN_CONFIDENCE || session.LatestLevel.RmsDb < SILENCE_DB)
+                {
+                    previous = -1;
+                    continue;
+                }
+
+                if (lastSample == pitch.SamplePosition || previous == pitch.MidiNote)
+                {
+                    continue;
+                }
+
+                lastSample = pitch.SamplePosition;
+                previous = pitch.MidiNote;
+                if (previous == notes[index])
+                {
+                    index++;
+                }
+
+                _message = $"{pitch.NoteName} · совпало по порядку {index} из {notes.Count}";
+                if (index == notes.Count)
+                {
+                    await StopAsync(cancellationToken);
+                    break;
+                }
+
+                StateHasChanged();
+            }
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            return;
+        }
+    }
+
+    private async Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (_listening)
+        {
+            _listening = false;
+            _poll?.Cancel();
+            _poll?.Dispose();
+            _poll = null;
+            await Audio.StopSessionAsync(cancellationToken);
+        }
+    }
+
+    public async ValueTask DisposeAsync() => await StopAsync(CancellationToken.None);
+}

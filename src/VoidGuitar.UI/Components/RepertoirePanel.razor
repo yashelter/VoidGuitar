@@ -1,0 +1,190 @@
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.Core.Training
+@using VoidGuitar.Storage.Repositories
+@using System.Text.Json
+@inject IJSRuntime JS
+@inject ISongRepository Repository
+
+<section class="vg-card">
+    <h2 class="vg-card-title">Мой репертуар</h2>
+    @if (_loaded)
+    {
+        <p class="vg-card-muted">Готовы к исполнению · @Repertoire.Active(_library).Count(song => song.Repertoire!.Progress.Ready) из @Goals.Count</p>
+        @foreach (RepertoireGoal goal in Goals)
+        {
+            Song? song = Repertoire.Selected(_library, goal.Title);
+            RepertoireProgress state = song?.Repertoire?.Progress ?? new();
+            <article @key="goal.Title">
+                <strong>@goal.Title · @state.Completed/@goal.Steps.Count</strong>
+                <progress aria-label="@goal.Title" value="@state.Completed" max="@goal.Steps.Count"></progress>
+                <div class="vg-card-muted">@goal.Instrument</div>
+                @if (state.Ready)
+                {
+                    <p>Готово к исполнению по памяти</p>
+                }
+                else
+                {
+                    <p>@goal.Steps[state.Completed]</p>
+                    @if (state.ReviewAt is DateTimeOffset due && due > DateTimeOffset.UtcNow)
+                    {
+                        <p>Проверка с @due.ToLocalTime().ToString("dd.MM.yyyy HH:mm")</p>
+                    }
+                }
+                @if (song is not null)
+                {
+                    <a class="vg-btn" href="@($"/songs?songId={song.Id}")">Открыть · @song.Title @song.Artist</a>
+                    <a class="vg-btn" href="@($"/concert/{song.Id}")">Концерт</a>
+                    @if (song.Sections.Count > 0)
+                    {
+                        <label>Фрагмент
+                            <select disabled="@_saving" value="@song.Repertoire!.SectionId"
+                                    @onchange="args => SaveAsync(song, song.Repertoire! with { SectionId = Guid.TryParse(args.Value?.ToString(), out Guid id) ? id : null }, CancellationToken.None)">
+                                <option value="">Самый сложный</option>
+                                @foreach (SongSection section in song.Sections)
+                                {
+                                    <option value="@section.Id">@section.Name · @section.StartBar–@section.EndBar</option>
+                                }
+                            </select>
+                        </label>
+                    }
+                }
+                <details open="@(song is null)">
+                <summary>@(song is null ? "Выбрать аранжировку" : "Сменить аранжировку")</summary>
+                <label>Аранжировка
+                    <select disabled="@_saving" value="@song?.Id" @onchange="args => SelectAsync(goal, args.Value?.ToString(), CancellationToken.None)">
+                        <option disabled value="">Выбери из библиотеки</option>
+                        @foreach (Song candidate in _library.Where(item => item.Repertoire?.Goal == goal.Title || item.Repertoire is null)
+                            .OrderByDescending(item => item.Title.Contains(goal.Title, StringComparison.OrdinalIgnoreCase)))
+                        {
+                            <option value="@candidate.Id">@candidate.Title · @candidate.Artist · @candidate.Files.FirstOrDefault()?.FileName</option>
+                        }
+                    </select>
+                </label>
+                <div class="actions">
+                    @if (goal.SongsterrId > 0)
+                    {
+                        <a class="vg-btn" href="@($"/songs?find={goal.SongsterrId}")">Импорт · @goal.Tuning</a>
+                    }
+                    <a class="vg-btn" href="@($"/songs?find={Uri.EscapeDataString(goal.Title)}")">Найти на Songsterr</a>
+                </div>
+                </details>
+                <div class="actions">
+                    @if (!state.Ready)
+                    {
+                        <button class="vg-btn vg-btn-primary" disabled="@(_saving || state.ReviewAt > DateTimeOffset.UtcNow)"
+                                @onclick="() => MarkAsync(goal, song, state.Advance(DateTimeOffset.UtcNow), CancellationToken.None)">Сыграл</button>
+                    }
+                    @if (state.Completed > 0)
+                    {
+                        <button class="vg-btn" disabled="@_saving"
+                                @onclick="() => MarkAsync(goal, song, state.Undo(), CancellationToken.None)">На шаг назад</button>
+                    }
+                </div>
+            </article>
+        }
+    }
+    @if (_loaded)
+    {
+        <RepertoireQueue Songs="_library" UserId="UserId" Added="ReloadAsync" />
+    }
+    @if (_error)
+    {
+        <p role="alert">Не удалось прочитать или сохранить отметки репертуара.</p>
+    }
+</section>
+
+@code {
+    [Parameter, EditorRequired] public Guid UserId { get; set; }
+    [Parameter, EditorRequired] public IReadOnlyList<Song> Songs { get; set; } = [];
+    [Parameter] public EventCallback<IReadOnlyList<Song>> SongsChanged { get; set; }
+
+    private IReadOnlyList<Song> _library = [];
+    private IReadOnlyList<RepertoireGoal> Goals => RepertoireGoal.StarterSet.Concat(
+        Repertoire.Active(_library)
+            .Where(item => !RepertoireGoal.StarterSet.Any(goal => goal.Title == item.Repertoire!.Goal))
+            .Select(item => new RepertoireGoal(item.Repertoire!.Goal, item.Repertoire.Instrument,
+                "Сыграй узнаваемую фразу мелодии без фонограммы.",
+                "Разбери остальные части отдельно и подготовь окончание.",
+                "Повтори переходы между частями без пауз."))).ToList();
+
+    private async Task ReloadAsync()
+    {
+        _library = await Repository.GetSongsAsync(UserId);
+        await SongsChanged.InvokeAsync(_library);
+    }
+    private bool _loaded;
+    private bool _saving;
+    private bool _error;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        _library = Songs;
+        foreach (RepertoireGoal goal in RepertoireGoal.StarterSet)
+        {
+            string key = $"voidguitar.repertoire.v1.{UserId}.{goal.Title}";
+            try
+            {
+                string? json = await JS.InvokeAsync<string?>("localStorage.getItem", key);
+                if (json is not null && Repertoire.Selected(_library, goal.Title) is null &&
+                    JsonSerializer.Deserialize<RepertoireProgress>(json) is { Completed: >= 0 and <= RepertoireProgress.STEP_COUNT } state)
+                {
+                    await MarkAsync(goal, null, state, CancellationToken.None);
+                    if (!_error)
+                    {
+                        await JS.InvokeVoidAsync("localStorage.removeItem", key);
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is JSException or JsonException)
+            {
+                _error = true;
+            }
+        }
+
+        _loaded = true;
+        StateHasChanged();
+    }
+
+    private async Task SelectAsync(RepertoireGoal goal, string? value, CancellationToken cancellationToken)
+    {
+        if (Guid.TryParse(value, out Guid id) && _library.FirstOrDefault(item => item.Id == id) is Song song)
+        {
+            await SaveAsync(song, Repertoire.Select(song, goal.Title, DateTimeOffset.UtcNow), cancellationToken);
+        }
+    }
+
+    private async Task MarkAsync(RepertoireGoal goal, Song? song, RepertoireProgress progress, CancellationToken cancellationToken)
+    {
+        song ??= new Song { UserId = UserId, Title = goal.Title, Artist = goal.Instrument };
+        RepertoireEntry entry = song.Repertoire ?? Repertoire.Select(song, goal.Title, DateTimeOffset.UtcNow);
+        await SaveAsync(song, entry with { Progress = progress }, cancellationToken);
+    }
+
+    private async Task SaveAsync(Song song, RepertoireEntry entry, CancellationToken cancellationToken)
+    {
+        _saving = true;
+        RepertoireEntry? previous = song.Repertoire;
+        try
+        {
+            song.Repertoire = entry;
+            await Repository.UpsertSongAsync(song, cancellationToken);
+            _library = await Repository.GetSongsAsync(UserId, cancellationToken: cancellationToken);
+            _error = false;
+            await SongsChanged.InvokeAsync(_library);
+        }
+        catch (Microsoft.EntityFrameworkCore.DbUpdateException)
+        {
+            song.Repertoire = previous;
+            _error = true;
+        }
+        finally
+        {
+            _saving = false;
+        }
+    }
+}
