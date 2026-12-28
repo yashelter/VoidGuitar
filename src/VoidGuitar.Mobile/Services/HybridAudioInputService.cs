@@ -6,7 +6,7 @@ namespace VoidGuitar.Mobile.Services;
 
 /// <summary>
 /// Cross-platform <see cref="IAudioInputService"/> that routes audio capture either to the
-/// native platform backend (Android/iOS/Windows) or to <see cref="SimulatedAudioInputService"/>
+/// native platform backend (Android/iOS) or to <see cref="SimulatedAudioInputService"/>
 /// when the user chooses simulated / no-microphone mode.
 /// </summary>
 public sealed class HybridAudioInputService : IAudioInputService

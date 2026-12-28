@@ -1,0 +1,251 @@
+.gt-metro {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    padding: calc(16px + env(safe-area-inset-top, 0px)) 20px 18px;
+    background-color: #16181a;
+    background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+    background-size: 24px 24px;
+    color: #f3f4f6;
+    overflow-y: auto;
+}
+
+.gt-metro-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.gt-metro-title {
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+}
+
+.gt-metro-badge {
+    font-size: 12px;
+    font-weight: 700;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.1);
+    color: #e5e7eb;
+}
+
+.gt-metro-badge.is-live {
+    background: rgba(0, 208, 132, 0.2);
+    color: #00d084;
+}
+
+.gt-metro-badge.is-warn {
+    background: rgba(245, 158, 11, 0.22);
+    color: #fbbf24;
+}
+
+.gt-metro-bpm-hero {
+    display: flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+}
+
+.gt-metro-bpm-val {
+    font-size: 68px;
+    font-weight: 800;
+    line-height: 1;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    font-variant-numeric: tabular-nums;
+    color: #ffffff;
+}
+
+.gt-metro-bpm-unit {
+    font-size: 14px;
+    font-weight: 700;
+    color: #9ca3af;
+}
+
+.gt-metro-dots {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    margin: 18px 0 22px;
+}
+
+.gt-metro-dot {
+    width: 16px;
+    height: 16px;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    transition: transform 0.08s ease, background 0.08s ease;
+}
+
+.gt-metro-dot.is-accent {
+    width: 22px;
+    height: 22px;
+    border: 2px solid rgba(0, 208, 132, 0.65);
+}
+
+.gt-metro-dot.is-current {
+    background: #ffffff;
+    transform: scale(1.18);
+}
+
+.gt-metro-dot.is-accent.is-current {
+    background: #00d084;
+    box-shadow: 0 0 18px rgba(0, 208, 132, 0.55);
+}
+
+.gt-metro-controls {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+    flex: 1;
+}
+
+.gt-metro-range {
+    width: 100%;
+    accent-color: #00d084;
+    height: 6px;
+}
+
+.gt-metro-steppers {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 8px;
+}
+
+.gt-metro-step {
+    padding: 12px 0;
+    border-radius: 12px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: #22252b;
+    color: #f3f4f6;
+    font-size: 13px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    cursor: pointer;
+}
+
+.gt-metro-step.is-tap {
+    border-color: #00d084;
+    background: rgba(0, 208, 132, 0.16);
+    color: #00d084;
+    font-family: inherit;
+}
+
+.gt-metro-section {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.gt-metro-label {
+    font-size: 12px;
+    font-weight: 600;
+    color: #9ca3af;
+}
+
+.gt-metro-sigs {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 6px;
+}
+
+.gt-metro-chip {
+    padding: 9px 0;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background: #22252b;
+    color: #e5e7eb;
+    font-size: 12px;
+    font-weight: 700;
+    font-family: ui-monospace, SFMono-Regular, monospace;
+    cursor: pointer;
+}
+
+.gt-metro-chip.is-selected {
+    background: #00d084;
+    border-color: #00d084;
+    color: #071912;
+}
+
+.gt-metro-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+}
+
+.gt-metro-card {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    padding: 12px;
+    border-radius: 14px;
+    background: #1f2228;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.gt-metro-card select {
+    background: #16181a;
+    color: #ffffff;
+    border: 1px solid #323741;
+    border-radius: 8px;
+    padding: 6px 8px;
+    font-size: 13px;
+}
+
+.gt-metro-toggle-card {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 3px;
+    padding: 12px;
+    border-radius: 14px;
+    background: #1f2228;
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    color: #e5e7eb;
+    font-size: 12px;
+    text-align: left;
+    cursor: pointer;
+}
+
+.gt-metro-toggle-card span {
+    color: #9ca3af;
+}
+
+.gt-metro-toggle-card.is-on {
+    border-color: #00d084;
+    background: rgba(0, 208, 132, 0.12);
+}
+
+.gt-metro-toggle-card.is-on span {
+    color: #00d084;
+}
+
+.gt-metro-footer {
+    margin-top: 18px;
+}
+
+.gt-metro-play-btn {
+    width: 100%;
+    padding: 15px 20px;
+    border-radius: 999px;
+    border: none;
+    background: #00d084;
+    color: #071912;
+    font-size: 15px;
+    font-weight: 800;
+    cursor: pointer;
+    box-shadow: 0 8px 24px rgba(0, 208, 132, 0.28);
+}
+
+.gt-metro-play-btn.is-stop {
+    background: #ef4444;
+    color: #ffffff;
+    box-shadow: 0 8px 24px rgba(239, 68, 68, 0.28);
+}

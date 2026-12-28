@@ -9,7 +9,6 @@ namespace VoidGuitar.Core.Updates;
 
 public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdateOptions options)
 {
-    public const string WINDOWS_ASSET_SUFFIX = "-win-x64.exe";
     public const string ANDROID_ASSET_SUFFIX = "-android.apk";
 
     private const int RELEASES_PER_PAGE = 30;
@@ -74,9 +73,7 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
                 continue;
             }
 
-            string expectedName = _options.AssetSuffix == WINDOWS_ASSET_SUFFIX
-                ? $"VoidGuitarSetup-{release.Tag}{_options.AssetSuffix}"
-                : $"VoidGuitar-{release.Tag}{_options.AssetSuffix}";
+            string expectedName = $"VoidGuitar-{release.Tag}{_options.AssetSuffix}";
             string expectedUrl = $"https://github.com/{_options.Repository}/releases/download/{Uri.EscapeDataString(release.Tag)}/{Uri.EscapeDataString(expectedName)}";
             AssetDto? asset = release.Assets.FirstOrDefault(candidate =>
                 candidate.Name == expectedName && candidate.Url == expectedUrl && candidate.Size > 0);

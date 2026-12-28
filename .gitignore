@@ -49,3 +49,8 @@ BundleArtifacts/
 TestResults/
 coverage*.xml
 coverage*.json
+
+# Local build reports and source exports
+.artifacts/
+/repomix-output.xml
+/pack[123]-*.xml

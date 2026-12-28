@@ -1,0 +1,25 @@
+@using Microsoft.AspNetCore.Components.Routing
+@inherits LayoutComponentBase
+
+<div class="gt-shell">
+    <main class="gt-main">
+        @Body
+    </main>
+
+    <nav class="gt-bottom-nav" aria-label="Навигация">
+        <NavLink class="gt-nav-item" href="" Match="NavLinkMatch.All">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round">
+                <circle cx="12" cy="8" r="5" />
+                <path d="M12 13v4m-3 3h6" />
+            </svg>
+            <span>Тюнер</span>
+        </NavLink>
+        <NavLink class="gt-nav-item" href="metronome" Match="NavLinkMatch.Prefix">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round">
+                <path d="m6 21 4-18h4l4 18Z" />
+                <path d="m12 15 6-8" />
+            </svg>
+            <span>Метроном</span>
+        </NavLink>
+    </nav>
+</div>

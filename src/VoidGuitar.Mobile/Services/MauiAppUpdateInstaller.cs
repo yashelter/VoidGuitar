@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using VoidGuitar.Core.Interfaces;
 
 namespace VoidGuitar.Mobile.Services;
@@ -18,7 +17,7 @@ public sealed class MauiAppUpdateInstaller : IAppUpdateInstaller
         {
             foreach (string file in Directory.EnumerateFiles(DownloadDirectory, "VoidGuitar*"))
             {
-                if (Path.GetExtension(file) is ".apk" or ".exe" or ".download")
+                if (Path.GetExtension(file) is ".apk" or ".download")
                 {
                     File.Delete(file);
                 }
@@ -26,7 +25,7 @@ public sealed class MauiAppUpdateInstaller : IAppUpdateInstaller
         }
         catch (IOException)
         {
-            // The Windows installer may still hold the previous download during startup.
+            // A previous download may still be in use.
         }
         catch (UnauthorizedAccessException)
         {
@@ -56,25 +55,14 @@ public sealed class MauiAppUpdateInstaller : IAppUpdateInstaller
             return true;
         });
 #else
-        return await Task.FromResult(OperatingSystem.IsWindows());
+        return await Task.FromResult(false);
 #endif
     }
 
     public async Task InstallAsync(string installerPath, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-#if WINDOWS
-        await MainThread.InvokeOnMainThreadAsync(() =>
-        {
-            using Process installer = Process.Start(new ProcessStartInfo
-            {
-                FileName = installerPath,
-                Arguments = "/SILENT /CLOSEAPPLICATIONS",
-                UseShellExecute = true
-            }) ?? throw new InvalidOperationException("Unable to start the update installer.");
-            Application.Current?.Quit();
-        });
-#elif ANDROID
+#if ANDROID
         await MainThread.InvokeOnMainThreadAsync(() =>
         {
             global::Android.Content.Context context = Platform.AppContext;
@@ -90,7 +78,7 @@ public sealed class MauiAppUpdateInstaller : IAppUpdateInstaller
         });
 #else
         await Task.CompletedTask;
-        throw new PlatformNotSupportedException("In-app installation is only available on Windows and Android.");
+        throw new PlatformNotSupportedException("In-app installation is only available on Android.");
 #endif
     }
 }

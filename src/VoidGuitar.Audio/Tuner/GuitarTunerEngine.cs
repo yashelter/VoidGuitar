@@ -16,17 +16,53 @@ public sealed record GuitarTunerTuning
     public static GuitarTunerTuning Standard { get; } =
         FromMidiNotes("Standard (E A D G B E)", [40, 45, 50, 55, 59, 64]);
 
+    public static GuitarTunerTuning HalfStepDown { get; } =
+        FromMidiNotes("Eb Standard (Eb Ab Db Gb Bb Eb)", [39, 44, 49, 54, 58, 63]);
+
+    public static GuitarTunerTuning DStandard { get; } =
+        FromMidiNotes("D Standard (D G C F A D)", [38, 43, 48, 53, 57, 62]);
+
+    public static GuitarTunerTuning CSharpStandard { get; } =
+        FromMidiNotes("C# Standard (C# F# B E G# C#)", [37, 42, 47, 52, 56, 61]);
+
+    public static GuitarTunerTuning CStandard { get; } =
+        FromMidiNotes("C Standard (C F Bb Eb G C)", [36, 41, 46, 51, 55, 60]);
+
+    public static GuitarTunerTuning BBaritone { get; } =
+        FromMidiNotes("B Baritone (B E A D F# B)", [35, 40, 45, 50, 54, 59]);
+
     public static GuitarTunerTuning DropD { get; } =
         FromMidiNotes("Drop D (D A D G B E)", [38, 45, 50, 55, 59, 64]);
 
-    public static GuitarTunerTuning HalfStepDown { get; } =
-        FromMidiNotes("Half-Step Down (Eb Ab Db Gb Bb Eb)", [39, 44, 49, 54, 58, 63]);
+    public static GuitarTunerTuning DropCSharp { get; } =
+        FromMidiNotes("Drop C# (C# G# C# F# A# D#)", [37, 44, 49, 54, 58, 63]);
+
+    public static GuitarTunerTuning DropC { get; } =
+        FromMidiNotes("Drop C (C G C F A D)", [36, 43, 48, 53, 57, 62]);
+
+    public static GuitarTunerTuning DropB { get; } =
+        FromMidiNotes("Drop B (B F# B E G# C#)", [35, 42, 47, 52, 56, 61]);
+
+    public static GuitarTunerTuning DropA { get; } =
+        FromMidiNotes("Drop A (A E A D F# B)", [33, 40, 45, 50, 54, 59]);
 
     public static GuitarTunerTuning OpenG { get; } =
         FromMidiNotes("Open G (D G D G B D)", [38, 43, 50, 55, 59, 62]);
 
+    public static GuitarTunerTuning OpenD { get; } =
+        FromMidiNotes("Open D (D A D F# A D)", [38, 45, 50, 54, 57, 62]);
+
+    public static GuitarTunerTuning OpenE { get; } =
+        FromMidiNotes("Open E (E B E G# B E)", [40, 47, 52, 56, 59, 64]);
+
+    public static GuitarTunerTuning OpenC { get; } =
+        FromMidiNotes("Open C (C G C G C E)", [36, 43, 48, 55, 60, 64]);
+
     public static GuitarTunerTuning Dadgad { get; } =
-        FromMidiNotes("DADGAD", [38, 45, 50, 55, 57, 62]);
+        FromMidiNotes("DADGAD (D A D G A D)", [38, 45, 50, 55, 57, 62]);
+
+    public static GuitarTunerTuning DoubleDropD { get; } =
+        FromMidiNotes("Double Drop D (D A D G B D)", [38, 45, 50, 55, 59, 62]);
 
     public string Name { get; }
     public IReadOnlyList<int> StringMidiNotesLowToHigh { get; }
@@ -137,6 +173,10 @@ public sealed class GuitarTunerEngine
     public GuitarTunerTuning Tuning { get; set; }
     public float InTuneToleranceCents { get; set; }
     public float MinimumPitchConfidence { get; set; } = 0.70f;
+    public double ReferencePitchHz { get; set; } = 440.0;
+
+    public double ScaleFrequency(double baseFrequencyHz) =>
+        baseFrequencyHz * (Math.Clamp(ReferencePitchHz, 415.0, 466.0) / 440.0);
 
     /// <summary>
     /// Optional manually locked string number (6 = lowest string .. 1 = highest string; null = auto nearest string).
@@ -183,8 +223,9 @@ public sealed class GuitarTunerEngine
     private GuitarTunerReading BuildReadingForIndex(PitchDetectionResult pitch, int targetIndex)
     {
         int stringNumber = GuitarTunerTuning.IndexToStringNumber(targetIndex);
-        double targetHz = Tuning.StringFrequenciesHzLowToHigh[targetIndex];
-        (_, string targetNoteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(targetHz);
+        double baseTargetHz = Tuning.StringFrequenciesHzLowToHigh[targetIndex];
+        double targetHz = ScaleFrequency(baseTargetHz);
+        (_, string targetNoteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(baseTargetHz);
 
         double rawCents = 1200.0 * Math.Log2(pitch.FrequencyHz / targetHz);
         float clampedCents = Math.Clamp((float)rawCents, -50f, 50f);
@@ -226,7 +267,7 @@ public sealed class GuitarTunerEngine
     {
         ArgumentNullException.ThrowIfNull(previewSynthesizer);
         int index = GuitarTunerTuning.StringNumberToIndex(stringNumber);
-        double freq = Tuning.StringFrequenciesHzLowToHigh[index];
+        double freq = ScaleFrequency(Tuning.StringFrequenciesHzLowToHigh[index]);
         previewSynthesizer.TriggerNote(freq, sampleRate, startSamplePosition: -1, durationSeconds);
     }
 
@@ -238,7 +279,7 @@ public sealed class GuitarTunerEngine
     {
         ArgumentNullException.ThrowIfNull(previewSynthesizer);
         int index = GuitarTunerTuning.StringNumberToIndex(stringNumber);
-        double freq = Tuning.StringFrequenciesHzLowToHigh[index];
+        double freq = ScaleFrequency(Tuning.StringFrequenciesHzLowToHigh[index]);
         return previewSynthesizer.RenderNotePcm(freq, sampleRate, durationSeconds);
     }
 
@@ -254,7 +295,7 @@ public sealed class GuitarTunerEngine
 
         for (int i = 0; i < 6; i++)
         {
-            double targetHz = Tuning.StringFrequenciesHzLowToHigh[i];
+            double targetHz = ScaleFrequency(Tuning.StringFrequenciesHzLowToHigh[i]);
             double absCents = Math.Abs(1200.0 * Math.Log2(detectedFrequencyHz / targetHz));
             if (absCents < bestAbsCents)
             {

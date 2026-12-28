@@ -1,3 +1,4 @@
+using System.Collections.Frozen;
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using VoidGuitar.Audio;
@@ -16,7 +17,8 @@ public sealed record TunerTuningPreset(
     string Label,
     string ShortLabel,
     GuitarTunerTuning Tuning,
-    bool IsCustom = false);
+    bool IsCustom = false,
+    string Category = "Стандартные и пониженные");
 
 public sealed record TunerStringSlot(
     int StringNumber,
@@ -56,11 +58,23 @@ public sealed class TunerUiController : IAsyncDisposable
 
     private static readonly TunerTuningPreset[] s_presets =
     [
-        new("standard", "Стандарт (E A D G B E)", "Standard", GuitarTunerTuning.Standard),
-        new("drop-d", "Drop D (D A D G B E)", "Drop D", GuitarTunerTuning.DropD),
-        new("eb", "Eb (на полтона ниже)", "Eb", GuitarTunerTuning.HalfStepDown),
-        new("open-g", "Open G (D G D G B D)", "Open G", GuitarTunerTuning.OpenG),
-        new("dadgad", "DADGAD (D A D G A D)", "DADGAD", GuitarTunerTuning.Dadgad)
+        new("standard", "Стандарт (E A D G B E)", "Standard", GuitarTunerTuning.Standard, Category: "Стандартные и пониженные"),
+        new("eb", "Eb Standard (−½ тона)", "Eb Standard", GuitarTunerTuning.HalfStepDown, Category: "Стандартные и пониженные"),
+        new("d", "D Standard (D G C F A D)", "D Standard", GuitarTunerTuning.DStandard, Category: "Стандартные и пониженные"),
+        new("csharp", "C# Standard", "C# Standard", GuitarTunerTuning.CSharpStandard, Category: "Стандартные и пониженные"),
+        new("c", "C Standard (C F Bb Eb G C)", "C Standard", GuitarTunerTuning.CStandard, Category: "Стандартные и пониженные"),
+        new("b-baritone", "B Baritone (B E A D F# B)", "B Baritone", GuitarTunerTuning.BBaritone, Category: "Стандартные и пониженные"),
+        new("drop-d", "Drop D (D A D G B E)", "Drop D", GuitarTunerTuning.DropD, Category: "Drop-строи"),
+        new("drop-csharp", "Drop C#", "Drop C#", GuitarTunerTuning.DropCSharp, Category: "Drop-строи"),
+        new("drop-c", "Drop C (C G C F A D)", "Drop C", GuitarTunerTuning.DropC, Category: "Drop-строи"),
+        new("drop-b", "Drop B (B F# B E G# C#)", "Drop B", GuitarTunerTuning.DropB, Category: "Drop-строи"),
+        new("drop-a", "Drop A (A E A D F# B)", "Drop A", GuitarTunerTuning.DropA, Category: "Drop-строи"),
+        new("dadgad", "DADGAD (D A D G A D)", "DADGAD", GuitarTunerTuning.Dadgad, Category: "Открытые и акустика"),
+        new("open-g", "Open G (D G D G B D)", "Open G", GuitarTunerTuning.OpenG, Category: "Открытые и акустика"),
+        new("open-d", "Open D (D A D F# A D)", "Open D", GuitarTunerTuning.OpenD, Category: "Открытые и акустика"),
+        new("open-e", "Open E (E B E G# B E)", "Open E", GuitarTunerTuning.OpenE, Category: "Открытые и акустика"),
+        new("open-c", "Open C (C G C G C E)", "Open C", GuitarTunerTuning.OpenC, Category: "Открытые и акустика"),
+        new("double-drop-d", "Double Drop D", "Double Drop D", GuitarTunerTuning.DoubleDropD, Category: "Открытые и акустика")
     ];
 
     private readonly UiDataAccessService _dataAccess;
@@ -75,7 +89,16 @@ public sealed class TunerUiController : IAsyncDisposable
     private readonly GuitarSignalSynthesizer _signalSynthesizer = new();
     private readonly YinPitchDetector _fallbackPitchDetector = new();
     private readonly List<TunerTuningPreset> _presets = [.. s_presets];
+    private readonly Lock _stateLock = new();
     private readonly HashSet<int> _tunedStrings = [];
+    private FrozenSet<int> _tunedStringsSnapshot = FrozenSet<int>.Empty;
+    private readonly TunerPitchSmoother _pitchSmoother = new();
+    private readonly TunerPitchHistoryBuffer _historyBuffer = new(128);
+    private int _lastHistoryString = -1;
+    private long _suppressAutoConfirmUntilTimestamp;
+    private long _chimeBleedGuardUntilTimestamp;
+    private int _suppressedReferenceString;
+    private bool _subscribedToInputStatus;
 
     private LiveAudioAnalysisSession? _liveSession;
     private LivePitchReading _lastPitchReading;
@@ -109,11 +132,44 @@ public sealed class TunerUiController : IAsyncDisposable
     public string SelectedTuningKey { get; private set; } = "standard";
     public bool IsChromaticMode => _isChromaticMode;
     public int? LockedStringNumber => _tunerEngine.LockedStringNumber;
-    public IReadOnlySet<int> TunedStrings => _tunedStrings;
+    public IReadOnlySet<int> TunedStrings => Volatile.Read(ref _tunedStringsSnapshot);
     private const int REQUIRED_STABLE_READINGS = 2;
     public int TuningProgress => Math.Min(100, _inTuneStreakCount * 100 / REQUIRED_STABLE_READINGS);
-    public bool AllStringsTuned => _tunedStrings.Count == 6;
+    public bool AllStringsTuned => Volatile.Read(ref _tunedStringsSnapshot).Count == 6;
     public bool EnableConfirmationChime { get; set; } = true;
+    public double ReferencePitchHz => _tunerEngine.ReferencePitchHz;
+    public float ToleranceCents => _tunerEngine.InTuneToleranceCents;
+
+    public float[] GetHistorySnapshot()
+    {
+        lock (_stateLock)
+        {
+            float[] copy = new float[_historyBuffer.Count];
+            _historyBuffer.CopyNewestFirst(copy);
+            return copy;
+        }
+    }
+
+    public void SetReferencePitch(double hz)
+    {
+        _tunerEngine.ReferencePitchHz = Math.Clamp(hz, 415.0, 466.0);
+        if (_lastPitchReading.HasPitch)
+        {
+            RecomputeFromPitch(_lastPitchReading, CurrentSnapshot.SourceSummary);
+        }
+        else
+        {
+            CurrentSnapshot = BuildIdleSnapshot(CurrentSnapshot.SourceSummary);
+        }
+
+        StateChanged?.Invoke();
+    }
+
+    public void SetToleranceCents(float cents)
+    {
+        _tunerEngine.InTuneToleranceCents = Math.Clamp(cents, 1.0f, 10.0f);
+        StateChanged?.Invoke();
+    }
 
     public bool HasMicrophoneInput => _inputService is not null;
     public bool HasAudioOutput => _outputService is not null;
@@ -132,8 +188,9 @@ public sealed class TunerUiController : IAsyncDisposable
         for (var i = 0; i < 6; i++)
         {
             var stringNumber = GuitarTunerTuning.IndexToStringNumber(i);
-            var hz = _tunerEngine.Tuning.StringFrequenciesHzLowToHigh[i];
-            var (_, noteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(hz);
+            var baseHz = _tunerEngine.Tuning.StringFrequenciesHzLowToHigh[i];
+            var hz = _tunerEngine.ScaleFrequency(baseHz);
+            var (_, noteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(baseHz);
             var pitchClass = noteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
             if (stringNumber == 1 && pitchClass == "E")
             {
@@ -215,9 +272,34 @@ public sealed class TunerUiController : IAsyncDisposable
             _lastSignalTimestamp = null;
             ResetAutoHysteresis();
 
+            if (!_subscribedToInputStatus)
+            {
+                _inputService.StatusChanged += HandleInputStatusChanged;
+                _subscribedToInputStatus = true;
+            }
+
             await _liveSession.StartAsync(48000, cancellationToken);
-            IsListening = true;
-            CurrentSnapshot = BuildIdleSnapshot("Слушаю микрофон...");
+            if (_inputService.Status == AudioInputStatus.PermissionDenied)
+            {
+                await DetachSessionSafelyAsync(cancellationToken);
+                IsListening = false;
+                IsPermissionDeniedOrError = true;
+                LastError = "Нет доступа к микрофону. Разрешите микрофон в настройках устройства.";
+                CurrentSnapshot = BuildIdleSnapshot(LastError);
+            }
+            else if (_inputService.Status is AudioInputStatus.DeviceDisconnected or AudioInputStatus.Faulted)
+            {
+                await DetachSessionSafelyAsync(cancellationToken);
+                IsListening = false;
+                IsPermissionDeniedOrError = true;
+                LastError = "Микрофон или аудиоинтерфейс недоступен.";
+                CurrentSnapshot = BuildIdleSnapshot(LastError);
+            }
+            else
+            {
+                IsListening = true;
+                CurrentSnapshot = BuildIdleSnapshot("Слушаю микрофон...");
+            }
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -237,26 +319,60 @@ public sealed class TunerUiController : IAsyncDisposable
         StateChanged?.Invoke();
     }
 
+    private async Task DetachSessionSafelyAsync(CancellationToken cancellationToken)
+    {
+        if (_liveSession is null)
+        {
+            return;
+        }
+
+        if (_subscribedToSession)
+        {
+            _liveSession.PitchDetected -= HandlePitchDetected;
+            _liveSession.LevelUpdated -= HandleLevelUpdated;
+            _subscribedToSession = false;
+        }
+
+        try
+        {
+            await _liveSession.StopAsync(cancellationToken);
+        }
+        catch
+        {
+        }
+    }
+
+    private void HandleInputStatusChanged(AudioInputStatus status)
+    {
+        if (status == AudioInputStatus.PermissionDenied)
+        {
+            IsListening = false;
+            IsPermissionDeniedOrError = true;
+            LastError = "Нет доступа к микрофону. Разрешите микрофон в настройках устройства.";
+            CurrentSnapshot = BuildIdleSnapshot(LastError);
+            MaybeNotifyThrottled(force: true);
+        }
+        else if (status is AudioInputStatus.DeviceDisconnected or AudioInputStatus.Faulted && IsListening)
+        {
+            IsListening = false;
+            IsPermissionDeniedOrError = true;
+            LastError = status == AudioInputStatus.DeviceDisconnected
+                ? "Аудиоустройство отключено."
+                : "Ошибка захвата звука с микрофона.";
+            CurrentSnapshot = BuildIdleSnapshot(LastError);
+            MaybeNotifyThrottled(force: true);
+        }
+    }
+
     public async Task StopListeningAsync(CancellationToken cancellationToken = default)
     {
-        if (_liveSession is not null)
+        if (_inputService is not null && _subscribedToInputStatus)
         {
-            if (_subscribedToSession)
-            {
-                _liveSession.PitchDetected -= HandlePitchDetected;
-                _liveSession.LevelUpdated -= HandleLevelUpdated;
-                _subscribedToSession = false;
-            }
-
-            try
-            {
-                await _liveSession.StopAsync(cancellationToken);
-            }
-            catch
-            {
-                // Ignore stop failures during modal teardown
-            }
+            _inputService.StatusChanged -= HandleInputStatusChanged;
+            _subscribedToInputStatus = false;
         }
+
+        await DetachSessionSafelyAsync(cancellationToken);
 
         IsListening = false;
         LatestLevel = SignalLevelMetrics.Silence;
@@ -269,10 +385,19 @@ public sealed class TunerUiController : IAsyncDisposable
 
     public void ResetTunedStrings()
     {
-        _tunedStrings.Clear();
+        ClearTunedStrings();
         _inTuneStreakString = null;
         _inTuneStreakCount = 0;
         StateChanged?.Invoke();
+    }
+
+    private void ClearTunedStrings()
+    {
+        lock (_stateLock)
+        {
+            _tunedStrings.Clear();
+            Volatile.Write(ref _tunedStringsSnapshot, FrozenSet<int>.Empty);
+        }
     }
 
     public void SetChromaticMode(bool chromatic)
@@ -335,7 +460,7 @@ public sealed class TunerUiController : IAsyncDisposable
         var preset = _presets.FirstOrDefault(p => string.Equals(p.Key, key, StringComparison.OrdinalIgnoreCase)) ?? _presets[0];
         SelectedTuningKey = preset.Key;
         _tunerEngine.Tuning = preset.Tuning;
-        _tunedStrings.Clear();
+        ClearTunedStrings();
         ResetAutoHysteresis();
         _overlayState?.SetTunerTuning(preset.Label);
 
@@ -378,7 +503,7 @@ public sealed class TunerUiController : IAsyncDisposable
                     tuning.Name,
                     tuning.OpenStringMidiNotes.ToArray());
                 var label = string.IsNullOrWhiteSpace(tuning.RussianName) ? tuning.Name : tuning.RussianName;
-                _presets.Add(new TunerTuningPreset(tuning.Id, label, tuning.Name, tunerTuning, IsCustom: true));
+                _presets.Add(new TunerTuningPreset(tuning.Id, label, tuning.Name, tunerTuning, IsCustom: true, Category: "Мои строи"));
             }
 
             StateChanged?.Invoke();
@@ -416,7 +541,7 @@ public sealed class TunerUiController : IAsyncDisposable
         }
 
         var tunerTuning = GuitarTunerTuning.FromMidiNotes(trimmed, openStringMidiNotesLowToHigh.ToArray());
-        var preset = new TunerTuningPreset(id, trimmed, trimmed, tunerTuning, IsCustom: true);
+        var preset = new TunerTuningPreset(id, trimmed, trimmed, tunerTuning, IsCustom: true, Category: "Мои строи");
         _presets.Add(preset);
         SetTuningPreset(id);
         return true;
@@ -445,8 +570,14 @@ public sealed class TunerUiController : IAsyncDisposable
         }
     }
 
-    public Task PlayReferenceToneAsync(int stringNumber, CancellationToken cancellationToken = default) =>
-        PlayReferenceToneInternalAsync(stringNumber, durationSeconds: 1.8, cancellationToken);
+    public Task PlayReferenceToneAsync(int stringNumber, CancellationToken cancellationToken = default)
+    {
+        int clamped = Math.Clamp(stringNumber, 1, 6);
+        long suppressTicks = (long)(2.0 * _timeProvider.TimestampFrequency);
+        Volatile.Write(ref _suppressedReferenceString, clamped);
+        Volatile.Write(ref _suppressAutoConfirmUntilTimestamp, _timeProvider.GetTimestamp() + suppressTicks);
+        return PlayReferenceToneInternalAsync(clamped, durationSeconds: 1.8, cancellationToken);
+    }
 
     private async Task PlayReferenceToneInternalAsync(int stringNumber, double durationSeconds, CancellationToken cancellationToken)
     {
@@ -478,16 +609,61 @@ public sealed class TunerUiController : IAsyncDisposable
             durationSeconds: durationSeconds);
     }
 
-    private async Task PlayConfirmationChimeAsync(int stringNumber)
+    private async Task PlayConfirmationChimeAsync(bool allStringsTuned)
     {
         try
         {
-            await PlayReferenceToneInternalAsync(stringNumber, durationSeconds: 0.28, CancellationToken.None);
+            if (_outputService is null)
+            {
+                return;
+            }
+
+            long guardTicks = (long)((allStringsTuned ? 0.80 : 0.58) * _timeProvider.TimestampFrequency);
+            Volatile.Write(ref _chimeBleedGuardUntilTimestamp, _timeProvider.GetTimestamp() + guardTicks);
+
+            var mixer = _metronomeController?.OutputMixer;
+            if (mixer is not null)
+            {
+                _outputService.SetOutputSource(mixer);
+            }
+            else
+            {
+                _outputService.SetOutputSource(_fallbackSynth);
+            }
+
+            if (!_outputService.IsRunning)
+            {
+                await _outputService.StartAsync(cancellationToken: CancellationToken.None);
+            }
+
+            var synth = _metronomeController?.PreviewSynthesizer ?? _fallbackSynth;
+            int sampleRate = _outputService.SampleRate > 0 ? _outputService.SampleRate : 48000;
+            synth.TriggerConfirmationChime(completeChord: allStringsTuned, sampleRate: sampleRate);
         }
         catch
         {
             // Ignore audio output errors for optional confirmation chime.
         }
+    }
+
+    private bool IsLikelyChimeBleed(float frequencyHz)
+    {
+        if (_timeProvider.GetTimestamp() >= Volatile.Read(ref _chimeBleedGuardUntilTimestamp))
+        {
+            return false;
+        }
+
+        var stringFreqs = _tunerEngine.Tuning.StringFrequenciesHzLowToHigh;
+        for (int i = 0; i < stringFreqs.Count; i++)
+        {
+            double targetHz = _tunerEngine.ScaleFrequency(stringFreqs[i]);
+            if (Math.Abs(1200.0 * Math.Log2(frequencyHz / targetHz)) <= 80.0)
+            {
+                return false;
+            }
+        }
+
+        return frequencyHz >= 415f;
     }
 
     public void RunSimulatedTestTone(int? stringNumber = null, float centsOffset = 0f)
@@ -566,6 +742,11 @@ public sealed class TunerUiController : IAsyncDisposable
                 }
             }
 
+            return;
+        }
+
+        if (!_isChromaticMode && IsLikelyChimeBleed(reading.FrequencyHz))
+        {
             return;
         }
 
@@ -677,25 +858,45 @@ public sealed class TunerUiController : IAsyncDisposable
 
         if (_isChromaticMode)
         {
-            var clampedCents = Math.Clamp(pitch.CentsOffset, -50f, 50f);
-            var inTune = Math.Abs(pitch.CentsOffset) <= InTuneToleranceCents;
+            double refA4 = Math.Clamp(_tunerEngine.ReferencePitchHz, 415.0, 466.0);
+            double exactMidi = 69.0 + 12.0 * Math.Log2(pitch.FrequencyHz / refA4);
+            int semitoneMidi = Math.Clamp((int)Math.Round(exactMidi), 12, 108);
+            float rawCents = (float)Math.Clamp((exactMidi - semitoneMidi) * 100.0, -50.0, 50.0);
+            string chromaticNoteName = NoteNameHelper.FormatMidiNote(semitoneMidi);
+            float smoothedCents;
+            lock (_stateLock)
+            {
+                if (_lastHistoryString != semitoneMidi || isSimulated)
+                {
+                    _pitchSmoother.Reset();
+                    if (_lastHistoryString != semitoneMidi)
+                    {
+                        _historyBuffer.Clear();
+                        _lastHistoryString = semitoneMidi;
+                    }
+                }
+
+                smoothedCents = _pitchSmoother.Push(rawCents);
+                _historyBuffer.Push(smoothedCents);
+            }
+
+            var inTune = Math.Abs(smoothedCents) <= _tunerEngine.InTuneToleranceCents;
             var direction = inTune
                 ? TunerDirection.InTune
-                : pitch.CentsOffset < 0f ? TunerDirection.Flat : TunerDirection.Sharp;
+                : smoothedCents < 0f ? TunerDirection.Flat : TunerDirection.Sharp;
 
-            var semitoneMidi = pitch.MidiNote;
-            var targetHz = semitoneMidi > 0 ? GuitarNoteFrequencies.MidiToFrequency(semitoneMidi) : stringReading.TargetFrequencyHz;
+            var targetHz = refA4 * Math.Pow(2.0, (semitoneMidi - 69) / 12.0);
 
             CurrentSnapshot = new TunerDisplaySnapshot(
                 HasSignal: true,
                 IsChromaticMode: true,
                 LockedStringNumber: null,
-                DisplayNoteName: pitch.NoteName,
+                DisplayNoteName: chromaticNoteName,
                 TargetNoteName: stringReading.TargetNoteName,
                 TargetStringNumber: stringReading.TargetStringNumber,
                 TargetFrequencyHz: targetHz,
                 DetectedFrequencyHz: pitch.FrequencyHz,
-                CentsOffset: clampedCents,
+                CentsOffset: smoothedCents,
                 IsInTune: inTune,
                 Direction: direction,
                 Confidence: pitch.Confidence,
@@ -703,9 +904,42 @@ public sealed class TunerUiController : IAsyncDisposable
             return;
         }
 
+        float finalCents = stringReading.CentsOffset;
+        bool finalInTune = stringReading.IsInTune;
+        TunerDirection finalDirection = stringReading.Direction;
         if (stringReading.HasSignal)
         {
-            if (stringReading.IsInTune)
+            bool outOfFineRange = Math.Abs(stringReading.RawCentsDeviation) > 55f;
+            lock (_stateLock)
+            {
+                if (_lastHistoryString != stringReading.TargetStringNumber)
+                {
+                    _pitchSmoother.Reset();
+                    _historyBuffer.Clear();
+                    _lastHistoryString = stringReading.TargetStringNumber;
+                }
+                else if (isSimulated || outOfFineRange)
+                {
+                    _pitchSmoother.Reset();
+                }
+
+                finalCents = outOfFineRange
+                    ? stringReading.CentsOffset
+                    : _pitchSmoother.Push(stringReading.CentsOffset);
+                _historyBuffer.Push(finalCents);
+            }
+
+            finalInTune = !outOfFineRange
+                && Math.Abs(finalCents) <= _tunerEngine.InTuneToleranceCents;
+            finalDirection = finalInTune
+                ? TunerDirection.InTune
+                : finalCents < 0f ? TunerDirection.Flat : TunerDirection.Sharp;
+
+            bool speakerBleedActive = !isSimulated
+                && Volatile.Read(ref _suppressedReferenceString) == stringReading.TargetStringNumber
+                && _timeProvider.GetTimestamp() < Volatile.Read(ref _suppressAutoConfirmUntilTimestamp);
+
+            if (finalInTune && !speakerBleedActive)
             {
                 if (isSimulated)
                 {
@@ -744,18 +978,31 @@ public sealed class TunerUiController : IAsyncDisposable
             TargetStringNumber: stringReading.TargetStringNumber,
             TargetFrequencyHz: stringReading.TargetFrequencyHz,
             DetectedFrequencyHz: stringReading.DetectedFrequencyHz,
-            CentsOffset: stringReading.CentsOffset,
-            IsInTune: stringReading.IsInTune,
-            Direction: stringReading.Direction,
+            CentsOffset: finalCents,
+            IsInTune: finalInTune,
+            Direction: finalDirection,
             Confidence: stringReading.Confidence,
             SourceSummary: sourceSummary);
     }
 
     private void MarkStringTuned(int stringNumber)
     {
-        if (_tunedStrings.Add(stringNumber) && EnableConfirmationChime && _outputService is not null)
+        bool added;
+        bool completedAll;
+        lock (_stateLock)
         {
-            _ = PlayConfirmationChimeAsync(stringNumber);
+            added = _tunedStrings.Add(stringNumber);
+            if (added)
+            {
+                Volatile.Write(ref _tunedStringsSnapshot, _tunedStrings.ToFrozenSet());
+            }
+
+            completedAll = _tunedStrings.Count >= 6;
+        }
+
+        if (added && EnableConfirmationChime && _outputService is not null)
+        {
+            _ = PlayConfirmationChimeAsync(completedAll);
         }
     }
 
@@ -766,6 +1013,12 @@ public sealed class TunerUiController : IAsyncDisposable
         _pendingAutoStringCount = 0;
         _inTuneStreakString = null;
         _inTuneStreakCount = 0;
+        lock (_stateLock)
+        {
+            _pitchSmoother.Reset();
+            _historyBuffer.Clear();
+            _lastHistoryString = -1;
+        }
     }
 
     private TunerDisplaySnapshot BuildIdleSnapshot(string sourceSummary)
@@ -774,8 +1027,9 @@ public sealed class TunerUiController : IAsyncDisposable
         if (!_isChromaticMode && locked is >= 1 and <= 6)
         {
             var idx = GuitarTunerTuning.StringNumberToIndex(locked.Value);
-            var hz = _tunerEngine.Tuning.StringFrequenciesHzLowToHigh[idx];
-            var (_, noteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(hz);
+            var baseHz = _tunerEngine.Tuning.StringFrequenciesHzLowToHigh[idx];
+            var hz = _tunerEngine.ScaleFrequency(baseHz);
+            var (_, noteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(baseHz);
             return new TunerDisplaySnapshot(
                 false,
                 false,
@@ -799,7 +1053,7 @@ public sealed class TunerUiController : IAsyncDisposable
             _isChromaticMode ? "--" : "6E",
             "E2",
             6,
-            _tunerEngine.Tuning.StringFrequenciesHzLowToHigh[0],
+            _tunerEngine.ScaleFrequency(_tunerEngine.Tuning.StringFrequenciesHzLowToHigh[0]),
             0f,
             0f,
             false,

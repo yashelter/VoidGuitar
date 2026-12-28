@@ -1,6 +1,5 @@
 ﻿using Microsoft.Extensions.Logging;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using VoidGuitar.Core.Interfaces;
 using VoidGuitar.Core.Updates;
 using VoidGuitar.Audio;
@@ -29,9 +28,7 @@ public static class MauiProgram
             .FirstOrDefault(attribute => attribute.Key == "GitHubRepository")?.Value ?? string.Empty;
         string assetSuffix = OperatingSystem.IsAndroid()
             ? GitHubReleaseClient.ANDROID_ASSET_SUFFIX
-            : OperatingSystem.IsWindows() && RuntimeInformation.ProcessArchitecture == Architecture.X64
-                ? GitHubReleaseClient.WINDOWS_ASSET_SUFFIX
-                : string.Empty;
+            : string.Empty;
         Version appVersion = assembly.GetName().Version!;
         string currentVersion = $"{appVersion.Major}.{appVersion.Minor}.{Math.Max(0, appVersion.Build)}";
         builder.Services.AddSingleton(new AppUpdateOptions(repository, currentVersion, assetSuffix));
@@ -67,28 +64,12 @@ public static class MauiProgram
             sp.GetRequiredService<SimulatedAudioInputService>()));
         services.AddSingleton<IAudioOutputService, Platforms.Android.AndroidAudioOutputService>();
         services.AddSingleton<IAsioControlService, UnsupportedAsioControlService>();
-#elif IOS || MACCATALYST
+#elif IOS
         services.AddSingleton<Platforms.iOS.IosAudioInputService>();
         services.AddSingleton<HybridAudioInputService>(sp => new HybridAudioInputService(
             sp.GetRequiredService<Platforms.iOS.IosAudioInputService>(),
             sp.GetRequiredService<SimulatedAudioInputService>()));
         services.AddSingleton<IAudioOutputService, Platforms.iOS.IosAudioOutputService>();
-        services.AddSingleton<IAsioControlService, UnsupportedAsioControlService>();
-#elif WINDOWS
-        services.AddSingleton<Platforms.Windows.AsioStaDispatcher>();
-        services.AddSingleton<Platforms.Windows.WindowsAudioInputService>();
-        services.AddSingleton<HybridAudioInputService>(sp => new HybridAudioInputService(
-            sp.GetRequiredService<Platforms.Windows.WindowsAudioInputService>(),
-            sp.GetRequiredService<SimulatedAudioInputService>()));
-        services.AddSingleton<IAudioOutputService, Platforms.Windows.WindowsAudioOutputService>();
-        services.AddSingleton<IAsioControlService, Platforms.Windows.WindowsAsioControlService>();
-#else
-        services.AddSingleton<HybridAudioInputService>(sp =>
-        {
-            var simulated = sp.GetRequiredService<SimulatedAudioInputService>();
-            return new HybridAudioInputService(simulated, simulated);
-        });
-        services.AddSingleton<IAudioOutputService, FallbackAudioOutputService>();
         services.AddSingleton<IAsioControlService, UnsupportedAsioControlService>();
 #endif
 

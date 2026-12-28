@@ -29,6 +29,7 @@ public class DspZeroAllocationTests
 
         metronome.Start(0);
         preview.TriggerChord("Am", SampleRate, startSamplePosition: 0);
+        preview.TriggerConfirmationChime(completeChord: true, SampleRate, startSamplePosition: 0);
 
         float[] magOut = new float[fft.SpectrumLength];
         float[] chromaOut = new float[12];

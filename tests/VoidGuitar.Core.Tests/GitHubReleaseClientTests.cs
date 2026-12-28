@@ -12,7 +12,6 @@ public sealed class GitHubReleaseClientTests
     private const string CURRENT_VERSION = "1.0.0";
 
     [Theory]
-    [InlineData(GitHubReleaseClient.WINDOWS_ASSET_SUFFIX)]
     [InlineData(GitHubReleaseClient.ANDROID_ASSET_SUFFIX)]
     public async Task CheckAsync_PicksHighestReadyStableReleaseAsync(string suffix)
     {
@@ -163,7 +162,7 @@ public sealed class GitHubReleaseClientTests
     private static object Release(string tag, string suffix, bool draft = false, bool prerelease = false,
         bool withAsset = true, string urlRepository = REPOSITORY)
     {
-        string prefix = suffix == GitHubReleaseClient.WINDOWS_ASSET_SUFFIX ? "VoidGuitarSetup-" : "VoidGuitar-";
+        const string prefix = "VoidGuitar-";
         string name = prefix + tag + suffix;
         return new
         {

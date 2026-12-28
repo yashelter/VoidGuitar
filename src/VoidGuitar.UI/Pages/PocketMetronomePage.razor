@@ -1,0 +1,222 @@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using VoidGuitar.Audio
+@using VoidGuitar.UI.Audio
+@implements IDisposable
+
+<div class="gt-metro">
+    <header class="gt-metro-header">
+        <div class="gt-metro-title">Метроном</div>
+        <div class="gt-metro-badges">
+            @if (Controller.IsPlaying && Controller.LastBeatIsCountIn)
+            {
+                <span class="gt-metro-badge is-warn">Отсчёт</span>
+            }
+            else if (Controller.IsPlaying && Controller.LastBeatIsMuted)
+            {
+                <span class="gt-metro-badge is-muted">Тихий такт</span>
+            }
+            else if (Controller.IsPlaying)
+            {
+                <span class="gt-metro-badge is-live">Такт @Controller.CurrentBarNumber</span>
+            }
+        </div>
+    </header>
+
+    <div class="gt-metro-bpm-hero">
+        <div class="gt-metro-bpm-val">@((int)Math.Round(Controller.EffectiveBpm))</div>
+        <div class="gt-metro-bpm-unit">BPM</div>
+    </div>
+
+    <div class="gt-metro-dots" aria-label="Индикатор долей">
+        @for (var beat = 1; beat <= Controller.Options.TimeSignature.BeatsPerBar; beat++)
+        {
+            var isCurrent = Controller.IsPlaying && Controller.CurrentBeatInBar == beat;
+            var isAccent = beat == 1 && Controller.Options.AccentFirstBeat;
+            <span class="gt-metro-dot @(isAccent ? "is-accent" : null) @(isCurrent ? "is-current" : null)"></span>
+        }
+    </div>
+
+    <div class="gt-metro-controls">
+        <input class="gt-metro-range"
+               type="range"
+               aria-label="Темп BPM"
+               min="@((int)MetronomeEngine.MinBpm)"
+               max="@((int)MetronomeEngine.MaxBpm)"
+               value="@((int)Math.Round(Controller.Options.Bpm))"
+               @oninput="HandleBpmSlider" />
+
+        <div class="gt-metro-steppers">
+            <button type="button" class="gt-metro-step" @onclick="() => Controller.AdjustBpm(-5)">−5</button>
+            <button type="button" class="gt-metro-step" @onclick="() => Controller.AdjustBpm(-1)">−1</button>
+            <button type="button" class="gt-metro-step is-tap" @onclick="() => Controller.RegisterTapTempo()">
+                TAP @(Controller.TapTempo.TapCount > 0 ? $"({Controller.TapTempo.TapCount})" : string.Empty)
+            </button>
+            <button type="button" class="gt-metro-step" @onclick="() => Controller.AdjustBpm(1)">+1</button>
+            <button type="button" class="gt-metro-step" @onclick="() => Controller.AdjustBpm(5)">+5</button>
+        </div>
+
+        <div class="gt-metro-section">
+            <div class="gt-metro-label">Размер</div>
+            <div class="gt-metro-sigs">
+                @foreach (var sig in TimeSignatures)
+                {
+                    var selected = Controller.Options.TimeSignature == sig;
+                    <button type="button"
+                            class="gt-metro-chip @(selected ? "is-selected" : null)"
+                            @onclick="() => Controller.UpdateOptions(o => o with { TimeSignature = sig })">
+                        @sig.ToString()
+                    </button>
+                }
+            </div>
+        </div>
+
+        <div class="gt-metro-grid-2">
+            <label class="gt-metro-card">
+                <span class="gt-metro-label">Подразделение</span>
+                <select value="@Controller.Options.Subdivision" @onchange="HandleSubdivisionChanged">
+                    <option value="@MetronomeSubdivision.Quarter">Четверти (♩)</option>
+                    <option value="@MetronomeSubdivision.Eighth">Восьмые (♫)</option>
+                    <option value="@MetronomeSubdivision.Triplet">Триоли (3)</option>
+                    <option value="@MetronomeSubdivision.Sixteenth">Шестнадцатые</option>
+                </select>
+            </label>
+            <label class="gt-metro-card">
+                <span class="gt-metro-label">Звук клика</span>
+                <select value="@Controller.Options.ClickSound" @onchange="HandleSoundChanged">
+                    <option value="@MetronomeClickSound.Woodblock">Woodblock</option>
+                    <option value="@MetronomeClickSound.DigitalClick">Digital Click</option>
+                    <option value="@MetronomeClickSound.Cowbell">Cowbell</option>
+                    <option value="@MetronomeClickSound.SoftBeep">Soft Beep</option>
+                </select>
+            </label>
+        </div>
+
+        <div class="gt-metro-grid-2">
+            <button type="button"
+                    class="gt-metro-toggle-card @(Controller.Options.SpeedTrainer.Enabled ? "is-on" : null)"
+                    @onclick="ToggleSpeedTrainer">
+                <strong>Автоускорение</strong>
+                <span>@(Controller.Options.SpeedTrainer.Enabled ? "+5 BPM / 4 такта" : "Выкл.")</span>
+            </button>
+            <button type="button"
+                    class="gt-metro-toggle-card @(Controller.Options.MutedBars.Enabled ? "is-on" : null)"
+                    @onclick="ToggleMutedBars">
+                <strong>Тихие такты</strong>
+                <span>@(Controller.Options.MutedBars.Enabled ? "3 игра / 1 тишина" : "Выкл.")</span>
+            </button>
+        </div>
+    </div>
+
+    <div class="gt-metro-footer">
+        <button type="button"
+                class="gt-metro-play-btn @(Controller.IsPlaying ? "is-stop" : null)"
+                @onclick="() => Controller.TogglePlaybackAsync()">
+            @(Controller.IsPlaying ? "Стоп" : "Старт метронома")
+        </button>
+    </div>
+</div>
+
+@code {
+    private static readonly MetronomeTimeSignature[] TimeSignatures =
+    [
+        MetronomeTimeSignature.TwoFour,
+        MetronomeTimeSignature.ThreeFour,
+        MetronomeTimeSignature.FourFour,
+        MetronomeTimeSignature.FiveFour,
+        MetronomeTimeSignature.SixEight,
+        MetronomeTimeSignature.SevenEight
+    ];
+
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+
+    private MetronomeUiController? _controller;
+    private bool _ownsController;
+
+    private MetronomeUiController Controller
+    {
+        get
+        {
+            if (_controller is not null)
+            {
+                return _controller;
+            }
+
+            var resolved = Services.GetService<MetronomeUiController>();
+            if (resolved is not null)
+            {
+                _controller = resolved;
+                _ownsController = false;
+            }
+            else
+            {
+                _controller = new MetronomeUiController(Services);
+                _ownsController = true;
+            }
+
+            _controller.StateChanged += HandleStateChanged;
+            return _controller;
+        }
+    }
+
+    protected override void OnInitialized() => _ = Controller;
+
+    private void HandleBpmSlider(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), CultureInfo.InvariantCulture, out var bpm))
+        {
+            Controller.SetBpm(bpm);
+        }
+    }
+
+    private void HandleSubdivisionChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<MetronomeSubdivision>(args.Value?.ToString(), out var sub))
+        {
+            Controller.UpdateOptions(o => o with { Subdivision = sub });
+        }
+    }
+
+    private void HandleSoundChanged(ChangeEventArgs args)
+    {
+        if (Enum.TryParse<MetronomeClickSound>(args.Value?.ToString(), out var sound))
+        {
+            Controller.UpdateOptions(o => o with { ClickSound = sound });
+        }
+    }
+
+    private void ToggleSpeedTrainer() => Controller.UpdateOptions(o => o with
+    {
+        SpeedTrainer = o.SpeedTrainer.Enabled
+            ? SpeedTrainerOptions.Disabled
+            : new SpeedTrainerOptions
+            {
+                Enabled = true,
+                StartBpm = o.Bpm,
+                TargetBpm = Math.Min(MetronomeEngine.MaxBpm, o.Bpm + 30),
+                BpmStep = 5.0,
+                BarsPerStep = 4
+            }
+    });
+
+    private void ToggleMutedBars() => Controller.UpdateOptions(o => o with
+    {
+        MutedBars = o.MutedBars.Enabled
+            ? MutedBarsOptions.Disabled
+            : new MutedBarsOptions { Enabled = true, PlayBars = 3, MuteBars = 1 }
+    });
+
+    private void HandleStateChanged() => InvokeAsync(StateHasChanged);
+
+    public void Dispose()
+    {
+        if (_controller is not null)
+        {
+            _controller.StateChanged -= HandleStateChanged;
+            if (_ownsController)
+            {
+                _controller.Dispose();
+            }
+        }
+    }
+}

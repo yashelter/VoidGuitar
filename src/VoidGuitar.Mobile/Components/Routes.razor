@@ -1,8 +1,7 @@
 ﻿<Router AppAssembly="typeof(MauiProgram).Assembly"
-        AdditionalAssemblies="[typeof(VoidGuitar.UI.UiAssemblyMarker).Assembly]"
         NotFoundPage="typeof(Pages.NotFound)">
     <Found Context="routeData">
-        <RouteView RouteData="routeData" DefaultLayout="typeof(VoidGuitar.UI.Layout.MainLayout)" />
+        <RouteView RouteData="routeData" DefaultLayout="typeof(VoidGuitar.UI.Layout.MobilePocketLayout)" />
         <FocusOnNavigate RouteData="routeData" Selector="h1" />
     </Found>
 </Router>

@@ -1,25 +1,21 @@
-﻿using Microsoft.AspNetCore.Components.WebView;
-
-namespace VoidGuitar.Mobile;
+﻿namespace VoidGuitar.Mobile;
 
 public partial class MainPage : ContentPage
 {
     public MainPage()
     {
         InitializeComponent();
-#if ANDROID
-        blazorWebView.BlazorWebViewInitialized += OnBlazorWebViewInitialized;
-#endif
     }
 
-#if ANDROID
-    private static void OnBlazorWebViewInitialized(object? sender, BlazorWebViewInitializedEventArgs e)
+    protected override void OnAppearing()
     {
-        // Allow AlphaTab offline WebAudio AudioContext playback without requiring a second DOM gesture.
-        if (e.WebView?.Settings is { } settings)
-        {
-            settings.MediaPlaybackRequiresUserGesture = false;
-        }
+        base.OnAppearing();
+        DeviceDisplay.Current.KeepScreenOn = true;
     }
-#endif
+
+    protected override void OnDisappearing()
+    {
+        DeviceDisplay.Current.KeepScreenOn = false;
+        base.OnDisappearing();
+    }
 }

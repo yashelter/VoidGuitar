@@ -1,0 +1,671 @@
+@using System.Globalization
+@using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
+@using VoidGuitar.Audio
+@using VoidGuitar.Core.Music
+@using VoidGuitar.UI.Audio
+@implements IAsyncDisposable
+
+<div class="gt-tuner" @onclick="CloseMenus">
+    @* 1. Top Wordmark + AUTO toggle + Settings *@
+    <header class="gt-header">
+        <div class="gt-wordmark" aria-label="VoidGuitar">
+            <span class="gt-word-white">void</span><span class="gt-word-mint">guitar</span>
+        </div>
+
+        <div class="gt-header-actions">
+            <button type="button"
+                    class="gt-auto-toggle"
+                    aria-pressed="@(!Controller.IsChromaticMode && Controller.LockedStringNumber is null)"
+                    @onclick="ToggleAutoMode">
+                <span class="gt-auto-label">AUTO</span>
+                <span class="gt-auto-track @(!Controller.IsChromaticMode && Controller.LockedStringNumber is null ? "is-on" : null)">
+                    <span class="gt-auto-thumb"></span>
+                </span>
+            </button>
+
+            <button type="button"
+                    class="gt-icon-btn @(_showSettings ? "is-active" : null)"
+                    aria-label="Настройки тюнера"
+                    title="Микрофон, A4 и допуск"
+                    @onclick="ToggleSettings"
+                    @onclick:stopPropagation="true">
+                <UiIcon Name="settings" Size="18" />
+            </button>
+        </div>
+    </header>
+
+    @* 2. Custom Opaque Grouped Tuning Dropdown + Headstock Switcher *@
+    <div class="gt-subbar">
+        <div class="gt-dropdown-wrap" @onclick:stopPropagation="true">
+            <button type="button"
+                    class="gt-dropdown-trigger"
+                    aria-haspopup="listbox"
+                    aria-expanded="@_showTuningMenu"
+                    @onclick="ToggleTuningMenu">
+                <span class="gt-dropdown-title-row">
+                    <span class="gt-dropdown-title">
+                        @(Controller.IsChromaticMode ? "Хроматический режим" : $"Guitar 6-string · {Controller.ActivePreset.ShortLabel}")
+                    </span>
+                    <svg class="gt-dropdown-chevron @(_showTuningMenu ? "is-open" : null)"
+                         width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+                        <path d="m6 9 6 6 6-6" />
+                    </svg>
+                </span>
+                <span class="gt-dropdown-sub">@GetTuningNotesLine() · A4=@($"{Controller.ReferencePitchHz:0}")</span>
+            </button>
+
+            @if (_showTuningMenu)
+            {
+                <div class="gt-dropdown-menu" role="listbox" aria-label="Выбор строя гитары">
+                    @foreach (var group in Controller.Presets.GroupBy(p => p.Category))
+                    {
+                        <div class="gt-dropdown-group">
+                            <div class="gt-dropdown-group-label">@group.Key</div>
+                            @foreach (var preset in group)
+                            {
+                                var active = !Controller.IsChromaticMode && string.Equals(preset.Key, Controller.SelectedTuningKey, StringComparison.OrdinalIgnoreCase);
+                                <button type="button"
+                                        role="option"
+                                        aria-selected="@active"
+                                        class="gt-dropdown-option @(active ? "is-active" : null)"
+                                        @onclick="() => SelectPreset(preset.Key)">
+                                    <span class="gt-opt-name">@preset.ShortLabel</span>
+                                    <span class="gt-opt-right">
+                                        <span class="gt-opt-notes">@FormatCompactNotes(preset.Tuning)</span>
+                                        @if (active)
+                                        {
+                                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                                                <path d="m5 12 5 5L20 7" />
+                                            </svg>
+                                        }
+                                    </span>
+                                </button>
+                            }
+                        </div>
+                    }
+                    <div class="gt-dropdown-group">
+                        <div class="gt-dropdown-group-label">Универсальный</div>
+                        <button type="button"
+                                role="option"
+                                aria-selected="@Controller.IsChromaticMode"
+                                class="gt-dropdown-option @(Controller.IsChromaticMode ? "is-active" : null)"
+                                @onclick="SelectChromatic">
+                            <span class="gt-opt-name">Хроматический</span>
+                            <span class="gt-opt-right">
+                                <span class="gt-opt-notes">Все ноты</span>
+                                @if (Controller.IsChromaticMode)
+                                {
+                                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                                        <path d="m5 12 5 5L20 7" />
+                                    </svg>
+                                }
+                            </span>
+                        </button>
+                        <button type="button"
+                                class="gt-dropdown-option gt-create-custom-btn"
+                                @onclick="OpenCustomTuningCreator">
+                            <span class="gt-opt-name">+ Создать свой строй</span>
+                        </button>
+                    </div>
+                </div>
+            }
+        </div>
+
+        <button type="button"
+                class="gt-headstock-switch"
+                title="Переключить тип головы грифа"
+                @onclick="ToggleHeadstockLayout">
+            <span>@(_sixInLine ? "6 в ряд" : "3+3")</span>
+            <span aria-hidden="true">⇄</span>
+        </button>
+    </div>
+
+    @if (_showCustomForm)
+    {
+        <div class="gt-custom-form" @onclick:stopPropagation="true">
+            <div class="gt-custom-row">
+                <input type="text"
+                       class="gt-custom-input"
+                       placeholder="Название строя (напр. Open F)"
+                       @bind="_customName" />
+                <button type="button"
+                        class="gt-custom-save"
+                        disabled="@string.IsNullOrWhiteSpace(_customName)"
+                        @onclick="SaveCustomTuningAsync">
+                    Сохранить
+                </button>
+                <button type="button"
+                        class="gt-pill-secondary"
+                        @onclick="() => _showCustomForm = false">
+                    Отмена
+                </button>
+            </div>
+            <div class="gt-custom-strings">
+                @for (var i = 0; i < 6; i++)
+                {
+                    var idx = i;
+                    var strNum = GuitarTunerTuning.IndexToStringNumber(idx);
+                    <label class="gt-custom-str">
+                        <span>@strNum</span>
+                        <select value="@_customMidi[idx]" @onchange="e => UpdateCustomMidi(idx, e)">
+                            @for (var midi = 31; midi <= 76; midi++)
+                            {
+                                <option value="@midi">@NoteNameHelper.FormatMidiNote(midi)</option>
+                            }
+                        </select>
+                    </label>
+                }
+            </div>
+        </div>
+    }
+
+    @if (Controller.IsPermissionDeniedOrError || (_autoStartAttempted && Controller.HasMicrophoneInput && !Controller.IsListening))
+    {
+        <div class="gt-mic-banner" role="alert">
+            <span>@(Controller.LastError ?? "Микрофон на паузе")</span>
+            @if (Controller.HasMicrophoneInput)
+            {
+                <button type="button" class="gt-mic-banner-btn" @onclick="() => Controller.StartListeningAsync()">
+                    Включить
+                </button>
+            }
+        </div>
+    }
+
+    @* 3. Graph-Paper Canvas Zone (Live Bubble + Floating −8/+4 + Scrolling Pitch Trail) *@
+    @{
+        var snap = Controller.CurrentSnapshot;
+        var slots = Controller.GetStringSlots();
+        var toastText = GetToastText(snap);
+        var toastClass = !snap.HasSignal
+            ? "is-idle"
+            : snap.IsInTune
+                ? "is-ok"
+                : snap.Direction == TunerDirection.Flat ? "is-flat" : "is-sharp";
+    }
+    <section class="gt-grid-stage" aria-label="Индикатор высоты тона">
+        <canvas @ref="_canvas" class="gt-pitch-canvas"></canvas>
+        <span class="gt-accidental is-flat" aria-hidden="true">♭</span>
+        <span class="gt-accidental is-sharp" aria-hidden="true">♯</span>
+        <div class="gt-toast @toastClass" role="status">@toastText</div>
+    </section>
+
+    @* 4. Realistic Wood Headstock Stage (6-in-line or 3+3) *@
+    <section class="gt-headstock-stage">
+        @if (_sixInLine)
+        {
+            <div class="gt-six-wrap">
+                <div class="gt-string-col is-vertical">
+                    @for (var i = 5; i >= 0; i--)
+                    {
+                        @RenderCircleButton(slots[i], snap)
+                    }
+                </div>
+
+                <svg class="gt-headstock-svg is-six" viewBox="0 0 220 285" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="gt-maple" x1="0" y1="0" x2="1" y2="0.4">
+                            <stop offset="0%" stop-color="#e5b887" />
+                            <stop offset="55%" stop-color="#d8a26a" />
+                            <stop offset="100%" stop-color="#c48a52" />
+                        </linearGradient>
+                        <linearGradient id="gt-chrome" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#f3f4f6" />
+                            <stop offset="50%" stop-color="#8b909a" />
+                            <stop offset="100%" stop-color="#d1d5db" />
+                        </linearGradient>
+                    </defs>
+                    <rect x="78" y="218" width="62" height="72" fill="#4f392c" />
+                    <line x1="78" y1="248" x2="140" y2="248" stroke="#b8b5b2" stroke-width="2" />
+                    <line x1="78" y1="278" x2="140" y2="278" stroke="#b8b5b2" stroke-width="2" />
+                    @for (var i = 0; i < 6; i++)
+                    {
+                        var y = 170 - i * 24;
+                        var x = 66 + i * 3.5;
+                        <rect x="@(x - 22)" y="@(y - 6)" width="18" height="12" rx="3" fill="url(#gt-chrome)" />
+                        <rect x="@(x - 6)" y="@(y - 2.5)" width="14" height="5" fill="#9ca3af" />
+                    }
+                    <path d="M78 220 L78 198 L56 178 L78 52 C82 28 102 18 122 22 C142 26 150 42 142 62 C132 82 140 165 148 186 L140 220 Z"
+                          fill="url(#gt-maple)" stroke="#9e6d3d" stroke-width="1" />
+                    <rect x="77" y="214" width="64" height="6" rx="1.5" fill="#eceae4" />
+                    @for (var idx = 0; idx < 6; idx++)
+                    {
+                        var stringNum = 6 - idx;
+                        var px = 77 + idx * 3.8;
+                        var py = 170 - idx * 24;
+                        var nx = 84 + idx * 10;
+                        var active = IsStringActive(stringNum, snap);
+                        var tuned = Controller.TunedStrings.Contains(stringNum);
+                        var col = active ? "#00d084" : tuned ? "#d7f7e9" : "#c8cbd0";
+                        var sw = (active ? 2.4 : 1.75 - idx * 0.14).ToString("F2", CultureInfo.InvariantCulture);
+                        <circle cx="@px.ToString("F1", CultureInfo.InvariantCulture)" cy="@py" r="6.5" fill="url(#gt-chrome)" stroke="#4b5563" stroke-width="1" />
+                        <circle cx="@px.ToString("F1", CultureInfo.InvariantCulture)" cy="@py" r="2.5" fill="#374151" />
+                        <line x1="@nx" y1="290" x2="@nx" y2="215" stroke="@col" stroke-width="@sw" />
+                        <line x1="@nx" y1="215" x2="@px.ToString("F1", CultureInfo.InvariantCulture)" y2="@py" stroke="@col" stroke-width="@sw" />
+                    }
+                </svg>
+            </div>
+        }
+        else
+        {
+            <div class="gt-three-wrap">
+                <div class="gt-string-col is-side is-left">
+                    @RenderCircleButton(slots[2], snap) @* 4D *@
+                    @RenderCircleButton(slots[1], snap) @* 5A *@
+                    @RenderCircleButton(slots[0], snap) @* 6E *@
+                </div>
+
+                <svg class="gt-headstock-svg" viewBox="0 0 220 285" aria-hidden="true">
+                    <defs>
+                        <linearGradient id="gt-mahogany" x1="0" y1="0" x2="1" y2="0.3">
+                            <stop offset="0%" stop-color="#2c2420" />
+                            <stop offset="50%" stop-color="#43362f" />
+                            <stop offset="100%" stop-color="#211b18" />
+                        </linearGradient>
+                        <linearGradient id="gt-chrome2" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#f3f4f6" />
+                            <stop offset="50%" stop-color="#8b909a" />
+                            <stop offset="100%" stop-color="#d1d5db" />
+                        </linearGradient>
+                    </defs>
+                    <rect x="78" y="218" width="64" height="72" fill="#3a2a21" />
+                    <line x1="78" y1="250" x2="142" y2="250" stroke="#b8b5b2" stroke-width="2" />
+                    @foreach (var y in new[] { 55, 105, 155 })
+                    {
+                        <rect x="34" y="@(y - 7)" width="18" height="14" rx="4" fill="url(#gt-chrome2)" />
+                        <rect x="52" y="@(y - 2.5)" width="16" height="5" fill="#9ca3af" />
+                        <rect x="168" y="@(y - 7)" width="18" height="14" rx="4" fill="url(#gt-chrome2)" />
+                        <rect x="152" y="@(y - 2.5)" width="16" height="5" fill="#9ca3af" />
+                    }
+                    <path d="M78 220 L78 192 L58 174 L66 34 C72 22 92 28 110 22 C128 28 148 22 154 34 L162 174 L142 192 L142 220 Z"
+                          fill="url(#gt-mahogany)" stroke="#5c4c42" stroke-width="1" />
+                    <rect x="77" y="214" width="66" height="6" rx="1.5" fill="#eceae4" />
+                    @{
+                        var posts = new (int nx, int py, int px, int s, string sw)[]
+                        {
+                            (85, 155, 80, 6, "2.0"),
+                            (95, 105, 83, 5, "1.8"),
+                            (105, 55, 86, 4, "1.6"),
+                            (115, 55, 134, 3, "1.4"),
+                            (125, 105, 137, 2, "1.2"),
+                            (135, 155, 140, 1, "1.0")
+                        };
+                    }
+                    @foreach (var p in posts)
+                    {
+                        var active = IsStringActive(p.s, snap);
+                        var tuned = Controller.TunedStrings.Contains(p.s);
+                        var col = active ? "#00d084" : tuned ? "#d7f7e9" : "#c8cbd0";
+                        <circle cx="@p.px" cy="@p.py" r="6.5" fill="url(#gt-chrome2)" stroke="#374151" stroke-width="1" />
+                        <line x1="@p.nx" y1="290" x2="@p.nx" y2="215" stroke="@col" stroke-width="@(active ? "2.4" : p.sw)" />
+                        <line x1="@p.nx" y1="215" x2="@p.px" y2="@p.py" stroke="@col" stroke-width="@(active ? "2.4" : p.sw)" />
+                    }
+                </svg>
+
+                <div class="gt-string-col is-side is-right">
+                    @RenderCircleButton(slots[3], snap) @* 3G *@
+                    @RenderCircleButton(slots[4], snap) @* 2B *@
+                    @RenderCircleButton(slots[5], snap) @* 1e *@
+                </div>
+            </div>
+        }
+
+        <button type="button"
+                class="gt-reset-pill"
+                @onclick="Controller.ResetTunedStrings">
+            Сбросить
+        </button>
+    </section>
+
+    @* 5. Compact Audio / A4 / Tolerance Sheet *@
+    @if (_showSettings)
+    {
+        <div class="gt-settings-sheet" @onclick:stopPropagation="true">
+            <div class="gt-settings-head">
+                <span>Микрофон и точность</span>
+                <button type="button" class="gt-link-btn" @onclick="() => _showSettings = false">Готово</button>
+            </div>
+            <div class="gt-settings-grid">
+                <label class="gt-field">
+                    <span>Эталон A4</span>
+                    <select value="@((int)Math.Round(Controller.ReferencePitchHz))" @onchange="OnReferencePitchChanged">
+                        @foreach (var hz in new[] { 432, 436, 440, 442, 444, 446 })
+                        {
+                            <option value="@hz">@hz Гц</option>
+                        }
+                    </select>
+                </label>
+                <label class="gt-field">
+                    <span>Допуск «В строе»</span>
+                    <select value="@((int)Math.Round(Controller.ToleranceCents))" @onchange="OnToleranceChanged">
+                        <option value="2">±2 ¢ (Строгий)</option>
+                        <option value="3">±3 ¢ (Стандарт)</option>
+                        <option value="5">±5 ¢ (Быстрый)</option>
+                    </select>
+                </label>
+            </div>
+            <div class="gt-settings-actions">
+                <button type="button" class="gt-pill-secondary" disabled="@(!Controller.HasMicrophoneInput)" @onclick="ToggleListeningAsync">
+                    @(Controller.IsListening ? "Пауза микрофона" : "Включить микрофон")
+                </button>
+                <button type="button" class="gt-pill-secondary" @onclick="() => Controller.RunSimulatedTestTone(Controller.LockedStringNumber ?? 6, -8f)">
+                    Тест −8 ¢
+                </button>
+                <button type="button" class="gt-pill-secondary" @onclick="() => Controller.RunSimulatedTestTone(Controller.LockedStringNumber ?? 6, 0f)">
+                    Тест 0 ¢
+                </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(Controller.LastError))
+            {
+                <div class="gt-error">@Controller.LastError</div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Inject] private IServiceProvider Services { get; set; } = default!;
+    [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+
+    private TunerUiController? _controller;
+    private ElementReference _canvas;
+    private IJSObjectReference? _jsModule;
+    private IJSObjectReference? _canvasHandle;
+    private bool _showTuningMenu;
+    private bool _showSettings;
+    private bool _showCustomForm;
+    private bool _sixInLine = true;
+    private bool _autoStartAttempted;
+    private string _customName = string.Empty;
+    private readonly int[] _customMidi = [40, 45, 50, 55, 59, 64];
+
+    private TunerUiController Controller => _controller ??= Services.GetService<TunerUiController>() ?? new TunerUiController(Services);
+
+    private RenderFragment RenderCircleButton(TunerStringSlot slot, TunerDisplaySnapshot snap) => __builder =>
+    {
+        var tuned = Controller.TunedStrings.Contains(slot.StringNumber);
+        var active = IsStringActive(slot.StringNumber, snap);
+        var locked = !Controller.IsChromaticMode && Controller.LockedStringNumber == slot.StringNumber;
+        var letter = slot.NoteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+        <button type="button"
+                class="gt-string-btn @(tuned ? "is-tuned" : null) @(active ? "is-active" : null) @(locked ? "is-locked" : null)"
+                aria-label="@($"Струна {slot.StringNumber} {slot.NoteName}")"
+                aria-pressed="@locked"
+                @onclick="() => OnStringClickedAsync(slot.StringNumber)">
+            @letter
+        </button>
+    };
+
+    private bool IsStringActive(int stringNumber, TunerDisplaySnapshot snap) =>
+        (!Controller.IsChromaticMode && Controller.LockedStringNumber == stringNumber)
+        || (!Controller.IsChromaticMode && snap.HasSignal && snap.TargetStringNumber == stringNumber);
+
+    private string GetTuningNotesLine() =>
+        string.Join(' ', Controller.GetStringSlots().Select(s => s.NoteName));
+
+    private static string FormatCompactNotes(GuitarTunerTuning tuning) =>
+        string.Join(' ', tuning.StringFrequenciesHzLowToHigh.Select(hz =>
+        {
+            var (_, noteName, _, _) = GuitarNoteFrequencies.FrequencyToPitchInfo(hz);
+            return noteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9');
+        }));
+
+    private string GetToastText(TunerDisplaySnapshot snap)
+    {
+        if (!Controller.IsChromaticMode && Controller.AllStringsTuned && (!snap.HasSignal || snap.IsInTune))
+        {
+            return "✓ Все 6 струн настроены!";
+        }
+
+        if (!snap.HasSignal)
+        {
+            if (Controller.IsChromaticMode)
+            {
+                return "Хроматика · Сыграйте любую ноту";
+            }
+
+            return Controller.LockedStringNumber is int locked
+                ? $"Струна {locked} ({snap.TargetNoteName}) · Сыграйте струну"
+                : "Сыграйте любую струну";
+        }
+        if (snap.IsInTune)
+        {
+            return Controller.IsChromaticMode
+                ? $"✓ {snap.DisplayNoteName} в строе"
+                : $"✓ Струна {snap.TargetStringNumber} ({snap.DisplayNoteName}) в строе";
+        }
+        var c = (int)Math.Round(Math.Abs(snap.CentsOffset));
+        return snap.Direction == TunerDirection.Flat
+            ? $"Ниже на {c} ¢ · Подтяните ↑"
+            : $"Выше на {c} ¢ · Ослабьте ↓";
+    }
+
+    protected override void OnInitialized()
+    {
+        Controller.StateChanged += HandleStateChanged;
+    }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await Controller.LoadCustomTuningsAsync();
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            try
+            {
+                _jsModule = await JsRuntime.InvokeAsync<IJSObjectReference>("import", "./_content/VoidGuitar.UI/js/pocket-tuner.js");
+                _canvasHandle = await _jsModule.InvokeAsync<IJSObjectReference>("mountPocketTunerCanvas", _canvas);
+            }
+            catch
+            {
+                // Ignore in non-browser bUnit tests.
+            }
+
+            if (!_autoStartAttempted)
+            {
+                _autoStartAttempted = true;
+                if (Controller.HasMicrophoneInput && !Controller.IsListening)
+                {
+                    await Controller.StartListeningAsync();
+                }
+            }
+        }
+
+        await PushCanvasSnapshotAsync();
+    }
+
+    private async Task PushCanvasSnapshotAsync()
+    {
+        if (_canvasHandle is null)
+        {
+            return;
+        }
+
+        var snap = Controller.CurrentSnapshot;
+        var letter = snap.HasSignal
+            ? snap.DisplayNoteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9')
+            : "E";
+        var lockedLetter = !Controller.IsChromaticMode && Controller.LockedStringNumber is int lockedNum
+            ? (Controller.GetStringSlots().FirstOrDefault(s => s.StringNumber == lockedNum)?.NoteName.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9') ?? string.Empty)
+            : string.Empty;
+
+        try
+        {
+            await _canvasHandle.InvokeVoidAsync("update", new
+            {
+                hasSignal = snap.HasSignal,
+                noteLetter = letter,
+                lockedLetter,
+                cents = snap.CentsOffset,
+                tolerance = Controller.ToleranceCents,
+                opacity = snap.SignalOpacity,
+                history = Controller.GetHistorySnapshot()
+            });
+        }
+        catch
+        {
+        }
+    }
+
+    private void ToggleTuningMenu()
+    {
+        _showTuningMenu = !_showTuningMenu;
+        _showSettings = false;
+    }
+
+    private void ToggleSettings()
+    {
+        _showSettings = !_showSettings;
+        _showTuningMenu = false;
+    }
+
+    private void CloseMenus()
+    {
+        _showTuningMenu = false;
+    }
+
+    private void ToggleHeadstockLayout() => _sixInLine = !_sixInLine;
+
+    private void ToggleAutoMode()
+    {
+        if (!Controller.IsChromaticMode && Controller.LockedStringNumber is null)
+        {
+            Controller.SelectStringLock(6);
+        }
+        else
+        {
+            Controller.SelectStringLock(null);
+        }
+    }
+
+    private void SelectPreset(string key)
+    {
+        Controller.SetChromaticMode(false);
+        Controller.SetTuningPreset(key);
+        _showTuningMenu = false;
+    }
+
+    private void SelectChromatic()
+    {
+        Controller.SetChromaticMode(true);
+        _showTuningMenu = false;
+    }
+
+    private void OpenCustomTuningCreator()
+    {
+        _showTuningMenu = false;
+        _showCustomForm = true;
+        var current = Controller.ActivePreset.Tuning.StringMidiNotesLowToHigh;
+        for (var i = 0; i < 6 && i < current.Count; i++)
+        {
+            _customMidi[i] = current[i];
+        }
+    }
+
+    private void UpdateCustomMidi(int index, ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var midi))
+        {
+            _customMidi[index] = Math.Clamp(midi, 31, 76);
+        }
+    }
+
+    private async Task SaveCustomTuningAsync()
+    {
+        if (await Controller.SaveCustomTuningAsync(_customName, _customMidi))
+        {
+            _customName = string.Empty;
+            _showCustomForm = false;
+        }
+    }
+
+    private async Task OnStringClickedAsync(int stringNumber)
+    {
+        if (!Controller.IsChromaticMode && Controller.LockedStringNumber == stringNumber)
+        {
+            Controller.SelectStringLock(null);
+        }
+        else
+        {
+            Controller.SelectStringLock(stringNumber);
+            if (Controller.HasAudioOutput)
+            {
+                try
+                {
+                    await Controller.PlayReferenceToneAsync(stringNumber);
+                }
+                catch
+                {
+                }
+            }
+        }
+    }
+
+    private void OnReferencePitchChanged(ChangeEventArgs args)
+    {
+        if (double.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var hz))
+        {
+            Controller.SetReferencePitch(hz);
+        }
+    }
+
+    private void OnToleranceChanged(ChangeEventArgs args)
+    {
+        if (float.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var cents))
+        {
+            Controller.SetToleranceCents(cents);
+        }
+    }
+
+    private async Task ToggleListeningAsync()
+    {
+        if (Controller.IsListening)
+        {
+            await Controller.StopListeningAsync();
+        }
+        else
+        {
+            await Controller.StartListeningAsync();
+        }
+    }
+
+    private void HandleStateChanged()
+    {
+        _ = InvokeAsync(async () =>
+        {
+            StateHasChanged();
+            await PushCanvasSnapshotAsync();
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Controller.StateChanged -= HandleStateChanged;
+        await Controller.StopListeningAsync();
+        if (_canvasHandle is not null)
+        {
+            try
+            {
+                await _canvasHandle.InvokeVoidAsync("dispose");
+                await _canvasHandle.DisposeAsync();
+            }
+            catch
+            {
+            }
+        }
+        if (_jsModule is not null)
+        {
+            try
+            {
+                await _jsModule.DisposeAsync();
+            }
+            catch
+            {
+            }
+        }
+    }
+}

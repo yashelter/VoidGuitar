@@ -39,7 +39,7 @@ public readonly record struct PitchDetectionResult
 }
 
 /// <summary>
-/// Allocation-free YIN monophonic pitch detector (60 Hz – 1200 Hz) using <see cref="Span{T}"/>,
+/// Allocation-free YIN monophonic pitch detector (45 Hz – 1200 Hz) using <see cref="Span{T}"/>,
 /// <see cref="ArrayPool{T}.Shared"/>, and SIMD <see cref="Vector{T}"/> acceleration.
 /// </summary>
 public sealed class YinPitchDetector
@@ -47,7 +47,7 @@ public sealed class YinPitchDetector
     private readonly SignalLevelAnalyzer _levelAnalyzer = new();
 
     public YinPitchDetector(
-        float minFrequencyHz = 60f,
+        float minFrequencyHz = 45f,
         float maxFrequencyHz = 1200f,
         float yinThreshold = 0.15f,
         float noiseGateDb = -55f,

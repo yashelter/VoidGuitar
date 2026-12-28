@@ -3,7 +3,7 @@ using VoidGuitar.Audio.Abstractions;
 namespace VoidGuitar.Mobile.Services;
 
 /// <summary>
-/// No-op <see cref="IAsioControlService"/> implementation for non-Windows platforms (Android, iOS, MacCatalyst).
+/// No-op <see cref="IAsioControlService"/> implementation for Android and iOS.
 /// </summary>
 public sealed class UnsupportedAsioControlService : IAsioControlService
 {

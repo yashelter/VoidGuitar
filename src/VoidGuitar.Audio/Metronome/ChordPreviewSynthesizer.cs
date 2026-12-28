@@ -10,6 +10,8 @@ namespace VoidGuitar.Audio;
 public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 {
     private const int INITIAL_VOICES = 12;
+    private const int MAX_CHIME_VOICES = 8;
+    private const double ATTACK_SECONDS = 0.003;
     private const double RELEASE_SECONDS = 0.045;
     private const int MaxDelayLineLength = 2048; // Supports down to ~47 Hz even at 96 kHz
 
@@ -21,6 +23,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         public long EndSample;
         public int DelayLength;
         public int WriteIndex;
+        public int RenderedSamples;
         public float AllPassCoeff;
         public float AllPassPrevIn;
         public float AllPassPrevOut;
@@ -29,9 +32,32 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         public float Gain;
     }
 
+    private struct ChimeVoice
+    {
+        public bool Active;
+        public long StartSample;
+        public long EndSample;
+        public int AttackSamples;
+        public int ReleaseSamples;
+        public int RenderedSamples;
+        public double PhasorRe;
+        public double PhasorIm;
+        public double StepCos;
+        public double StepSin;
+        public float Env1;
+        public float Env2;
+        public float Env3;
+        public float Decay1;
+        public float Decay2;
+        public float Decay3;
+        public float Gain;
+    }
+
     private StringVoice[] _voices = new StringVoice[INITIAL_VOICES];
+    private readonly ChimeVoice[] _chimeVoices = new ChimeVoice[MAX_CHIME_VOICES];
     private readonly Lock _sync = new();
     private int _nextVoiceCursor;
+    private int _nextChimeCursor;
     private int _noiseSeed = 2026;
     private long _lastObservedSamplePosition;
 
@@ -56,6 +82,14 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
                 for (int i = 0; i < _voices.Length; i++)
                 {
                     if (_voices[i].Active)
+                    {
+                        return true;
+                    }
+                }
+
+                for (int i = 0; i < _chimeVoices.Length; i++)
+                {
+                    if (_chimeVoices[i].Active)
                     {
                         return true;
                     }
@@ -181,6 +215,64 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         }
     }
 
+    /// <summary>
+    /// Schedules a warm, soft marimba/bell confirmation chime when a tuner string reaches pitch
+    /// (2-note ascending fifth for a single string, or a gentle 4-note major arpeggio when all strings are tuned).
+    /// </summary>
+    public void TriggerConfirmationChime(
+        bool completeChord = false,
+        int sampleRate = 48000,
+        long startSamplePosition = -1)
+    {
+        if (sampleRate <= 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(sampleRate));
+        }
+
+        lock (_sync)
+        {
+            ClearChimeVoicesLocked();
+            long baseSample = startSamplePosition >= 0 ? startSamplePosition : _lastObservedSamplePosition;
+
+            if (!completeChord)
+            {
+                // Clean GuitarTuna-like melodic "ba-ding" fifth (D5 -> A5 with 47 ms legato overlap)
+                long step = (long)Math.Round(0.068 * sampleRate);
+                ScheduleChimeVoiceLocked(587.33, sampleRate, baseSample, 0.115, MasterGain * 0.22f);
+                ScheduleChimeVoiceLocked(880.00, sampleRate, baseSample + step, 0.42, MasterGain * 0.26f);
+            }
+            else
+            {
+                // Clean ascending major arpeggio (D5 -> F#5 -> A5 -> D6) when all 6 strings are tuned
+                long step = (long)Math.Round(0.058 * sampleRate);
+                ScheduleChimeVoiceLocked(587.33, sampleRate, baseSample, 0.105, MasterGain * 0.20f);
+                ScheduleChimeVoiceLocked(739.99, sampleRate, baseSample + step, 0.105, MasterGain * 0.21f);
+                ScheduleChimeVoiceLocked(880.00, sampleRate, baseSample + 2 * step, 0.115, MasterGain * 0.22f);
+                ScheduleChimeVoiceLocked(1174.66, sampleRate, baseSample + 3 * step, 0.46, MasterGain * 0.24f);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Renders the tuner confirmation chime synchronously to a PCM float array.
+    /// </summary>
+    public float[] RenderConfirmationChimePcm(
+        bool completeChord = false,
+        int sampleRate = 48000,
+        double durationSeconds = 0.8)
+    {
+        int sampleCount = Math.Max(1, (int)Math.Round(durationSeconds * sampleRate));
+        float[] output = new float[sampleCount];
+
+        var tempSynth = new ChordPreviewSynthesizer
+        {
+            MasterGain = MasterGain
+        };
+        tempSynth.TriggerConfirmationChime(completeChord, sampleRate, startSamplePosition: 0);
+        tempSynth.RenderSamples(output, samplePosition: 0, sampleRate);
+        return output;
+    }
+
     public void Stop()
     {
         lock (_sync)
@@ -266,6 +358,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 
                 int localStart = (int)Math.Max(0, voice.StartSample - bufferStart);
                 int localEnd = (int)Math.Min(destination.Length, voice.EndSample - bufferStart);
+                int attackSamples = Math.Max(1, (int)(sampleRate * ATTACK_SECONDS));
                 long fadeSamples = Math.Min(voice.EndSample - voice.StartSample, (long)(sampleRate * RELEASE_SECONDS));
                 long fadeStartSample = voice.EndSample - fadeSamples;
 
@@ -288,9 +381,17 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
                     voice.WriteIndex = (idx + 1) % voice.DelayLength;
 
                     float env = 1f;
+                    if (voice.RenderedSamples < attackSamples)
+                    {
+                        float t = (float)voice.RenderedSamples / attackSamples;
+                        env = t * t * (3f - 2f * t);
+                    }
+
+                    voice.RenderedSamples++;
+
                     if (globalSample >= fadeStartSample && fadeSamples > 0)
                     {
-                        env = (float)(voice.EndSample - globalSample) / fadeSamples;
+                        env *= (float)(voice.EndSample - globalSample) / fadeSamples;
                     }
 
                     destination[i] += current * voice.Gain * env;
@@ -303,6 +404,76 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
                 if (bufferEnd >= voice.EndSample)
                 {
                     voice.Active = false;
+                }
+            }
+
+            for (int c = 0; c < _chimeVoices.Length; c++)
+            {
+                ref ChimeVoice chime = ref _chimeVoices[c];
+                if (!chime.Active)
+                {
+                    continue;
+                }
+
+                if (bufferEnd <= chime.StartSample)
+                {
+                    maxActiveWritten = destination.Length;
+                    continue;
+                }
+
+                if (bufferStart >= chime.EndSample)
+                {
+                    chime.Active = false;
+                    continue;
+                }
+
+                int localStart = (int)Math.Max(0, chime.StartSample - bufferStart);
+                int localEnd = (int)Math.Min(destination.Length, chime.EndSample - bufferStart);
+                long releaseStartSample = chime.EndSample - chime.ReleaseSamples;
+
+                for (int i = localStart; i < localEnd; i++)
+                {
+                    long globalSample = bufferStart + i;
+                    double re = chime.PhasorRe;
+                    double im = chime.PhasorIm;
+
+                    // Fundamental + warm 2nd harmonic + fast-decaying soft bell 3rd partial via Chebyshev identities
+                    float s1 = (float)im;
+                    float s2 = (float)(2.0 * re * im);
+                    float s3 = (float)(im * (3.0 - 4.0 * im * im));
+                    float raw = s1 * chime.Env1 + s2 * chime.Env2 + s3 * chime.Env3;
+
+                    chime.PhasorRe = re * chime.StepCos - im * chime.StepSin;
+                    chime.PhasorIm = re * chime.StepSin + im * chime.StepCos;
+                    chime.Env1 *= chime.Decay1;
+                    chime.Env2 *= chime.Decay2;
+                    chime.Env3 *= chime.Decay3;
+
+                    float env = 1f;
+                    if (chime.RenderedSamples < chime.AttackSamples)
+                    {
+                        float t = (float)chime.RenderedSamples / chime.AttackSamples;
+                        env = t * t * (3f - 2f * t);
+                    }
+
+                    chime.RenderedSamples++;
+
+                    if (globalSample >= releaseStartSample && chime.ReleaseSamples > 0)
+                    {
+                        float tr = Math.Clamp((float)(chime.EndSample - globalSample) / chime.ReleaseSamples, 0f, 1f);
+                        env *= tr * tr * (3f - 2f * tr);
+                    }
+
+                    destination[i] += raw * chime.Gain * env;
+                    if (i + 1 > maxActiveWritten)
+                    {
+                        maxActiveWritten = i + 1;
+                    }
+                }
+
+                if (bufferEnd >= chime.EndSample)
+                {
+                    chime.Active = false;
                 }
             }
         }
@@ -336,6 +507,7 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         voice.EndSample = endSample;
         voice.DelayLength = delayLen;
         voice.WriteIndex = 0;
+        voice.RenderedSamples = 0;
         voice.AllPassCoeff = allPassCoeff;
         voice.AllPassPrevIn = 0f;
         voice.AllPassPrevOut = 0f;
@@ -345,17 +517,28 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
 
         // Low-pass filtered noise burst + subtle fundamental pluck body so every string has reliable pitch energy
         float prevNoise = 0f;
-        double sumSq = 0.0;
         for (int i = 0; i < delayLen; i++)
         {
             _noiseSeed = unchecked(_noiseSeed * 1664525 + 1013904223);
             float white = ((_noiseSeed >> 8) & 0xFFFF) / 32768f - 1f;
             float lp = 0.55f * white + 0.45f * prevNoise;
             prevNoise = lp;
-            float body = 0.32f * MathF.Sin(2f * MathF.PI * i / delayLen);
-            float val = lp + body;
-            voice.DelayLine[i] = val;
-            sumSq += val * val;
+            float body = 0.36f * MathF.Sin(2f * MathF.PI * i / delayLen);
+            voice.DelayLine[i] = lp + body;
+        }
+
+        // Zero-phase circular [0.25, 0.5, 0.25] smoothing pass for a warm finger-plucked tone without harsh snap
+        float firstOrig = voice.DelayLine[0];
+        float prevOrig = voice.DelayLine[delayLen - 1];
+        double sumSq = 0.0;
+        for (int i = 0; i < delayLen; i++)
+        {
+            float currOrig = voice.DelayLine[i];
+            float nextOrig = (i + 1 < delayLen) ? voice.DelayLine[i + 1] : firstOrig;
+            float smoothed = 0.25f * prevOrig + 0.50f * currOrig + 0.25f * nextOrig;
+            prevOrig = currOrig;
+            voice.DelayLine[i] = smoothed;
+            sumSq += smoothed * smoothed;
         }
 
         // Normalize excitation RMS and remove DC component
@@ -405,11 +588,60 @@ public sealed class ChordPreviewSynthesizer : IAudioOutputSource
         _nextVoiceCursor = releasing;
     }
 
+    private void ScheduleChimeVoiceLocked(
+        double frequencyHz,
+        int sampleRate,
+        long startSample,
+        double durationSeconds,
+        float gain)
+    {
+        if (frequencyHz <= 40.0 || frequencyHz >= sampleRate * 0.45)
+        {
+            return;
+        }
+
+        ref ChimeVoice chime = ref _chimeVoices[_nextChimeCursor];
+        _nextChimeCursor = (_nextChimeCursor + 1) % _chimeVoices.Length;
+
+        long durSamples = Math.Max(64, (long)Math.Round(durationSeconds * sampleRate));
+        double omega = 2.0 * Math.PI * frequencyHz / sampleRate;
+
+        chime.Active = true;
+        chime.StartSample = startSample;
+        chime.EndSample = startSample + durSamples;
+        chime.AttackSamples = Math.Max(8, (int)Math.Round(0.008 * sampleRate));
+        chime.ReleaseSamples = (int)Math.Min(durSamples / 2, Math.Max(16, (long)Math.Round(0.032 * sampleRate)));
+        chime.RenderedSamples = 0;
+        chime.PhasorRe = 1.0;
+        chime.PhasorIm = 0.0;
+        chime.StepCos = Math.Cos(omega);
+        chime.StepSin = Math.Sin(omega);
+        chime.Env1 = 1.0f;
+        chime.Env2 = 0.22f;
+        chime.Env3 = 0.055f;
+        chime.Decay1 = MathF.Exp(-1f / (sampleRate * 0.19f));
+        chime.Decay2 = MathF.Exp(-1f / (sampleRate * 0.10f));
+        chime.Decay3 = MathF.Exp(-1f / (sampleRate * 0.045f));
+        chime.Gain = gain;
+    }
+
+    private void ClearChimeVoicesLocked()
+    {
+        for (int i = 0; i < _chimeVoices.Length; i++)
+        {
+            _chimeVoices[i].Active = false;
+        }
+
+        _nextChimeCursor = 0;
+    }
+
     private void ClearAllVoicesLocked()
     {
         for (int i = 0; i < _voices.Length; i++)
         {
             _voices[i].Active = false;
         }
+
+        ClearChimeVoicesLocked();
     }
 }

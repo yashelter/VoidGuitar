@@ -15,25 +15,17 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
-      - run: dotnet workload install maui-android maui-windows
+      - run: dotnet workload install maui-android
       - run: dotnet build VoidGuitar.slnx
       - run: dotnet test VoidGuitar.slnx --no-build -m:1
   apple:
     runs-on: macos-26
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - framework: net10.0-ios
-            runtime: iossimulator-arm64
-          - framework: net10.0-maccatalyst
-            runtime: maccatalyst-arm64
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.401
-      - run: dotnet workload install maui-ios maui-maccatalyst --version 10.0.401
-      - run: dotnet build src/VoidGuitar.Mobile/VoidGuitar.Mobile.csproj -p:MobileTargetFrameworks=${{ matrix.framework }} -r ${{ matrix.runtime }}
+      - run: dotnet workload install maui-ios --version 10.0.401
+      - run: dotnet build src/VoidGuitar.Mobile/VoidGuitar.Mobile.csproj -p:MobileTargetFrameworks=net10.0-ios -r iossimulator-arm64
