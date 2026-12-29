@@ -5,6 +5,7 @@
 @using Microsoft.AspNetCore.Components
 @using Microsoft.AspNetCore.Components.Forms
 @using Microsoft.Extensions.DependencyInjection
+@using Microsoft.JSInterop
 @using VoidGuitar.Audio
 @using VoidGuitar.Core.Catalogs
 @using VoidGuitar.Core.Entities
@@ -18,62 +19,97 @@
 @using VoidGuitar.UI.Tablature
 @implements IAsyncDisposable
 
-<div class="vg-page vg-songs-page">
-    @if (_activeTab == SongsTab.Library)
+<div class="vg-page vg-songs-page @(IsWebLibrary || IsWebSongsterr ? "vl" : IsDesktopWeb && _activeTab == SongsTab.Player && _selectedSong is not null ? "vg-playing" : null)">
+    @if (IsWebLibrary || IsWebSongsterr)
     {
-        <h1>Мои песни</h1>
-    }
-    <div class="vg-compact-bar vg-songs-topbar">
-        <div class="vg-tabs-compact" role="tablist" aria-label="Разделы песен">
-            <button type="button"
-                    role="tab"
-                    class="vg-tab-compact @(_activeTab == SongsTab.Library ? "is-active" : null)"
-                    aria-selected="@(_activeTab == SongsTab.Library)"
-                    @onclick="() => _activeTab = SongsTab.Library">
-                Все (@_songs.Count)
+        <header class="vl-header">
+            <button class="vl-brand" @onclick="ShowLibraryAsync" title="Все песни">
+                <svg width="30" height="32" viewBox="0 0 30 32"><path fill="#65edb6" d="M1 6Q15 -1 29 6Q28 19 15 31Q3 20 1 6"/><path d="M7 11L14 22L22 8M15 7L12 12" fill="none" stroke="#111316" stroke-width="3"/></svg>
+                <span>VoidGuitar</span>
             </button>
-            <button type="button"
-                    role="tab"
-                    class="vg-tab-compact @(_activeTab == SongsTab.Player ? "is-active" : null)"
-                    aria-selected="@(_activeTab == SongsTab.Player)"
-                    @onclick="() => _activeTab = SongsTab.Player">
-                Плеер
-            </button>
-            <button type="button"
-                    role="tab"
-                    class="vg-tab-compact @(_activeTab == SongsTab.Songsterr ? "is-active" : null)"
-                    aria-selected="@(_activeTab == SongsTab.Songsterr)"
-                    @onclick="() => _activeTab = SongsTab.Songsterr">
-                Songsterr
-            </button>
-        </div>
-
-        <div class="vg-songs-top-actions">
-            @if (_activeTab == SongsTab.Player && _selectedSong is not null)
+            <div class="vl-tabs" role="tablist" aria-label="Разделы песен">
+                <button role="tab" aria-selected="@(IsWebLibrary ? "true" : "false")" @onclick="ShowLibraryAsync"><UiIcon Name="book" Size="17" />Библиотека</button>
+                <button role="tab" aria-selected="@(IsWebSongsterr ? "true" : "false")" @onclick="() => _activeTab = SongsTab.Songsterr"><UiIcon Name="globe" Size="17" />Songsterr</button>
+                <button role="tab" aria-selected="false" @onclick="() => _activeTab = SongsTab.Player"><UiIcon Name="play" Size="16" />Плеер</button>
+            </div>
+            <button popovertarget="vl-studies"><UiIcon Name="guitar" Size="18" />Этюды</button>
+            <div id="vl-studies" popover="auto" class="vl-pop">
+                <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">Этюд Am–C–G–Em</button>
+                <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudeChromatic)">Хроматика</button>
+            </div>
+            @if (IsWebLibrary)
             {
-                var readinessPct = _analysisResult is not null ? (int)Math.Round(_analysisResult.ReadinessScore * 100) : 0;
-                <button type="button"
-                        class="vg-chip vg-compact-chip"
-                        @onclick="() => _showSectionsModal = true">
-                    Фрагменты (A-B) · @_selectedSong.Sections.Count
-                </button>
-                <button type="button"
-                        class="vg-chip vg-compact-chip @(_analysisResult?.IsReadyToPlayAtTargetTempo == true ? "is-selected" : null)"
-                        @onclick="() => _showSkillsModal = true">
-                    Навыки песни · @readinessPct%
-                </button>
+            <label class="vl-search"><UiIcon Name="search" Size="17" />
+                <input type="search" placeholder="Песня, исполнитель, аккорд" aria-label="Поиск по библиотеке" @bind="_searchQuery" @bind:event="oninput" />
+                <kbd>/</kbd>
+            </label>
             }
             else
             {
-                <button type="button" class="vg-btn vg-btn-primary vg-compact-btn" @onclick="OpenNewSongForm">
-                    Добавить песню
-                </button>
-                <button type="button" class="vg-chip vg-compact-chip" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
-                    Открыть этюд
-                </button>
+                <span style="flex:1"></span>
             }
+            <button class="vl-icon" title="Настройки" aria-label="Настройки" commandfor="vp-settings" command="show-modal"
+                    @onclick="() => _settingsOpen = true"><UiIcon Name="settings" Size="20" /></button>
+        </header>
+    }
+    else
+    {
+        @if (_activeTab == SongsTab.Library)
+        {
+            <h1>Мои песни</h1>
+        }
+        <div class="vg-compact-bar vg-songs-topbar">
+            <div class="vg-tabs-compact" role="tablist" aria-label="Разделы песен">
+                <button type="button"
+                        role="tab"
+                        class="vg-tab-compact @(_activeTab == SongsTab.Library ? "is-active" : null)"
+                        aria-selected="@(_activeTab == SongsTab.Library)"
+                        @onclick="OpenLibraryAsync">
+                    Все (@_songs.Count)
+                </button>
+                <button type="button"
+                        role="tab"
+                        class="vg-tab-compact @(_activeTab == SongsTab.Player ? "is-active" : null)"
+                        aria-selected="@(_activeTab == SongsTab.Player)"
+                        @onclick="() => _activeTab = SongsTab.Player">
+                    Плеер
+                </button>
+                <button type="button"
+                        role="tab"
+                        class="vg-tab-compact @(_activeTab == SongsTab.Songsterr ? "is-active" : null)"
+                        aria-selected="@(_activeTab == SongsTab.Songsterr)"
+                        @onclick="() => _activeTab = SongsTab.Songsterr">
+                    Songsterr
+                </button>
+            </div>
+
+            <div class="vg-songs-top-actions">
+                @if (_activeTab == SongsTab.Player && _selectedSong is not null && !IsDesktopWeb)
+                {
+                    var readinessPct = _analysisResult is not null ? (int)Math.Round(_analysisResult.ReadinessScore * 100) : 0;
+                    <button type="button"
+                            class="vg-chip vg-compact-chip"
+                            @onclick="() => _showSectionsModal = true">
+                        Фрагменты (A-B) · @_selectedSong.Sections.Count
+                    </button>
+                    <button type="button"
+                            class="vg-chip vg-compact-chip @(_analysisResult?.IsReadyToPlayAtTargetTempo == true ? "is-selected" : null)"
+                            @onclick="() => _showSkillsModal = true">
+                        Навыки песни · @readinessPct%
+                    </button>
+                }
+                else if (_activeTab != SongsTab.Player || !IsDesktopWeb)
+                {
+                    <button type="button" class="vg-btn vg-btn-primary vg-compact-btn" @onclick="OpenNewSongForm">
+                        Добавить песню
+                    </button>
+                    <button type="button" class="vg-chip vg-compact-chip" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">
+                        Открыть этюд
+                    </button>
+                }
+            </div>
         </div>
-    </div>
+    }
 
     @if (!string.IsNullOrWhiteSpace(_noticeMessage))
     {
@@ -88,6 +124,222 @@
         <section class="vg-card">
             <p class="vg-card-muted">Загрузка библиотеки песен и профиля навыков...</p>
         </section>
+    }
+    else if (IsWebLibrary)
+    {
+        Song[] matches = MatchingSongs.ToArray();
+        Song[] rows = SortLibrary(matches.Where(song => !_statusFilter.HasValue || song.Status == _statusFilter)).ToArray();
+        Dictionary<Guid, int> covers = _songs.OrderBy(song => song.CreatedAtUtc).ThenBy(song => song.Id)
+            .Select((song, index) => (song.Id, index)).ToDictionary(item => item.Id, item => item.index);
+        Song[] recent = _songs.Where(song => song.Files.Count > 0).OrderByDescending(LastPlayed)
+            .ThenByDescending(song => song.UpdatedAtUtc).Take(RECENT_COUNT).ToArray();
+
+        <div class="vl-content">
+            <div class="vl-between vl-title">
+                <div><h1>Библиотека</h1><small>@CountLabel(_songs.Count, "песня", "песни", "песен")</small></div>
+                <button class="vl-primary" @onclick="OpenNewSongForm"><span>＋</span> Добавить песню</button>
+            </div>
+            @if (recent.Length > 0 && _statusFilter is null && FilterCount == 0 && string.IsNullOrWhiteSpace(_searchQuery))
+            {
+                int index = _recentIndex % recent.Length;
+                Song featured = recent[index];
+                SongFile version = OrderedFiles(featured).First();
+                DesktopPlayerPreview? resume = Preview(version);
+                <section class="vl-hero">
+                    @LibraryCover(featured, covers[featured.Id])
+                    <div class="vl-eyebrow"><UiIcon Name="history" Size="16" />@(resume is null ? "Из библиотеки" : index == 0 ? "Последнее занятие" : "Недавнее занятие")</div>
+                    <h2 title="@featured.Title">@featured.Title</h2>
+                    <div class="vl-meta">
+                        @if (!string.IsNullOrWhiteSpace(featured.Artist))
+                        {
+                            <span>@featured.Artist</span>
+                        }
+                        <span>@ShortTuning(featured, version)</span><span>@LibraryTempo(featured, version) BPM</span>
+                    </div>
+                    <div class="vl-resume">
+                        <button class="vl-primary" @onclick="() => OpenVersionAsync(featured, version)">
+                            <UiIcon Name="play" Size="18" />@(resume is null ? "Играть" : "Продолжить")
+                        </button>
+                        @if (resume is not null)
+                        {
+                            <div><strong>@resume.Phrase</strong>Такт @Math.Max(1, resume.Bar) · Скорость @resume.Speed.ToString("0.#")%</div>
+                        }
+                    </div>
+                    @if (recent.Length > 1)
+                    {
+                        <div class="vl-carousel">
+                            <span>@(index + 1) / @recent.Length</span>
+                            <button title="Предыдущая песня" @onclick="() => _recentIndex = (index + recent.Length - 1) % recent.Length"><UiIcon Name="chevron-left" Size="17" /></button>
+                            <button title="Следующая песня" @onclick="() => _recentIndex = (index + 1) % recent.Length"><UiIcon Name="chevron-right" Size="17" /></button>
+                        </div>
+                    }
+                </section>
+            }
+            @if (_songs.Count == 0)
+            {
+                <section class="vl-hero vl-empty">
+                    <img src="@Sunset(0)" alt="" />
+                    <div class="vl-eyebrow">Первое занятие</div>
+                    <h2>С чего начнём?</h2>
+                    <div class="vl-meta">Добавьте табулатуру или откройте учебный этюд.</div>
+                    <div class="vl-resume">
+                        <button class="vl-primary" @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">Этюд Am–C–G–Em</button>
+                        <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudeChromatic)">Хроматика</button>
+                    </div>
+                </section>
+            }
+            else
+            {
+                <div class="vl-between vl-toolbar">
+                    <nav aria-label="Статус изучения">
+                        <button aria-pressed="@(_statusFilter is null ? "true" : "false")" @onclick="() => _statusFilter = null">Все <span>@matches.Length</span></button>
+                        @foreach ((SongLearningStatus status, string label) in StatusMetas.OrderBy(item => item.Status == SongLearningStatus.Learning ? 0 : 1))
+                        {
+                            <button aria-pressed="@(_statusFilter == status ? "true" : "false")" @onclick="() => _statusFilter = status">
+                                @label <span>@matches.Count(song => song.Status == status)</span>
+                            </button>
+                        }
+                    </nav>
+                    <div class="vl-tools">
+                        <button popovertarget="vl-filters" class="@(FilterCount > 0 ? "vl-selected" : null)">
+                            <UiIcon Name="filter" Size="17" /> Фильтры @(FilterCount > 0 ? $"· {FilterCount}" : "")
+                        </button>
+                        <label class="vl-order"><UiIcon Name="sort" Size="17" />
+                            <select aria-label="Сортировка" @bind="_libraryOrder">
+                                <option value="Recent">По недавним</option>
+                                <option value="Title">По названию</option>
+                                <option value="Artist">По исполнителю</option>
+                                <option value="Difficulty">По сложности</option>
+                                <option value="Tempo">По темпу</option>
+                            </select>
+                        </label>
+                    </div>
+                </div>
+                <div popover="auto" id="vl-filters" class="vl-pop">
+                    <div class="vl-between"><h2>Фильтры</h2><button class="vl-icon" popovertarget="vl-filters" title="Закрыть"><UiIcon Name="close" Size="18" /></button></div>
+                    <label>Инструмент
+                        <select @bind="_instrumentFilter">
+                            <option value="">Все</option>
+                            @foreach (string instrument in _instrumentNames)
+                            {
+                                <option value="@instrument">@instrument</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Строй
+                        <select @bind="_tuningFilter">
+                            <option value="">Все</option>
+                            @foreach (string tuning in LibraryTunings)
+                            {
+                                <option value="@tuning">@TuningLabel(tuning)</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Сложность
+                        <select @bind="_difficultyFilter">
+                            <option value="0">Все</option>
+                            @for (int difficulty = 1; difficulty <= 5; difficulty++)
+                            {
+                                <option value="@difficulty">@difficulty</option>
+                            }
+                        </select>
+                    </label>
+                    <label>Версия
+                        <select @bind="_soloFilter">
+                            <option value="">Все</option><option value="solo">Сольная</option><option value="ensemble">Ансамбль</option>
+                        </select>
+                    </label>
+                    <div class="vl-between"><button @onclick="ClearFilters">Сбросить</button><button class="vl-primary" popovertarget="vl-filters">Показать · @rows.Length</button></div>
+                </div>
+                <div class="vl-grid vl-head">
+                    <span>Песня</span><span class="vl-tune">Строй</span><span class="vl-bpm">Темп, BPM</span><span class="vl-level">Сложность</span><span class="vl-versions">Версии</span><span>Статус</span>
+                </div>
+                @foreach (Song song in rows)
+                {
+                    SongFile? file = LibraryFile(song);
+                    <article @key="song.Id" class="vl-grid vl-track">
+                        <div class="vl-song">
+                            <button class="vl-art" title="Открыть в плеере" aria-label="Играть @song.Title" @onclick="() => OpenLibrarySongAsync(song, file)">
+                                @LibraryCover(song, covers[song.Id])
+                                <UiIcon Name="play" Size="22" />
+                            </button>
+                            <button class="vl-name" popovertarget="vl-info" @onclick="() => _detailsId = song.Id">
+                                <strong>@song.Title</strong><small>@song.Artist</small>
+                            </button>
+                        </div>
+                        <span class="vl-tune">@ShortTuning(song, file)</span>
+                        <span class="vl-bpm">@LibraryTempo(song, file)</span>
+                        <div class="vl-level" title="Сложность @song.Difficulty из 5" aria-label="Сложность @song.Difficulty из 5">
+                            @for (int i = 1; i <= 5; i++)
+                            {
+                                <i class="@(i <= song.Difficulty ? "lit" : null)"></i>
+                            }
+                        </div>
+                        <button class="vl-versions" popovertarget="vl-info" @onclick="() => _detailsId = song.Id">
+                            <UiIcon Name="layers" Size="16" />@CountLabel(song.Files.Count, "версия", "версии", "версий")
+                        </button>
+                        <select class="vl-status @song.Status" aria-label="Статус изучения песни @song.Title" value="@song.Status"
+                                @onchange="args => UpdateSongStatusAsync(song, args)">
+                            @foreach ((SongLearningStatus status, string label) in StatusMetas)
+                            {
+                                <option value="@status">@label</option>
+                            }
+                        </select>
+                        <button class="vl-icon" title="Действия с песней" popovertarget="vl-info" @onclick="() => _detailsId = song.Id"><UiIcon Name="more" Size="18" /></button>
+                    </article>
+                }
+                @if (rows.Length == 0)
+                {
+                    <div class="vl-none">Нет песен по текущему фильтру.<button @onclick="ResetLibrary">Сбросить поиск и фильтры</button></div>
+                }
+                <aside id="vl-info" class="vl-pop" popover="auto">
+                    <div class="vl-between"><h2>О песне</h2><button class="vl-icon" title="Закрыть" popovertarget="vl-info"><UiIcon Name="close" Size="18" /></button></div>
+                    @if (_songs.FirstOrDefault(song => song.Id == _detailsId) is Song detail)
+                    {
+                        SongProgress? progress = _progressBySongId.GetValueOrDefault(detail.Id);
+                        <div class="vl-detail">
+                            <div class="vl-art">@LibraryCover(detail, covers[detail.Id])</div>
+                            <div><strong>@detail.Title</strong><small>@detail.Artist</small></div>
+                        </div>
+                        <p>@GetStatusLabel(detail.Status) · Сложность @detail.Difficulty/5</p>
+                        <p>Темп @detail.CurrentPracticeBpm / @detail.OriginalBpm BPM · Фрагменты @detail.Sections.Count</p>
+                        @if (progress is { BestTempoPercent: > 0 })
+                        {
+                            <p>Лучший темп @progress.BestTempoPercent%</p>
+                        }
+                        @if (detail.Repertoire?.Progress.ReviewAt is DateTimeOffset review)
+                        {
+                            <p>Повторение @review.ToLocalTime().ToString("dd.MM.yyyy")</p>
+                        }
+                        <hr />
+                        <h3>Версии</h3>
+                        @foreach (SongFile version in OrderedFiles(detail))
+                        {
+                            DesktopPlayerPreview? preview = Preview(version);
+                            <button class="vg-version-button" @onclick="() => OpenVersionAsync(detail, version)">
+                                <UiIcon Name="play" Size="17" />
+                                <span>@version.FileName<small>@ShortTuning(detail, version) · @(preview is null ? "Открыть с начала" : $"Такт {Math.Max(1, preview.Bar)} · {preview.Speed:0.#}% · {PreviewDate(preview)}")</small>
+                                @if (!string.IsNullOrWhiteSpace(preview?.Phrase))
+                                {
+                                    <small>@preview.Phrase</small>
+                                }
+                                </span>
+                            </button>
+                        }
+                        @if (detail.Files.Count == 0)
+                        {
+                            <button @onclick="() => SelectSongAndOpenPlayerAsync(detail)">Открыть плеер и добавить версию</button>
+                        }
+                        <hr />
+                        <button popovertarget="vl-info" popovertargetaction="hide" @onclick="() => OpenEditSongForm(detail)">Изменить песню</button>
+                        @if (TryGetSafeExternalUrl(detail.ExternalUrl) is string source)
+                        {
+                            <a href="@source" target="_blank" rel="noopener noreferrer">Источник ↗</a>
+                        }
+                    }
+                </aside>
+            }
+        </div>
     }
     else if (_activeTab == SongsTab.Library)
     {
@@ -206,6 +458,16 @@
                                         <option value="@st.Status">@st.Label</option>
                                     }
                                 </select>
+                                @if (TryGetSafeExternalUrl(song.ExternalUrl) is string cardSourceUrl)
+                                {
+                                    <a class="vg-btn vg-btn-ghost vg-compact-btn"
+                                       href="@cardSourceUrl"
+                                       target="_blank"
+                                       rel="noopener noreferrer"
+                                       title="Открыть оригинальный источник">
+                                        Источник ↗
+                                    </a>
+                                }
                                 <button type="button" class="vg-btn vg-btn-ghost vg-compact-btn" @onclick="() => OpenEditSongForm(song)">Изм.</button>
                             </div>
                         </article>
@@ -235,8 +497,82 @@
         }
         else
         {
-            var selected = _selectedSong;
-            var primaryFile = selected.Files.FirstOrDefault();
+            Song selected = _selectedSong;
+            SongFile? primaryFile = IsDesktopWeb ? SelectedFile : selected.Files.FirstOrDefault();
+            @if (IsDesktopWeb)
+            {
+                string? sourceUrl = TryGetSafeExternalUrl(selected.ExternalUrl);
+                bool hasSongsterrSource = TryExtractSongsterrId(selected.ExternalUrl, out long sourceSongsterrId);
+                <div class="vp-frame">
+                    <div class="vg-desktop-player-header">
+                        <button type="button" class="vg-btn" @onclick="OpenLibraryAsync">← Библиотека</button>
+                        <div class="vp-song" title="@selected.Title · @selected.Artist">
+                            <strong>@selected.Title</strong>
+                            <span>@selected.Artist</span>
+                        </div>
+                        <button class="vg-btn" popovertarget="vp-versions" title="Версии и источник" aria-label="Версии и источник">•••</button>
+                    </div>
+                    <div id="vp-versions" popover="auto" class="vg-library-filters">
+                        @if (sourceUrl is not null)
+                        {
+                            <a class="vg-btn vg-btn-ghost"
+                               href="@sourceUrl"
+                               target="_blank"
+                               rel="noopener noreferrer"
+                               title="Открыть оригинальный источник в новой вкладке">
+                                Источник ↗
+                            </a>
+                        }
+                        @if (hasSongsterrSource)
+                        {
+                            <button type="button"
+                                    class="vg-btn vg-btn-ghost"
+                                    title="Открыть список дорожек этой песни на Songsterr и скачать недостающие"
+                                    @onclick="() => OpenSongsterrForSongAsync(selected, sourceSongsterrId)">
+                                Добавить дорожки
+                            </button>
+                        }
+                        <button type="button"
+                                class="vg-btn vg-btn-ghost"
+                                title="Изменить ссылку на источник и данные песни"
+                                @onclick="() => OpenEditSongForm(selected)">
+                            @(sourceUrl is null ? "+ Ссылка" : "Изменить песню")
+                        </button>
+                        @if (selected.Files.Count > 0)
+                        {
+                            <label>Версия
+                                <select class="vg-input" value="@_selectedFileId" @onchange="ChangeVersionAsync">
+                                    @foreach (SongFile version in OrderedFiles(selected))
+                                    {
+                                        <option value="@version.Id">@version.FileName</option>
+                                    }
+                                </select>
+                            </label>
+                        }
+                        <label class="vg-btn" style="cursor: pointer;">
+                            Добавить версию
+                            <InputFile OnChange="AttachTabToSelectedSongAsync"
+                                       accept=".gp,.gp3,.gp4,.gp5,.gpx,.musicxml,.xml,.mxl,.alphatex,.atex"
+                                       style="display: none;" />
+                        </label>
+                    </div>
+                    <button class="vp-settings" title="Настройки" aria-label="Настройки" commandfor="vp-settings" command="show-modal"
+                            @onclick="() => _settingsOpen = true"><UiIcon Name="settings" Size="20" /></button>
+                @if (HasPlayableScore(primaryFile))
+                {
+                    <DesktopPlayer @key="primaryFile!.Id" FileBytes="@ResolvePlayerBytes(primaryFile)"
+                                   SongsterrImport="@(selected.ExternalUrl?.Contains("songsterr.com/", StringComparison.OrdinalIgnoreCase) == true)"
+                                   ScoreUrl="@ResolvePlayerUrl(primaryFile)" StorageKey="@primaryFile!.Id.ToString("N")"
+                                   Sections="@(primaryFile.Id == selected.Files.OrderBy(file => file.ImportedAtUtc).First().Id ? selected.Sections : [])" />
+                }
+                else
+                {
+                    <p class="vg-card-muted">Выберите файл табулатуры для этой версии.</p>
+                }
+                </div>
+            }
+            else
+            {
 
             <div class="vg-pill-strip vg-player-hud">
                 <div class="vg-player-hud-title">
@@ -302,7 +638,102 @@
                     </div>
                 }
             </div>
+            }
         }
+    }
+    else if (IsWebSongsterr)
+    {
+        bool locked = _songsterrBusy || _songsterrImporting;
+        <div class="vl-content vs">
+            <div class="vl-between vl-title">
+                <h1>Songsterr</h1>
+                <button disabled="@locked" @onclick="OpenNewSongForm">＋ Из файла</button>
+            </div>
+            <div class="vs-search">
+                <label class="vl-search">
+                    <UiIcon Name="search" Size="19" />
+                    <input type="search" aria-label="Поиск на Songsterr" placeholder="Исполнитель, песня, ссылка или ID Songsterr"
+                           @bind="_songsterrQuery" @bind:event="oninput" @onkeydown="HandleSongsterrKeyDownAsync" />
+                </label>
+                <button class="vl-primary" disabled="@(locked || string.IsNullOrWhiteSpace(_songsterrQuery))" @onclick="SearchSongsterrAsync">
+                    @(_songsterrBusy ? "Загрузка…" : "Найти")
+                </button>
+            </div>
+            @if (!string.IsNullOrWhiteSpace(_songsterrError))
+            {
+                <div class="vg-songs-error" role="alert">@_songsterrError</div>
+            }
+            <div class="vs-grid">
+                @if (_songsterrResults.Count > 0)
+                {
+                    <section>
+                        <div class="vl-between"><h2>Результаты поиска</h2><small>Найдено @_songsterrResults.Count</small></div>
+                        @for (int i = 0; i < _songsterrResults.Count; i++)
+                        {
+                            SongsterrSearchItem item = _songsterrResults[i];
+                            SongsterrTrackMeta? popular = item.Tracks.FirstOrDefault(t => t.Index == item.PopularTrack) ?? item.Tracks.FirstOrDefault();
+                            <button class="vs-result" aria-pressed="@((_songsterrSelectedMeta?.SongId == item.SongId).ToString().ToLowerInvariant())"
+                                    disabled="@locked" @onclick="() => SelectSongsterrItemAsync(item)">
+                                <img src="@Sunset(i)" alt="" />
+                                <span class="vs-info"><strong>@item.Title</strong><small>@item.Artist @(item.HasChords ? "· Аккорды" : "")</small></span>
+                                <small>@item.Tracks.Count дор. @(popular?.Tuning.Count > 0 ? "· " + FormatTrackTuning(popular.Tuning) : "")</small>
+                                <span>›</span>
+                            </button>
+                        }
+                    </section>
+                }
+                @if (_songsterrSelectedMeta is { } songMeta)
+                {
+                    SongsterrTrackMeta[] tracks = songMeta.Tracks.Where(t => !t.IsEmpty).ToArray();
+                    HashSet<int> guitars = tracks.Where(t => t.InstrumentId is >= 24 and <= 31 && !t.IsVocalTrack && !t.IsPercussion).Select(t => t.Index).ToHashSet();
+                    bool selectedAll = tracks.Length == _selectedSongsterrTrackIndices.Count;
+                    int cover = _songsterrResults.TakeWhile(item => item.SongId != songMeta.SongId).Count();
+                    <article>
+                        <div class="vs-banner" style="background-image:linear-gradient(90deg,#090e17ee,transparent 95%),url('@Sunset(cover)')">
+                            <h2>@songMeta.Title</h2>
+                            <p>@songMeta.Artist · ID @songMeta.SongId</p>
+                        </div>
+                        <div class="vl-between vs-tools">
+                            <h2>Дорожки</h2>
+                            <nav>
+                                <button disabled="@(locked || guitars.Count == 0)" @onclick="() => _selectedSongsterrTrackIndices = guitars">Только гитары</button>
+                                <button disabled="@locked" @onclick="() => _selectedSongsterrTrackIndices = selectedAll ? new HashSet<int>() : tracks.Select(t => t.Index).ToHashSet()">
+                                    @(selectedAll ? "Снять все" : "Выбрать все")
+                                </button>
+                            </nav>
+                        </div>
+                        @foreach (SongsterrTrackMeta part in tracks)
+                        {
+                            string tuning = FormatTrackTuning(part.Tuning);
+                            <label class="vs-track">
+                                <input type="checkbox" disabled="@locked" checked="@_selectedSongsterrTrackIndices.Contains(part.Index)"
+                                       @onchange="args => ToggleSongsterrTrack(part.Index, args)" />
+                                <UiIcon Name="@(guitars.Contains(part.Index) ? "guitar" : "songs")" Size="19" />
+                                <span class="vs-info"><strong>@(string.IsNullOrWhiteSpace(part.Name) ? $"Дорожка {part.Index + 1}" : part.Name)</strong><small>@part.Instrument</small></span>
+                                @if (part.Index == songMeta.PopularTrack)
+                                {
+                                    <span class="vg-badge is-accent">Популярная</span>
+                                }
+                                @if (!string.IsNullOrWhiteSpace(tuning))
+                                {
+                                    <span class="vg-badge">@tuning</span>
+                                }
+                            </label>
+                        }
+                        <footer class="vl-between">
+                            <small aria-live="polite">Выбрано @_selectedSongsterrTrackIndices.Count из @tracks.Length</small>
+                            <button class="vl-primary" disabled="@(locked || _selectedSongsterrTrackIndices.Count == 0)" @onclick="ImportSongsterrAsync">
+                                @(_songsterrImporting ? "Импорт…" : "＋ В библиотеку")
+                            </button>
+                        </footer>
+                    </article>
+                }
+                else if (!_songsterrBusy && string.IsNullOrEmpty(_songsterrError))
+                {
+                    <div class="vl-none">@(_songsterrResults.Count == 0 ? "Найдите песню или вставьте ссылку Songsterr, чтобы выбрать дорожки для игры офлайн." : "Выберите версию из списка.")</div>
+                }
+            </div>
+        </div>
     }
     else if (_activeTab == SongsTab.Songsterr)
     {
@@ -327,7 +758,10 @@
         }
         @if (!string.IsNullOrWhiteSpace(_songsterrError))
         {
-            <div class="vg-songs-error" role="alert">@_songsterrError</div>
+            <div class="vg-songs-error" role="alert">
+                @_songsterrError
+                <button type="button" class="vg-btn" @onclick="OpenNewSongForm">Добавить из локального файла</button>
+            </div>
         }
 
         <div class="vg-scroll-y vg-songsterr-scroll">
@@ -425,6 +859,16 @@
             }
         </div>
     }
+    @if (IsDesktopWeb)
+    {
+        <dialog id="vp-settings" aria-label="Настройки" @onclose="() => _settingsOpen = false">
+            <form method="dialog"><button class="vp-dismiss" aria-label="Закрыть настройки"><UiIcon Name="close" Size="20" /></button></form>
+            @if (_settingsOpen)
+            {
+                <SettingsPage />
+            }
+        </dialog>
+    }
 </div>
 
 @* Add / Edit Song Modal *@
@@ -503,6 +947,11 @@
                     </select>
                 </label>
 
+                <label class="vg-field vg-field-full">
+                    <span>Ссылка на источник (Songsterr, MuseScore и др.)</span>
+                    <input type="url" class="vg-input" placeholder="https://www.songsterr.com/a/wsa/..." @bind="_formExternalUrl" />
+                </label>
+
             </div>
             <details class="vg-extra">
                 <summary>Темп, строй и детали песни</summary>
@@ -535,11 +984,6 @@
                 <label class="vg-field">
                     <span>Сложность (1–5)</span>
                     <input type="number" min="1" max="5" class="vg-input vg-mono" @bind="_formDifficulty" />
-                </label>
-
-                <label class="vg-field">
-                    <span>Внешняя ссылка</span>
-                    <input type="url" class="vg-input" placeholder="https://..." @bind="_formExternalUrl" />
                 </label>
 
                 <label class="vg-field vg-field-full">
@@ -784,6 +1228,7 @@
 }
 
 @code {
+    private bool _settingsOpen;
     private enum SongsTab
     {
         Library = 0,
@@ -826,6 +1271,9 @@
 
     [Inject] private UiDataAccessService DataAccess { get; set; } = default!;
     [Inject] private IServiceProvider Services { get; set; } = default!;
+    [Inject] private LocalTablatureStore TabStore { get; set; } = default!;
+    [Inject] private IJSRuntime JsRuntime { get; set; } = default!;
+    [CascadingParameter(Name = "IsDesktopWeb")] private bool IsDesktopWeb { get; set; }
 
     private readonly SongSkillAnalyzer _skillAnalyzer = new();
     private readonly Dictionary<Guid, byte[]> _inMemoryFileBytes = new();
@@ -843,6 +1291,31 @@
     private bool _isLoading = true;
     private bool _isSaving;
     private string? _noticeMessage;
+    private const long MAX_TAB_BYTES = 15 * 1024 * 1024;
+    private static readonly string[] _instrumentNames = ["Гитара", "Бас", "Клавишные", "Ударные", "Другие"];
+    private string _instrumentFilter = string.Empty;
+    private string _tuningFilter = string.Empty;
+    private string _soloFilter = string.Empty;
+    private int _difficultyFilter;
+    private Guid? _selectedFileId;
+    private readonly Dictionary<Guid, DesktopLibraryFileInfo> _fileInfo = new();
+    private Dictionary<string, DesktopPlayerPreview> _previews = new();
+    private IJSObjectReference? _previewModule;
+    private bool _libraryInitialized;
+
+    private SongFile? SelectedFile => _selectedSong?.Files.FirstOrDefault(file => file.Id == _selectedFileId);
+    private IEnumerable<string> LibraryTunings => _songs.Select(song => song.TuningId)
+        .Concat(_fileInfo.Values.Select(info => info.TuningId)).Distinct().OrderBy(id => id);
+    private static string TuningLabel(string id) => id.StartsWith("midi:", StringComparison.Ordinal)
+        ? id[5..] : Tuning.FindById(id).RussianName;
+    private DesktopPlayerPreview? Preview(SongFile file) => _previews.GetValueOrDefault(file.Id.ToString("N"));
+    private static string PreviewDate(DesktopPlayerPreview preview) =>
+        DateTimeOffset.TryParse(preview.Updated, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTimeOffset date)
+            ? date.ToLocalTime().ToString("dd.MM.yyyy", CultureInfo.InvariantCulture) : "Без даты";
+    private IEnumerable<SongFile> OrderedFiles(Song song) => song.Files
+        .OrderByDescending(file => DateTimeOffset.TryParse(Preview(file)?.Updated, out DateTimeOffset updated)
+            ? updated : DateTimeOffset.MinValue)
+        .ThenByDescending(file => file.ImportedAtUtc).ThenBy(file => file.Id);
     private string _searchQuery = string.Empty;
     private SongLearningStatus? _statusFilter;
 
@@ -859,6 +1332,8 @@
     private bool _isPlayerPlaying;
     private Guid? _activeLoopSectionId;
 
+    private bool IsWebSongsterr => IsDesktopWeb && _activeTab == SongsTab.Songsterr;
+
     // Songsterr search & import state
     private string _songsterrQuery = string.Empty;
     private bool _songsterrBusy;
@@ -867,6 +1342,63 @@
     private IReadOnlyList<SongsterrSearchItem> _songsterrResults = [];
     private SongsterrSongMeta? _songsterrSelectedMeta;
     private HashSet<int> _selectedSongsterrTrackIndices = [];
+    private Guid? _songsterrTargetSongId;
+
+    private static string? TryGetSafeExternalUrl(string? url)
+    {
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return null;
+        }
+
+        string trimmed = url.Trim();
+        return Uri.TryCreate(trimmed, UriKind.Absolute, out Uri? uri)
+            && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps)
+            ? uri.AbsoluteUri
+            : null;
+    }
+
+    private bool TryExtractSongsterrId(string? url, out long songId)
+    {
+        songId = 0;
+        if (string.IsNullOrWhiteSpace(url))
+        {
+            return false;
+        }
+
+        var songsterr = Services.GetService<ISongsterrImportService>();
+        return songsterr is not null && songsterr.TryExtractSongId(url, out songId);
+    }
+
+    private async Task OpenSongsterrForSongAsync(Song song, long songsterrId)
+    {
+        var songsterr = Services.GetService<ISongsterrImportService>();
+        if (songsterr is null)
+        {
+            return;
+        }
+
+        _songsterrTargetSongId = song.Id;
+        _songsterrQuery = song.ExternalUrl ?? $"https://www.songsterr.com/a/wa/song?id={songsterrId}";
+        _activeTab = SongsTab.Songsterr;
+        _songsterrBusy = true;
+        _songsterrError = null;
+        _songsterrSelectedMeta = null;
+        _songsterrResults = [];
+        try
+        {
+            var meta = await songsterr.GetSongMetadataAsync(songsterrId);
+            SetSongsterrMetadata(meta);
+        }
+        catch (Exception ex)
+        {
+            _songsterrError = ex.Message;
+        }
+        finally
+        {
+            _songsterrBusy = false;
+        }
+    }
 
     // Add / Edit Song form state
     private bool _showSongForm;
@@ -909,15 +1441,164 @@
             ? "Приостановлен во время воспроизведения табулатуры (MetronomeCoordinator)"
             : "Запустить автономный метроном";
 
-    private IReadOnlyList<Song> FilteredSongs => _songs
+    private RenderFragment LibraryCover(Song song, int index) => @<text>
+        @if (Cover(song) is string url)
+        {
+            <img src="@url" alt="" referrerpolicy="no-referrer" @onerror="() => _failedCovers.Add(url)" />
+        }
+        else
+        {
+            <img src="@Sunset(index)" alt="" />
+        }
+    </text>;
+
+    private Task OpenLibrarySongAsync(Song song, SongFile? file) =>
+        file is null ? SelectSongAndOpenPlayerAsync(song) : OpenVersionAsync(song, file);
+
+    private IReadOnlyList<Song> FilteredSongs => MatchingSongs
         .Where(s => !_statusFilter.HasValue || s.Status == _statusFilter.Value)
+        .OrderByDescending(s => s.UpdatedAtUtc)
+        .ToList();
+
+    private IEnumerable<Song> MatchingSongs => _songs
+        .Where(s => !IsDesktopWeb || _difficultyFilter == 0 || s.Difficulty == _difficultyFilter)
+        .Where(s => !IsDesktopWeb || MatchesVersionFilters(s))
         .Where(s => string.IsNullOrWhiteSpace(_searchQuery)
             || s.Title.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
             || s.Artist.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)
             || (!string.IsNullOrWhiteSpace(s.Genre) && s.Genre.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase))
-            || s.ChordSymbols.Any(c => c.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)))
-        .OrderByDescending(s => s.UpdatedAtUtc)
-        .ToList();
+            || s.ChordSymbols.Any(c => c.Contains(_searchQuery.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    private bool MatchesVersionFilters(Song song)
+    {
+        if (string.IsNullOrEmpty(_instrumentFilter) && string.IsNullOrEmpty(_tuningFilter) && string.IsNullOrEmpty(_soloFilter))
+        {
+            return true;
+        }
+
+        return song.Files.Any(file => MatchesFile(file, song));
+    }
+
+    private bool MatchesFile(SongFile file, Song song)
+    {
+        _fileInfo.TryGetValue(file.Id, out DesktopLibraryFileInfo? info);
+        string tuning = info?.TuningId ?? song.TuningId;
+        return (string.IsNullOrEmpty(_instrumentFilter) || info?.Instruments.Contains(_instrumentFilter) == true)
+            && (string.IsNullOrEmpty(_tuningFilter) || tuning == _tuningFilter)
+            && (string.IsNullOrEmpty(_soloFilter) || info is not null && info.IsSolo == (_soloFilter == "solo"));
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (IsDesktopWeb && !_isLoading && !_libraryInitialized)
+        {
+            _libraryInitialized = true;
+            await RefreshDesktopLibraryAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task RefreshDesktopLibraryAsync()
+    {
+        if (!IsDesktopWeb)
+        {
+            return;
+        }
+
+        try
+        {
+            _previewModule ??= await JsRuntime.InvokeAsync<IJSObjectReference>(
+                "import", "./_content/VoidGuitar.UI/js/library-previews.js");
+            string[] keys = _songs.SelectMany(song => song.Files).Select(file => file.Id.ToString("N")).ToArray();
+            _previews = await _previewModule.InvokeAsync<Dictionary<string, DesktopPlayerPreview>>("readPreviews", (object)keys);
+        }
+        catch (JSException)
+        {
+            _previews = new();
+        }
+
+        foreach (Song song in _songs)
+        {
+            foreach (SongFile file in song.Files)
+            {
+                if (_fileInfo.ContainsKey(file.Id))
+                {
+                    continue;
+                }
+
+                if (TabStore.IsManaged(file.StoragePath, file.Id))
+                {
+                    try
+                    {
+                        byte[] bytes = await TabStore.ReadAsync(file.StoragePath, file.Id);
+                        TablatureMetadata metadata = await _parser!.ParseAsync(bytes, file.FileName);
+                        _fileInfo[file.Id] = DesktopLibraryFileInfo.FromMetadata(metadata, song.TuningId);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+                    {
+                        _noticeMessage = "Не удалось прочитать одну из сохранённых табулатур.";
+                    }
+                }
+                else if (song.IsBuiltInDemo)
+                {
+                    _fileInfo[file.Id] = new DesktopLibraryFileInfo(["Гитара"], song.TuningId, true);
+                }
+            }
+        }
+    }
+
+    private async Task ShowLibraryAsync()
+    {
+        if (IsWebLibrary)
+        {
+            ResetLibrary();
+            return;
+        }
+
+        await OpenLibraryAsync();
+    }
+
+    private async Task OpenLibraryAsync()
+    {
+        _noticeMessage = null;
+        _recentIndex = 0;
+        _activeTab = SongsTab.Library;
+        await RefreshDesktopLibraryAsync();
+    }
+
+    private async Task OpenVersionAsync(Song song, SongFile file)
+    {
+        await SelectSongAsync(song);
+        await SelectFileAsync(file);
+        _activeTab = SongsTab.Player;
+    }
+
+    private async Task ChangeVersionAsync(ChangeEventArgs args)
+    {
+        if (Guid.TryParse(args.Value?.ToString(), out Guid id) &&
+            _selectedSong?.Files.FirstOrDefault(file => file.Id == id) is SongFile file)
+        {
+            await SelectFileAsync(file);
+        }
+    }
+
+    private async Task SelectFileAsync(SongFile? file)
+    {
+        _selectedFileId = file?.Id;
+        if (file is null || _inMemoryFileBytes.ContainsKey(file.Id) || !TabStore.IsManaged(file.StoragePath, file.Id))
+        {
+            return;
+        }
+
+        try
+        {
+            _inMemoryFileBytes[file.Id] = await TabStore.ReadAsync(file.StoragePath, file.Id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _noticeMessage = "Не удалось открыть табулатуру. Прикрепите файл повторно.";
+        }
+    }
 
     protected override async Task OnInitializedAsync()
     {
@@ -1008,6 +1689,7 @@
 
     private async Task SelectSongAndOpenPlayerAsync(Song song)
     {
+        _selectedFileId = null;
         await SelectSongAsync(song);
         _activeTab = SongsTab.Player;
     }
@@ -1016,8 +1698,10 @@
 
     private async Task SelectSongAsync(Song? song)
     {
-        if (song?.Id != _selectedSong?.Id)
+        bool sameSong = song?.Id == _selectedSong?.Id;
+        if (!sameSong)
         {
+            _selectedFileId = null;
             _playTime.Reset();
             _playerRef = null;
         }
@@ -1030,18 +1714,10 @@
 
         if (song is not null)
         {
-            SongFile? file = song.Files.FirstOrDefault();
-            if (file is not null && IsManagedTab(file) && !_inMemoryFileBytes.ContainsKey(file.Id))
-            {
-                try
-                {
-                    _inMemoryFileBytes[file.Id] = await File.ReadAllBytesAsync(file.StoragePath);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    _noticeMessage = "Не удалось открыть табулатуру. Прикрепите файл повторно.";
-                }
-            }
+            SongFile? file = IsDesktopWeb
+                ? song.Files.FirstOrDefault(item => item.Id == _selectedFileId) ?? OrderedFiles(song).FirstOrDefault()
+                : song.Files.FirstOrDefault();
+            await SelectFileAsync(file);
 
             _secCurrentBpm = Math.Max(20, song.CurrentPracticeBpm);
             _secTargetBpm = Math.Max(20, song.OriginalBpm);
@@ -1085,6 +1761,11 @@
 
     private async Task SearchSongsterrAsync()
     {
+        if (_songsterrBusy || _songsterrImporting)
+        {
+            return;
+        }
+
         var songsterr = Services.GetService<ISongsterrImportService>();
         if (songsterr is null)
         {
@@ -1101,6 +1782,7 @@
         _songsterrBusy = true;
         _songsterrError = null;
         _songsterrSelectedMeta = null;
+        _songsterrResults = [];
         try
         {
             if (songsterr.TryExtractSongId(query, out var songId))
@@ -1111,7 +1793,11 @@
             else
             {
                 _songsterrResults = await songsterr.SearchAsync(query);
-                if (_songsterrResults.Count == 0)
+                if (IsWebSongsterr && _songsterrResults.Count > 0)
+                {
+                    SetSongsterrMetadata(await songsterr.GetSongMetadataAsync(_songsterrResults[0].SongId));
+                }
+                else if (_songsterrResults.Count == 0)
                 {
                     _songsterrError = "По вашему запросу ничего не найдено.";
                 }
@@ -1185,6 +1871,7 @@
     {
         _songsterrSelectedMeta = null;
         _selectedSongsterrTrackIndices.Clear();
+        _songsterrTargetSongId = null;
     }
 
     private void ToggleSongsterrTrack(int index, ChangeEventArgs args)
@@ -1210,14 +1897,31 @@
 
         _songsterrImporting = true;
         _songsterrError = null;
+        Song? previous = null;
+        Guid fileId = Guid.NewGuid();
+        string? storagePath = null;
+        bool committed = false;
         try
         {
             var trackIndices = _selectedSongsterrTrackIndices.OrderBy(i => i).ToList();
             var result = await songsterr.ImportSongAsync(_songsterrSelectedMeta.SongId, trackIndices);
 
-            var fileId = Guid.NewGuid();
-            var songId = Guid.NewGuid();
-            var storagePath = PersistTabBytesLocally(fileId, ".gp", result.GpBytes);
+            if (_songsterrTargetSongId.HasValue)
+            {
+                previous = _songs.FirstOrDefault(item => item.Id == _songsterrTargetSongId.Value);
+            }
+            if (previous is null && IsDesktopWeb && !string.IsNullOrWhiteSpace(result.SourceUrl))
+            {
+                previous = _songs.FirstOrDefault(item =>
+                    string.Equals(item.ExternalUrl, result.SourceUrl, StringComparison.Ordinal)
+                    || (TryExtractSongsterrId(item.ExternalUrl, out long existingId) && existingId == _songsterrSelectedMeta.SongId));
+            }
+            if (previous is not null && string.IsNullOrWhiteSpace(previous.ExternalUrl) && !string.IsNullOrWhiteSpace(result.SourceUrl))
+            {
+                previous.ExternalUrl = result.SourceUrl;
+            }
+            Guid songId = previous?.Id ?? Guid.NewGuid();
+            storagePath = await TabStore.SaveAsync(fileId, ".gp", result.GpBytes);
             _inMemoryFileBytes[fileId] = result.GpBytes;
 
             var origBpm = Math.Clamp(result.Metadata.InitialTempoBpm > 0 ? result.Metadata.InitialTempoBpm : 120, 20, 260);
@@ -1239,7 +1943,7 @@
                 ImportedAtUtc = DateTimeOffset.UtcNow
             };
 
-            var song = new Song
+            Song song = previous ?? new Song
             {
                 Id = songId,
                 UserId = _userId,
@@ -1262,7 +1966,11 @@
             };
 
             RepertoireGoal? goal = RepertoireGoal.StarterSet.FirstOrDefault(item => item.SongsterrId == _songsterrSelectedMeta.SongId);
-            if (goal is not null && trackIndices.Contains(0))
+            if (previous is not null)
+            {
+                previous.Files.Add(songFile);
+            }
+            else if (goal is not null && trackIndices.Contains(0))
             {
                 Repertoire.BindArrangement(song, goal, result.Metadata.TotalBars, DateTimeOffset.UtcNow);
             }
@@ -1271,11 +1979,20 @@
             if (songRepo is not null)
             {
                 var saved = await songRepo.UpsertSongAsync(song);
+                committed = true;
                 await LoadLibraryAsync(saved.Id);
+                if (IsDesktopWeb)
+                {
+                    await SelectFileAsync(songFile);
+                }
             }
             else
             {
-                _songs.Insert(0, song);
+                committed = true;
+                if (previous is null)
+                {
+                    _songs.Insert(0, song);
+                }
                 await SelectSongAsync(song);
             }
 
@@ -1290,6 +2007,11 @@
         }
         finally
         {
+            if (!committed)
+            {
+                previous?.Files.RemoveAll(file => file.Id == fileId);
+                DiscardFile(storagePath, fileId);
+            }
             _songsterrImporting = false;
         }
     }
@@ -1349,6 +2071,12 @@
 
     private void CloseSongForm()
     {
+        if (_pendingFileBytes is not null && _pendingFile is not null && !string.IsNullOrEmpty(_pendingFile.StoragePath))
+        {
+            TabStore.Delete(_pendingFile.StoragePath, _pendingFile.Id);
+            _inMemoryFileBytes.Remove(_pendingFile.Id);
+        }
+        _pendingFileBytes = null;
         _showSongForm = false;
         _formError = null;
     }
@@ -1364,16 +2092,20 @@
 
         try
         {
-            const long maxBytes = 15 * 1024 * 1024;
-            await using var stream = file.OpenReadStream(maxBytes);
+            if (_parser is null || !_parser.IsSupportedExtension(file.Name))
+            {
+                _formError = "Неподдерживаемый формат табулатуры.";
+                return;
+            }
+
+            await using var stream = file.OpenReadStream(MAX_TAB_BYTES);
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             var bytes = ms.ToArray();
 
             var ext = Path.GetExtension(file.Name);
             var fileId = Guid.NewGuid();
-            var storagePath = PersistTabBytesLocally(fileId, ext, bytes);
-            _inMemoryFileBytes[fileId] = bytes;
+            string storagePath = string.Empty;
 
             TablatureMetadata? meta = null;
             if (_parser is not null && _parser.IsSupportedExtension(file.Name))
@@ -1448,24 +2180,26 @@
             return;
         }
 
+        Guid fileId = Guid.NewGuid();
+        string? storagePath = null;
+        bool committed = false;
         try
         {
-            const long maxBytes = 15 * 1024 * 1024;
-            await using var stream = file.OpenReadStream(maxBytes);
+            if (_parser is null || !_parser.IsSupportedExtension(file.Name))
+            {
+                _noticeMessage = "Неподдерживаемый формат табулатуры.";
+                return;
+            }
+
+            await using var stream = file.OpenReadStream(MAX_TAB_BYTES);
             using var ms = new MemoryStream();
             await stream.CopyToAsync(ms);
             var bytes = ms.ToArray();
 
             var ext = Path.GetExtension(file.Name);
-            var fileId = Guid.NewGuid();
-            var storagePath = PersistTabBytesLocally(fileId, ext, bytes);
+            TablatureMetadata meta = await _parser.ParseAsync(bytes, file.Name);
+            storagePath = await TabStore.SaveAsync(fileId, ext, bytes);
             _inMemoryFileBytes[fileId] = bytes;
-
-            TablatureMetadata? meta = null;
-            if (_parser is not null && _parser.IsSupportedExtension(file.Name))
-            {
-                meta = await _parser.ParseAsync(bytes, file.Name);
-            }
 
             var songFile = new SongFile
             {
@@ -1493,10 +2227,16 @@
             if (songRepo is not null)
             {
                 await songRepo.UpsertSongAsync(_selectedSong);
+                committed = true;
                 await LoadLibraryAsync(_selectedSong.Id);
+                if (IsDesktopWeb)
+                {
+                    await SelectFileAsync(songFile);
+                }
             }
             else
             {
+                committed = true;
                 _activeTabMetadata = meta;
                 RefreshSkillAnalysis();
             }
@@ -1506,6 +2246,32 @@
         catch (Exception ex)
         {
             _noticeMessage = $"Ошибка импорта: {ex.Message}";
+        }
+        finally
+        {
+            if (!committed)
+            {
+                _selectedSong?.Files.RemoveAll(file => file.Id == fileId);
+                DiscardFile(storagePath, fileId);
+            }
+        }
+    }
+
+    private void DiscardFile(string? path, Guid id)
+    {
+        _inMemoryFileBytes.Remove(id);
+        if (path is null)
+        {
+            return;
+        }
+
+        try
+        {
+            TabStore.Delete(path, id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _noticeMessage = "Не удалось удалить несохранённую копию табулатуры.";
         }
     }
 
@@ -1530,6 +2296,7 @@
                 {
                     Id = existing.Id,
                     UserId = existing.UserId,
+                    CoverImagePath = existing.CoverImagePath,
                     Title = _formTitle.Trim(),
                     Artist = _formArtist.Trim(),
                     Genre = string.IsNullOrWhiteSpace(_formGenre) ? null : _formGenre.Trim(),
@@ -1571,6 +2338,11 @@
 
             if (_pendingFile is not null && !song.Files.Any(f => f.Id == _pendingFile.Id))
             {
+                if (_pendingFileBytes is not null && string.IsNullOrEmpty(_pendingFile.StoragePath))
+                {
+                    _pendingFile.StoragePath = await TabStore.SaveAsync(_pendingFile.Id, _pendingFile.FileExtension, _pendingFileBytes);
+                    _inMemoryFileBytes[_pendingFile.Id] = _pendingFileBytes;
+                }
                 _pendingFile.SongId = song.Id;
                 song.Files.Insert(0, _pendingFile);
             }
@@ -1580,6 +2352,7 @@
             {
                 var saved = await songRepo.UpsertSongAsync(song);
                 _showSongForm = false;
+                _pendingFileBytes = null;
                 await LoadLibraryAsync(saved.Id);
             }
             else
@@ -1779,11 +2552,11 @@
         foreach (SongFile file in song.Files)
         {
             _inMemoryFileBytes.Remove(file.Id);
-            if (IsManagedTab(file))
+            if (TabStore.IsManaged(file.StoragePath, file.Id))
             {
                 try
                 {
-                    File.Delete(file.StoragePath);
+                    TabStore.Delete(file.StoragePath, file.Id);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -2105,43 +2878,8 @@
         return null;
     }
 
-    private static bool IsManagedTab(SongFile file)
-    {
-        string baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        if (string.IsNullOrWhiteSpace(baseDir) || string.IsNullOrWhiteSpace(file.StoragePath))
-        {
-            return false;
-        }
-
-        string directory = Path.Combine(baseDir, "VoidGuitar", "tabs");
-        return Path.GetDirectoryName(file.StoragePath) == directory &&
-            Path.GetFileNameWithoutExtension(file.StoragePath) == file.Id.ToString("N");
-    }
-
     private static double ResolveInitialSpeed(Song song) =>
         Math.Clamp((double)song.CurrentPracticeBpm / Math.Max(1, song.OriginalBpm), 0.25, 1.5);
-
-    private static string PersistTabBytesLocally(Guid fileId, string extension, byte[] bytes)
-    {
-        try
-        {
-            var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(baseDir))
-            {
-                return $"mem://{fileId:N}{extension}";
-            }
-
-            var tabsDir = Path.Combine(baseDir, "VoidGuitar", "tabs");
-            Directory.CreateDirectory(tabsDir);
-            var fullPath = Path.Combine(tabsDir, $"{fileId:N}{extension}");
-            File.WriteAllBytes(fullPath, bytes);
-            return fullPath;
-        }
-        catch
-        {
-            return $"mem://{fileId:N}{extension}";
-        }
-    }
 
     private static string MatchTuningId(IReadOnlyList<int> midiNotes)
     {
@@ -2185,14 +2923,24 @@
     private static string GetSectionKindLabel(SongSectionKind kind) =>
         SectionKindLabels.FirstOrDefault(k => k.Kind == kind).Label ?? kind.ToString();
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
+        if (_previewModule is not null)
+        {
+            try
+            {
+                await _previewModule.DisposeAsync();
+            }
+            catch (JSDisconnectedException)
+            {
+            }
+        }
+
         if (_metronomeController is not null)
         {
             _metronomeController.StateChanged -= HandleMetronomeChanged;
         }
 
         _coordinator?.NotifyTablaturePlaybackStopped();
-        return ValueTask.CompletedTask;
     }
 }

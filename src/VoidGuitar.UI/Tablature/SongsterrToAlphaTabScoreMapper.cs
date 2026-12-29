@@ -11,6 +11,9 @@ namespace VoidGuitar.UI.Tablature;
 /// </summary>
 public sealed class SongsterrToAlphaTabScoreMapper
 {
+    private const int MIX_MAX = 16;
+    private const int MIX_CENTER = MIX_MAX / 2;
+    private const int DEFAULT_VOLUME = 15;
     private static readonly int[] DefaultGuitarTuning = [64, 59, 55, 50, 45, 40];
     private static readonly int[] DefaultBassTuning = [43, 38, 33, 28];
 
@@ -267,8 +270,19 @@ public sealed class SongsterrToAlphaTabScoreMapper
         track.PlaybackInfo.Program = program;
         track.PlaybackInfo.PrimaryChannel = midiChannel;
         track.PlaybackInfo.SecondaryChannel = midiChannel;
-        track.PlaybackInfo.Volume = trackData.Volume is > 0 ? Math.Clamp(trackData.Volume.Value, 0, 16) : 15;
-        track.PlaybackInfo.Balance = trackData.Balance is >= 0 ? Math.Clamp(trackData.Balance.Value, 0, 16) : 8;
+        // Normalized mixer values use unity gain and a zero-centered pan.
+        track.PlaybackInfo.Volume = trackData.Volume switch
+        {
+            > 0 and <= 1 => trackData.Volume.Value * DEFAULT_VOLUME,
+            > 1 => Math.Min(trackData.Volume.Value, MIX_MAX),
+            _ => DEFAULT_VOLUME
+        };
+        track.PlaybackInfo.Balance = trackData.Balance switch
+        {
+            >= -1 and <= 1 => (trackData.Balance.Value + 1) * MIX_CENTER,
+            > 1 => Math.Min(trackData.Balance.Value, MIX_MAX),
+            _ => MIX_CENTER
+        };
 
         var staff = new Staff
         {
@@ -446,6 +460,7 @@ public sealed class SongsterrToAlphaTabScoreMapper
                 IsHammerPullOrigin = noteData.Hp,
                 IsGhost = noteData.Ghost,
                 IsDead = noteData.Dead,
+                IsPalmMute = beatData.PalmMute || noteData.PalmMute,
                 IsStaccato = noteData.Staccato,
                 Accentuated = noteData.Accentuated switch
                 {

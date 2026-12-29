@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Songsterr · VoidGuitar</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#111316;--surface:#191c20;--muted:#a2aab4;--line:#2c3036;--mint:#65edb6;--ink:#f3f5f7;--pad:clamp(22px,5vw,110px)}
+body{margin:0;background:var(--base);color:var(--ink);font:14px/1.4 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+button,a,input,select{font:inherit;color:inherit;outline-offset:3px;accent-color:var(--mint)}
+a,button,select{cursor:pointer;text-decoration:none}
+button,a,select,input,.box{background:#20242a;border:1px solid #34393f;padding:0 13px;border-radius:9px;height:38px;min-width:0}
+button,a,.row,.box,header,nav,.between{display:flex;align-items:center;gap:9px}
+button,a{justify-content:center;white-space:nowrap;font-weight:500;transition:background .15s,color .15s}
+button:hover,a:hover,select:hover{background:#30353b;color:white}
+button:active,a:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid var(--mint)}
+[hidden]{display:none!important}
+svg{display:block;flex-shrink:0}
+.between{justify-content:space-between}
+.spacer{flex:1}
+.plain,.icon,.brand,.name,.version,.status,.art,nav button{background:none;border:0;color:#b7bec7}
+.icon{width:37px;padding:0}
+.primary,.primary:hover{color:#092219;background:var(--mint);border:0;font-weight:650;padding:0 18px;height:41px}
+.primary:hover{background:#8ff6cc}
+header{height:65px;background:#17191d;border-bottom:1px solid var(--line);padding:0 2.4vw;gap:14px}
+.brand{font-size:20px;letter-spacing:-.7px;font-weight:700;color:white;padding:0;gap:8px}
+.brand:hover{background:none}
+.divider{height:24px;width:1px;background:#34383e;margin:0 7px}
+header .active{color:var(--mint);background:#203830;border-color:#29493f}
+.box{width:clamp(235px,26vw,400px);background:#101215;color:var(--muted);gap:10px;padding:0 10px}
+.box:focus-within{border-color:var(--mint)}
+.box input{background:none;border:none;padding:0;outline:none;flex:1;color:white}
+kbd{font:12px "Segoe UI";display:inline-grid;place-items:center;min-width:20px;height:22px;border:1px solid #393d42;border-radius:5px}
+main{width:min(calc(100% - var(--pad)*2),1520px);margin:0 auto 50px}
+h1,h2,h3,p{margin:0}
+.title{margin:28px 0 21px}
+h1{font-size:30px;letter-spacing:-1px;font-weight:660}
+h2{font-size:22px;letter-spacing:-.5px}
+.title small{font-size:14px;margin:6px 0 0 4px;color:#929ba6;font-weight:500}
+
+form{display:flex;gap:10px;margin-bottom:28px}
+.box{width:auto;flex:1;height:46px;background:var(--surface);padding:0 15px;font-size:16px}
+form .primary{height:46px;width:124px}
+.grid{display:grid;grid-template-columns: minmax(340px, 40%) 1fr;gap:clamp(22px,3vw,54px)}
+section,article,.info{min-width:0}
+article,dialog{background:var(--surface);border:1px solid var(--line);border-radius:16px;overflow:hidden;align-self:start}
+small,p,.muted{color:var(--muted);font-size:13px;font-weight:400}
+h2{font-size:19px}
+#results{margin-top:14px;display:grid;gap:6px;grid-template-columns:100%}
+.result{height:auto;justify-content:start;padding:12px;gap:14px;text-align:left;background:none;border-color:transparent;border-radius:13px}
+.result[aria-pressed=true]{background:#1b302a;border-color:#396957;color:var(--mint)}
+.result img{width:56px;height:56px;border-radius:9px;object-fit:cover;object-position:81% center}
+.info{flex:1}
+strong,small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+strong{font-size:16px;font-weight:600}
+small{margin-top:3px}
+.banner{background-size:cover;background-position:center; padding:24px;min-height:145px;display:flex;flex-direction:column;justify-content:end}
+.banner h2{font-size:27px;line-height:1.2}
+.banner p{color:#e5e6ea;font-size:15px;margin-top:6px}
+.inside{padding:16px 22px 6px}
+nav{gap:4px}
+nav button{font-size:13px;height:32px;padding:0 9px}
+nav button:hover,.accent{color:var(--mint)}
+#tracks{margin-top:10px}
+label{border-top:1px solid var(--line);padding:13px 0;cursor:pointer}
+label.row{gap:14px}
+label:hover{background:#ffffff05}
+label strong{font-size:15px}
+label svg,.result svg{color:#939eab}
+:checked+svg,.result[aria-pressed=true] svg{color:var(--mint)}
+input[type=checkbox]{width:17px;height:17px;cursor:pointer;flex:none}
+.badge{font-size:12px;padding:4px 8px;background:#272c32;border-radius:6px;color:#c5cdd6}
+.badge.hot{color:var(--mint);background:#203830}
+footer{padding:16px 22px;background:#15181c;border-top:1px solid var(--line)}
+button:disabled{opacity:.45;cursor:default}
+dialog{color:white;max-width:min(400px,90vw);padding:26px}
+dialog::backdrop{background:#0009}
+dialog p{margin:12px 0 22px;font-size:15px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}header{gap:4px}.brand span,.divider{display:none}.result{padding:7px}.result img{width:44px;height:44px}}
+@media(max-width:560px){:root{--pad:12px}header button{padding:0 6px}header button:not(.brand) svg,.hot,kbd{display:none}header{font-size:12px}.inside,footer{padding:12px}.title{margin:16px 0}h1{font-size:23px}form .primary{width:auto}.box{padding:0 8px}footer,.inside>.between{flex-wrap:wrap}label.row{gap:7px}.badge{font-size:11px}}
+@media(max-width:1150px){
+ .result{display:grid;grid-template-columns:auto 1fr auto;gap:2px 12px}
+ .result img{grid-row:1/3}
+ .result>small{grid-column:2;margin:0}
+ .result svg{grid-column:3;grid-row:1/3}
+ .result strong{white-space:normal;line-height:1.2}
+}
+</style>
+<header>
+<button class="brand" data-action="home"><svg width="30" height="32" viewBox="0 0 30 32"><path fill="#65edb6" d="M1 6Q15 -1 29 6Q28 19 15 31Q3 20 1 6"/><path d="M7 11L14 22L22 8M15 7L12 12" fill="none" stroke="#111316" stroke-width="3"/></svg><span>VoidGuitar</span></button>
+<div class="divider"></div>
+<button class="plain" data-action="home"><i data-icon="books"></i> Библиотека</button>
+<button class="active" data-action="catalog"><i data-icon="globe"></i> Songsterr</button>
+<button class="plain" data-action="study"><i data-icon="pick"></i> Этюды</button>
+<div class="spacer"></div>
+
+<a class="icon" href="player-mockup.html#settings" title="Настройки приложения"><i data-icon="gear"></i></a>
+</header>
+
+<main>
+<div class="between title"><h1>Songsterr</h1><button id="file"><i data-icon="upload"></i> Из файла</button></div>
+<form><div class="box"><i data-icon="search"></i><input aria-label="Поиск" id="query" type="search" value="Pacific Rim" placeholder="Исполнитель, песня, ссылка или ID Songsterr"><kbd>/</kbd></div><button class="primary">Найти</button></form>
+<div class="grid">
+<section><div class="between"><h2>Результаты поиска</h2><p id="count"></p></div><div id="results"></div></section>
+<article>
+<div class="banner"><h2></h2><p></p></div>
+<div class="inside"><div class="between"><h2>Дорожки</h2><nav><button id="guitars">Только гитары</button><button id="every">Выбрать все</button></nav></div>
+<div id="tracks"></div></div>
+<footer class="between"><p aria-live="polite" id="total"></p><button class="primary" id="save"><i data-icon="plus"></i> В библиотеку</button></footer>
+</article></div></main>
+<dialog><h2>Предпросмотр</h2><p></p><button class="primary" onclick="this.closest('dialog').close()">Понятно</button></dialog>
+<script>
+const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
+const paths={
+books:'M4 4v16M8 4v16M12 5v15M16 4l5 15',
+globe:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+pick:'M4 4Q12 1 20 4Q23 10 12 21Q1 10 4 4ZM10 8l5 2-5 3Z',
+gear:'M10 2h4l.7 2.5 2 .9L19 4l2 3-1.6 2 .6 2 2 1v3l-2.6.5-1 1.8.6 2.2-3 2-2-1.8h-3l-2 1.8-3-2 .6-2.2-1-1.8L2 15v-4l2.5-.8.8-2L4 6l3-2 2 1ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+plus:'M5 12h14M12 5v14',history:'M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l3 2',
+play:'M6 4v16l13-8Z',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',down:'M6 9l6 6 6-6',
+filter:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+sort:'M7 4v16m-4-4 4 4 4-4M13 5h8m-8 5h6m-6 5h4',
+layers:'M2 8l10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+more:'M5 12h.2M12 12h.2M19 12h.2',x:'M5 5l14 14M19 5L5 19',
+upload:'M12 16V3M7 8l5-5 5 5M3 15v5h18v-5',
+music:'M10 17V5l10-2v12M10 17a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0M20 15a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0',
+tune:'M5 4v7a7 7 0 0 0 14 0V4M12 18v4M9 22h6M12 4v7'
+}
+function icon(name,size=18){return '<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="'+(name==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(name==='more'?4:1.7)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'}
+all('[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon))
+
+
+const parts=[
+ ['Ритм-гитара','Distortion Guitar','Drop D'],
+ ['Соло-гитара','Overdriven Guitar','Drop D'],
+ ['Бас','Electric Bass','Drop D'],
+ ['Ударные','Drums',''],
+ ['Струнные','String Ensemble',''],
+ ['Акустическая гитара','Steel String','Standard E'],
+ ['Классическая гитара','Nylon String','Standard E']
+]
+const songs=[
+ ['Pacific Rim (feat. Tom Morello)','Ramin Djawadi',[0,1,2,3,4],1,'393761'],
+ ['Pacific Rim Theme on Guitar','saiping',[0,1],2],
+ ['Pacific Rim — Main Theme','Ramin Djawadi',[1,2,3,4],3],
+ ['Pacific Rim (Fingerstyle)','Ramin Djawadi',[5],0],
+ ['Pacific Rim (Acoustic Cover)','Ramin Djawadi',[6,5],4],
+ ['Never Fade Away','SAMURAI',[0,1,2,3],5]
+]
+const art=s=>'../src/VoidGuitar.UI/wwwroot/sunsets/'+s[3]+'.webp'
+const query=$('#query')
+function update(){
+ const n=all('#tracks :checked').length, size=all('#tracks input').length
+ $('#total').textContent='Выбрано '+n+' из '+size
+ $('#save').disabled=!n
+ $('#every').textContent=n===size?'Снять все':'Выбрать все'
+}
+function selectSong(s,button){
+ all('.result').forEach(b=>b.setAttribute('aria-pressed',b===button))
+ $('.banner').style.backgroundImage='linear-gradient(90deg,#090e17ee,transparent 95%),url('+art(s)+')'
+ $('.banner h2').textContent=s[0]
+ $('.banner p').textContent=s[1]
+ $('#tracks').innerHTML=s[2].map((id,i)=>{
+ const [title,instrument,tuning]=parts[id]
+ return '<label class="row"><input type="checkbox" '+(i?'':'checked')+' data-guitar="'+(id<2||id>4)+'">'+icon(id===3?'layers':id===4?'music':'pick',21)+'<span class="info"><strong>'+title+'</strong><small>'+instrument+'</small></span>'+(!i?'<span class="badge hot">Популярная</span>':'')+(tuning?'<span class="badge">'+tuning+'</span>':'')+'</label>'
+ }).join('')
+ update()
+}
+function search(){
+ const term=query.value.trim().toLowerCase()
+ const items=songs.filter(s=>term.split(/\s+/).every(word=>(s[0]+' '+s[1]).toLowerCase().includes(word))||s[4]&&(term===s[4]||term.includes('-s'+s[4])))
+ $('#count').textContent='Найдено '+items.length
+ $('article').hidden=!items.length
+ $('#results').innerHTML=items.length?'':'<p>В макете есть Pacific Rim и Never Fade Away. Попробуйте одно из этих названий.</p>'
+ items.forEach((s,i)=>{
+ const b=document.createElement('button')
+ b.className='result'
+ b.innerHTML='<img alt="" src="'+art(s)+'"><span class="info"><strong>'+s[0]+'</strong><small>'+s[1]+'</small></span><small>'+s[2].length+' дор. · '+parts[s[2][0]][2]+'</small>'+icon('right')
+ b.onclick=()=>{selectSong(s,b);if(innerWidth<=850)$('article').scrollIntoView({behavior:'smooth'})}
+ $('#results').append(b)
+ if(!i)selectSong(s,b)
+ else b.setAttribute('aria-pressed',false)
+ })
+}
+$('form').onsubmit=e=>{e.preventDefault();search()}
+query.oninput=()=>{if(!query.value)search()}
+document.onkeydown=e=>{if(e.key==='/'&&document.activeElement!==query&&!$('dialog').open){e.preventDefault();query.select()}}
+$('#tracks').onchange=update
+$('#every').onclick=()=>{
+ const check=!!$('#tracks input:not(:checked)')
+ all('#tracks input').forEach(t=>t.checked=check)
+ update()
+}
+$('#guitars').onclick=()=>{all('#tracks input').forEach(t=>t.checked=t.dataset.guitar==='true');update()}
+function preview(message){$('dialog p').textContent=message;$('dialog').showModal()}
+$('#save').onclick=()=>preview($('.banner h2').textContent+' · '+$('#total').textContent+'. Это макет. Дорожки не сохранены.')
+$('#file').onclick=()=>preview('Здесь откроется выбор локального файла табулатуры. Импорт доступен в приложении.')
+all('[data-action=home]').forEach(b=>b.onclick=()=>location.href='library-mockup.html')
+$('[data-action=catalog]').onclick=()=>query.select()
+$('[data-action=study]').onclick=()=>preview('Этюды доступны в приложении.')
+search()
+</script>

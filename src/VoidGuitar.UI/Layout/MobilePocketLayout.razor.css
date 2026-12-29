@@ -20,6 +20,20 @@
     font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
+.gt-update-slot {
+    padding: 0 12px;
+    flex-shrink: 0;
+}
+
+.gt-update-slot ::deep .vg-app-updates {
+    margin: calc(8px + env(safe-area-inset-top, 0px)) 0 0;
+    background: #1e2329;
+    border: 1px solid rgba(0, 208, 132, 0.35);
+    border-radius: 14px;
+    padding: 12px 14px;
+    color: var(--gt-text);
+}
+
 .gt-main {
     flex: 1;
     min-height: 0;

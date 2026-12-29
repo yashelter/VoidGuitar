@@ -1,0 +1,238 @@
+.vg-web-main .vl {
+    --pad:clamp(22px,5vw,110px);
+    --muted:#a2aab4;
+    --line:#2c3036;
+    --mint:var(--vg-accent);
+    display:block; background:#111316; scrollbar-color:#41464d transparent;
+    font:14px/1.4 "Segoe UI",sans-serif; font-variant-numeric:tabular-nums;
+}
+.vl :is(.vl-header,.vl-content) :is(button,input,select,a),.vl-order,.vl-search {
+    display:flex; align-items:center; justify-content:center; gap:9px; white-space:nowrap; min-width:0;
+    font:500 14px "Segoe UI",sans-serif; color:inherit; cursor:pointer; padding:0 13px;
+    background:#20242a; border:1px solid #34393f; border-radius:9px; height:38px; text-decoration:none;
+}
+.vl :is(.vl-header,.vl-content) :is(button,a,select):hover { background:#30353b; color:white }
+.vl :is(.vl-header,.vl-content) :focus-visible { outline:2px solid var(--mint); outline-offset:2px }
+.vl :is(h1,h2,h3,p) { margin:0 }
+.vl small { color:var(--muted); font-size:13px; font-weight:400 }
+.vl :where(.vl-header,.vl-tabs,.vl-between,.vl-title>div,.vl-eyebrow,.vl-meta,.vl-resume,.vl-carousel,.vl-tools,.vl-detail,.vl-song,.vl-level,nav) {
+    display:flex; align-items:center; gap:9px;
+}
+.vl .vl-between { justify-content:space-between }
+.vl .vl-header {
+    height:65px; padding:0 2.4vw; gap:12px; background:#17191d; border-bottom:1px solid var(--line);
+    position:sticky; top:0; z-index:4;
+}
+.vl .vl-header button,.vl .vl-content :is(.vl-icon,.vl-art,.vl-name,button.vl-versions,nav button) {
+    background:none; border:none; color:#b7bec7;
+}
+.vl .vl-header .vl-brand { font-size:20px; letter-spacing:-.7px; font-weight:700; color:white; padding:0; margin-right:12px }
+.vl .vl-header .vl-brand:hover { background:none }
+.vl .vl-brand svg { flex-shrink:0 }
+.vl .vl-tabs { border-left:1px solid #34383e; padding-left:20px }
+.vl .vl-header button[aria-selected=true],.vl .vl-tools .vl-selected {
+    color:var(--mint); background:#203830; border:1px solid #29493f;
+}
+.vl .vl-header .vl-search {
+    margin-left:auto; width:clamp(232px,25vw,400px); background:#101215; color:var(--muted); padding:0 10px;
+}
+.vl .vl-search:focus-within { border-color:var(--mint) }
+.vl .vl-header .vl-search input {
+    cursor:text; font-weight:400; background:none; border:none; padding:0; outline:none; flex:1; color:white;
+}
+.vl kbd { font:12px "Segoe UI"; text-align:center; width:20px; line-height:20px; border:1px solid #393d42; border-radius:5px }
+.vl .vl-header .vl-icon,.vl .vl-content .vl-icon { width:36px; padding:0 }
+.vl .vl-content { width:min(calc(100% - var(--pad)*2),1520px); margin:0 auto 50px }
+.vl .vl-title { margin:28px 0 21px }
+.vl .vl-title h1 { font-size:30px; letter-spacing:-1px; font-weight:660 }
+.vl .vl-title small { font-size:14px; margin:6px 0 0 4px; color:#929ba6 }
+.vl .vl-content .vl-primary { color:#092219; background:var(--mint); border:0; font-weight:650; padding:0 18px; height:41px }
+.vl .vl-content .vl-primary:hover { background:#8ff6cc; color:#092219 }
+.vl .vl-title button span { font-size:20px; font-weight:400 }
+.vl .vl-hero {
+    position:relative; isolation:isolate; border-radius:17px; overflow:hidden; background:#102527;
+    min-height:238px; display:flex; flex-direction:column; justify-content:center;
+    padding:27px clamp(24px,3vw,54px);
+}
+.vl-hero img,.vl-hero:after { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:75% center; z-index:-2 }
+.vl-hero:after {
+    content:""; z-index:-1; border:1px solid #ffffff14; border-radius:inherit;
+    background:linear-gradient(90deg,#0d181cf7,#0d191df0 17%,#0e1c21bb 33%,transparent 62%),linear-gradient(0deg,#060d154d,transparent 35%);
+}
+.vl .vl-eyebrow { font-size:11px; text-transform:uppercase; letter-spacing:1.55px; color:var(--mint); font-weight:680; gap:8px }
+.vl .vl-hero h2 {
+    font-size:clamp(34px,3.3vw,50px); font-weight:680; letter-spacing:-1.6px; line-height:1.16;
+    margin:13px 0 7px; max-width:76%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+}
+.vl .vl-meta { color:#c4cfd3; gap:12px; font-size:15px }
+.vl-meta span:first-child,.vl-resume strong { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:40vw }
+.vl-meta span+span:before { content:"·"; margin-right:12px; color:#a0b0b9 }
+.vl .vl-resume { margin-top:24px; gap:18px }
+.vl .vl-resume .vl-primary { height:43px; gap:10px; font-size:15px }
+.vl-resume div { font-size:13px; color:#b7c8ce }
+.vl-resume strong { display:block; font-weight:580; color:#f0f5f6; margin-bottom:3px }
+.vl .vl-carousel { position:absolute; bottom:20px; right:24px; gap:7px }
+.vl .vl-carousel button { height:33px; width:34px; background:#0e161cc9; border:1px solid #ffffff30; color:white; padding:0 }
+.vl-carousel span { font-size:12px; text-shadow:0 1px 5px #000; margin-right:6px }
+.vl .vl-toolbar { margin-top:23px; border-bottom:1px solid #34383e; gap:12px }
+.vl nav { gap:clamp(13px,1.8vw,32px); overflow:auto; scrollbar-width:none; min-width:0 }
+.vl .vl-content nav button {
+    position:relative; flex-shrink:0; height:55px; padding:0; border-radius:0; color:var(--muted); gap:6px;
+}
+.vl .vl-content :is(.vl-name,button.vl-versions,nav button):hover,.vl .vl-content nav button[aria-pressed=true] {
+    background:none; color:var(--mint);
+}
+.vl nav [aria-pressed=true]:after { content:""; background:var(--mint); height:2px; position:absolute; bottom:0; left:0; right:0 }
+.vl nav span { font-size:12px; opacity:.8 }
+.vl .vl-tools { padding-bottom:6px }
+.vl .vl-tools button,.vl-order { font-size:13px; height:35px; background:#1a1d21; color:#d0d5da }
+.vl .vl-order select { font-size:13px; height:32px; padding:0; border:0; background:none }
+.vl option { color:#edf2f6; background:#20242a }
+.vl-grid {
+    display:grid; grid-template-columns:minmax(220px,2.4fr) minmax(100px,1fr) minmax(90px,.8fr) minmax(86px,.8fr) minmax(110px,1fr) minmax(132px,1.15fr) 36px;
+    gap:12px; align-items:center; padding:0 12px;
+}
+.vl-head { height:45px; font-size:12px; color:#929ba5; font-weight:500 }
+.vl-track { min-height:73px; border-top:1px solid #282c31; color:#c5cbd2 }
+.vl-track:hover { background:#191c20 }
+.vl .vl-song { gap:14px; min-width:0 }
+.vl .vl-content .vl-art { display:block; position:relative; width:49px; height:49px; padding:0; flex-shrink:0; overflow:hidden; border-radius:7px }
+.vl-art img { width:100%; height:100%; object-fit:cover; object-position:81% center }
+.vl-art svg { display:none; position:absolute; inset:0; margin:auto; color:var(--mint) }
+.vl button.vl-art:hover img { opacity:.34 }
+.vl button.vl-art:hover svg { display:block }
+.vl .vl-song button.vl-name { color:var(--vg-text); align-items:flex-start; flex-direction:column; gap:3px; padding:0; height:auto }
+.vl-name strong,.vl-name small,.vl-tune { max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.vl-name strong { font-weight:600; font-size:15px }
+.vl .vl-level { gap:4px; align-items:flex-end; height:16px }
+.vl-level i { background:#393f45; width:5px; border-radius:2px; height:5px }
+.vl-level i:nth-child(2){height:8px}.vl-level i:nth-child(3){height:11px}.vl-level i:nth-child(4){height:14px}.vl-level i:nth-child(5){height:17px}
+.vl-level .lit { background:#89cfb6 }
+.vl .vl-content button.vl-versions { justify-self:start; padding:0; font-size:13px; gap:7px }
+.vl .vl-content .vl-status {
+    --tag:#b7bfcc; justify-self:start; color:var(--tag); height:29px; font-size:13px; border-radius:8px; padding:0 6px 0 19px;
+    background:radial-gradient(circle at 10px 50%,currentColor 2.6px,transparent 3px) color-mix(in srgb,var(--tag) 10%,transparent);
+    border:0;
+}
+.vl .vl-track .Learning { --tag:#67e7b5 }
+.vl .vl-track .CanPlaySlowly { --tag:#f6c274 }
+.vl .vl-track .CanPlayOriginalTempo { --tag:#84bfff }
+.vl .vl-track .Mastered { --tag:#c8a4ff }
+.vl .vl-track .NeedsReview { --tag:#ff997d }
+.vl .vl-none { text-align:center; color:var(--muted); padding:50px 0 }
+.vl-none button { margin:16px auto }
+.vl .vl-pop {
+    color:var(--vg-text); background:#191c20; border:1px solid #373c42; border-radius:14px;
+    box-shadow:0 15px 70px #0008; padding:22px; width:min(390px,94vw); max-height:94dvh;
+}
+.vl-pop::backdrop { background:#06080999; backdrop-filter:blur(4px) }
+.vl .vl-pop h2 { font-size:20px; letter-spacing:-.4px }
+.vl .vl-pop label { display:grid; gap:7px; color:#c3cad1; font-size:13px; margin:16px 0 }
+.vl .vl-pop label select { width:100%; color:white }
+.vl #vl-info { margin:0 0 0 auto; height:100dvh; max-height:100dvh; border-radius:0; width:min(420px,98vw); padding:22px 24px }
+.vl .vl-detail { gap:16px; margin:18px 0 24px }
+.vl .vl-detail .vl-art { width:84px; height:84px; border-radius:12px }
+.vl-detail strong { font-size:20px; display:block; overflow-wrap:anywhere }
+.vl .vl-pop p { color:#c5ced4; margin:6px 0 }
+.vl-pop hr { margin:22px 0; border:none; border-top:1px solid #35393f }
+.vl #vl-info > :is(button,a),.vl #vl-studies button {
+    width:100%; margin-top:10px; min-height:40px; height:auto; white-space:normal; padding:9px 10px;
+}
+.vl #vl-info .vg-version-button { text-align:left; justify-content:start; align-items:center; gap:12px; padding:14px }
+.vl .vg-version-button span { flex:1; min-width:0; overflow-wrap:anywhere }
+.vl .vg-version-button small { display:block; margin-top:5px }
+.vl #vl-studies { width:280px }
+.vl #vl-studies button:first-child { margin:0 }
+.vg-web-main:has(.vl) .vg-songs-dialog :is(.vg-btn,.vg-input) { border-radius:9px; font-size:14px }
+.vg-web-main:has(.vl) .vg-songs-dialog { background:#191c20; color:var(--vg-text); border:1px solid var(--vg-border); border-radius:16px }
+
+@media(max-width:1180px){
+    .vg-web-main .vl { --pad:26px }
+    .vl .vl-header,.vl .vl-tabs { gap:3px }
+    .vl .vl-header button { padding:0 8px }
+    .vl .vl-header .vl-search { width:235px }
+    .vl .vl-toolbar { margin-top:15px; flex-wrap:wrap }
+    .vl nav { gap:14px }
+    .vl .vl-hero { min-height:220px }
+}
+@media(max-width:1040px){
+    .vl .vl-toolbar { display:grid; grid-template-columns:100%; gap:0 }
+    .vl .vl-tools { justify-content:space-between; grid-row:1 }
+    .vl nav button { height:42px }
+    .vl .vl-brand span,.vl .vl-grid .vl-level { display:none }
+    .vl-grid { grid-template-columns:minmax(172px,2fr) 1fr 85px 100px 132px 32px }
+}
+@media(max-width:800px){
+    .vg-web-main .vl { --pad:16px }
+    .vl .vl-header { flex-wrap:wrap; height:auto; padding:10px 14px; gap:5px }
+    .vl .vl-header .vl-search { order:5; width:100% }
+    .vl .vl-tabs { padding:0; border:0 }
+    .vl .vl-header .vl-brand { margin-right:auto }
+    .vl .vl-title { margin:16px 0 }
+    .vl .vl-title h1 { font-size:24px }
+    .vl .vl-hero { padding:20px }
+    .vl .vl-meta { gap:6px; font-size:13px }
+    .vl .vl-grid :is(.vl-bpm,.vl-versions) { display:none }
+    .vl-grid { grid-template-columns:minmax(160px,2fr) 1fr 132px 32px; padding:0 4px; gap:6px }
+    .vl .vl-resume { gap:8px }
+    .vl .vl-resume .vl-primary { font-size:14px }
+}
+@media(max-width:575px){
+    .vl .vl-grid .vl-tune,.vl .vl-header [aria-selected=true],.vl .vl-title small,.vl-carousel span,.vl-resume strong { display:none }
+    .vl .vl-header button { padding:0 5px; font-size:12px; gap:4px }
+    .vl .vl-header .vl-brand { max-width:32px }
+    .vl-grid { grid-template-columns:minmax(120px,1fr) 116px 32px }
+    .vl .vl-track .vl-status { font-size:12px; padding-right:0 }
+    .vl .vl-song { gap:8px }
+    .vl .vl-song .vl-art { width:38px; height:40px }
+    .vl-name strong { font-size:13px }
+    .vl-name small { font-size:11px }
+    .vl .vl-title .vl-primary { font-size:13px; padding:0 10px }
+    .vl .vl-hero h2 { font-size:28px; max-width:100% }
+    .vl .vl-hero:after { background:linear-gradient(90deg,#0d181cf0,#0d191d99 70%,#0d191d33) }
+    .vl .vl-hero .vl-meta { flex-wrap:wrap }
+    .vl .vl-resume { align-items:start; flex-direction:column; margin-top:14px }
+    .vl .vl-carousel { right:15px; bottom:45px }
+    .vl .vl-track { min-height:64px }
+}
+
+.vl .vs-search { display:flex; gap:10px; margin-bottom:28px }
+.vl .vs-search .vl-search { flex:1; height:46px; background:#191c20; color:var(--muted) }
+.vl .vs-search .vl-search input { flex:1; color:white; background:none; border:none; padding:0; outline:none; cursor:text; font-size:16px }
+.vl .vs-search .vl-primary { height:46px; width:124px }
+.vs-grid { display:grid; grid-template-columns:40% 1fr; gap:clamp(22px,3vw,54px); align-items:start }
+.vs-grid>* { min-width:0 }
+.vs-grid>:only-child { grid-column:1/-1 }
+.vs-grid article:only-child { width:min(100%,850px); justify-self:center }
+.vl .vs h2 { font-size:19px }
+.vs section .vl-between { margin-bottom:14px }
+.vl .vs button.vs-result { width:100%; height:auto; justify-content:start; text-align:left; gap:14px; padding:12px; margin-bottom:6px; background:none; border-color:transparent; border-radius:13px }
+.vl .vs button.vs-result[aria-pressed=true] { background:#1b302a; border-color:#396957; color:var(--mint) }
+.vs-result img { width:56px; height:56px; object-fit:cover; object-position:81% center; border-radius:9px }
+.vs-info { flex:1; min-width:0; overflow-wrap:anywhere; white-space:normal }
+.vs-info strong { font-size:16px; font-weight:600 }
+.vs-info small { display:block; margin-top:3px }
+.vs-grid article { background:#191c20; border:1px solid var(--line); border-radius:16px; overflow:hidden }
+.vs-banner { background-size:cover; background-position:center; padding:24px; min-height:145px; display:flex; flex-direction:column; justify-content:end; overflow-wrap:anywhere }
+.vl .vs-banner h2 { font-size:27px }
+.vl .vs-banner p { color:#e5e6ea; font-size:15px; margin-top:6px }
+.vs-tools,.vs footer { padding:16px 22px; flex-wrap:wrap }
+.vs footer { background:#15181c; border-top:1px solid var(--line) }
+.vs-track { display:flex; align-items:center; gap:14px; margin:0 22px; padding:13px 0; border-top:1px solid var(--line); cursor:pointer }
+.vs-track:hover { background:#ffffff05 }
+.vl .vs-track input[type=checkbox] { width:17px; height:17px; padding:0; accent-color:var(--mint); flex:none }
+.vs-track svg { color:var(--muted) }
+.vs-track :checked+svg { color:var(--mint) }
+.vl .vs button:disabled:not(.vs-result) { opacity:.5; cursor:default }
+@media(max-width:1100px){
+    .vl .vs button.vs-result { display:grid; grid-template-columns:auto 1fr; gap:3px 12px }
+    .vs-result img { grid-row:1/3 }
+    .vs-result>span:last-child { display:none }
+}
+@media(max-width:850px){
+    .vs-grid { grid-template-columns:1fr }
+    .vs-grid section { max-height:36vh; overflow:auto }
+    .vs-track { flex-wrap:wrap; margin:0 12px; gap:8px }
+    .vs-track .vs-info { min-width:120px }
+    .vl .vs-search .vl-primary { width:auto }
+}

@@ -1,7 +1,12 @@
 @using Microsoft.AspNetCore.Components.Routing
+@using VoidGuitar.UI.Components
 @inherits LayoutComponentBase
 
 <div class="gt-shell">
+    <div class="gt-update-slot">
+        <AppUpdates Compact="true" />
+    </div>
+
     <main class="gt-main">
         @Body
     </main>

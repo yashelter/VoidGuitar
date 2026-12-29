@@ -1,0 +1,15 @@
+.vg-web-shell {
+    display: block;
+    height: 100dvh;
+    overflow: hidden;
+    background: var(--vg-bg);
+    color: var(--vg-text);
+}
+
+.vg-web-main {
+    box-sizing: border-box;
+    height: 100%;
+    max-width: 1800px;
+    margin: 0 auto;
+    padding: 1rem clamp(1rem, 3vw, 3rem);
+}

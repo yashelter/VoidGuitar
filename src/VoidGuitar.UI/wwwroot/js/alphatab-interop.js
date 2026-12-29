@@ -1,4 +1,5 @@
 import * as alphaTab from '../lib/alphatab/alphaTab.min.mjs';
+import { locate, percent, rangeFor } from './player-tempo.mjs';
 
 const players = new Map();
 let nextInstanceId = 1;
@@ -32,7 +33,7 @@ function findBarIndexForTick(score, tick) {
     return 0;
 }
 
-function buildSettings(container, options) {
+export function buildSettings(container, options) {
     const settings = new alphaTab.Settings();
     settings.core.fontDirectory = options?.fontDirectory || '_content/VoidGuitar.UI/lib/alphatab/font/';
     settings.core.useWorkers = options?.useWorkers ?? true;
@@ -134,11 +135,12 @@ export function createPlayer(containerElement, dotNetRef, options) {
         }
 
         const now = performance.now();
-        const barIndex = findBarIndexForTick(api.score, args.currentTick || 0);
+        const current = locate(api.tickCache?.masterBars || [], args.currentTick || 0);
+        const barIndex = current?.masterBar.index ?? findBarIndexForTick(api.score, args.currentTick || 0);
         const bar = api.score?.masterBars?.[barIndex];
         if (bar && api.metronomeVolume > 0) {
             const ticksPerQuarter = 960;
-            const beat = Math.floor((args.currentTick - bar.start) / (ticksPerQuarter * 4 / bar.timeSignatureDenominator));
+            const beat = Math.floor((args.currentTick - (current?.start ?? bar.start)) / (ticksPerQuarter * 4 / bar.timeSignatureDenominator));
             if (barIndex !== state.lastBeatBar || beat !== state.lastBeat) {
                 state.lastBeatBar = barIndex;
                 state.lastBeat = beat;
@@ -153,7 +155,8 @@ export function createPlayer(containerElement, dotNetRef, options) {
                 Math.round(args.endTime || 0),
                 Math.round(args.currentTick || 0),
                 Math.round(args.endTick || 0),
-                barIndex
+                barIndex,
+                args.originalTempo || api.score?.tempo || 120
             ).catch(() => {});
         }
     });
@@ -241,7 +244,7 @@ export function setSpeed(instanceId, speed) {
         return;
     }
 
-    entry.api.playbackSpeed = Math.max(0.25, Math.min(1.5, speed));
+    entry.api.playbackSpeed = percent(speed * 100) / 100;
 }
 
 export function setMetronomeEnabled(instanceId, enabled) {
@@ -281,7 +284,7 @@ export function setLoopRangeBars(instanceId, enabled, startBarOneBased, endBarOn
     const startTick = bars[startIdx].start;
     const endTick = bars[endIdx].start + bars[endIdx].calculateDuration();
 
-    api.playbackRange = { startTick, endTick };
+    api.playbackRange = rangeFor(api.tickCache?.masterBars || [], startIdx, endIdx) ?? { startTick, endTick };
     api.isLooping = true;
 }
 

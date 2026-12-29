@@ -31,7 +31,10 @@ public static class MauiProgram
             : string.Empty;
         Version appVersion = assembly.GetName().Version!;
         string currentVersion = $"{appVersion.Major}.{appVersion.Minor}.{Math.Max(0, appVersion.Build)}";
-        builder.Services.AddSingleton(new AppUpdateOptions(repository, currentVersion, assetSuffix));
+        Uri? versionManifestUri = string.IsNullOrWhiteSpace(repository)
+            ? null
+            : new Uri($"https://raw.githubusercontent.com/{repository}/main/version.json");
+        builder.Services.AddSingleton(new AppUpdateOptions(repository, currentVersion, assetSuffix, versionManifestUri));
         builder.Services.AddSingleton<IAppUpdateInstaller, MauiAppUpdateInstaller>();
         builder.Services.AddVoidGuitarUi();
         builder.Services.AddVoidGuitarStorage(Path.Combine(FileSystem.AppDataDirectory, "voidguitar.db"));

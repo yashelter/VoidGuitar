@@ -10,6 +10,7 @@ namespace VoidGuitar.Core.Updates;
 public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdateOptions options)
 {
     public const string ANDROID_ASSET_SUFFIX = "-android.apk";
+    public const string WINDOWS_ASSET_SUFFIX = "-windows-setup.exe";
 
     private const int RELEASES_PER_PAGE = 30;
     private const int BUFFER_SIZE = 81920;
@@ -38,6 +39,12 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
 
         using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(CHECK_TIMEOUT_SECONDS));
+
+        if (_options.VersionManifestUri is not null)
+        {
+            return await CheckViaManifestAsync(currentVersion, _options.VersionManifestUri, timeout.Token);
+        }
+
         using HttpRequestMessage request = new(HttpMethod.Get,
             $"https://api.github.com/repos/{_options.Repository}/releases?per_page={RELEASES_PER_PAGE}");
         request.Headers.UserAgent.Add(new ProductInfoHeaderValue("VoidGuitar", currentVersion.ToString()));
@@ -88,6 +95,73 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
 
         _cache = response.Headers.ETag is { } tag ? new ReleaseCache(tag, best) : null;
         return best;
+    }
+
+    private async Task<AvailableAppUpdate?> CheckViaManifestAsync(
+        Version currentVersion,
+        Uri manifestUri,
+        CancellationToken cancellationToken)
+    {
+        using HttpRequestMessage manifestRequest = new(HttpMethod.Get, manifestUri);
+        manifestRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("VoidGuitar", currentVersion.ToString()));
+        manifestRequest.Headers.CacheControl = new CacheControlHeaderValue { NoCache = true };
+
+        using HttpResponseMessage manifestResponse = await _httpClient.SendAsync(manifestRequest, cancellationToken);
+        manifestResponse.EnsureSuccessStatusCode();
+
+        await using Stream manifestStream = await manifestResponse.Content.ReadAsStreamAsync(cancellationToken);
+        VersionManifestDto? manifest = await JsonSerializer.DeserializeAsync(
+            manifestStream,
+            ReleaseJsonContext.Default.VersionManifestDto,
+            cancellationToken);
+
+        if (manifest is null || string.IsNullOrWhiteSpace(manifest.Version))
+        {
+            return null;
+        }
+
+        Version? remoteVersion = ParseVersion(manifest.Version);
+        if (remoteVersion is null || remoteVersion <= currentVersion)
+        {
+            return null;
+        }
+
+        string tag = string.IsNullOrWhiteSpace(manifest.Tag) ? $"v{remoteVersion}" : manifest.Tag.Trim();
+        using HttpRequestMessage releaseRequest = new(
+            HttpMethod.Get,
+            $"https://api.github.com/repos/{_options.Repository}/releases/tags/{Uri.EscapeDataString(tag)}");
+        releaseRequest.Headers.UserAgent.Add(new ProductInfoHeaderValue("VoidGuitar", currentVersion.ToString()));
+        releaseRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/vnd.github+json"));
+
+        using HttpResponseMessage releaseResponse = await _httpClient.SendAsync(releaseRequest, cancellationToken);
+        if (releaseResponse.StatusCode == HttpStatusCode.NotFound)
+        {
+            // Release tag might still be building in CI; treat as not yet ready.
+            return null;
+        }
+
+        releaseResponse.EnsureSuccessStatusCode();
+        await using Stream releaseStream = await releaseResponse.Content.ReadAsStreamAsync(cancellationToken);
+        ReleaseDto? release = await JsonSerializer.DeserializeAsync(
+            releaseStream,
+            ReleaseJsonContext.Default.ReleaseDto,
+            cancellationToken);
+
+        if (release is null || release.Draft || release.Prerelease)
+        {
+            return null;
+        }
+
+        string expectedName = $"VoidGuitar-{release.Tag}{_options.AssetSuffix}";
+        string expectedUrl = $"https://github.com/{_options.Repository}/releases/download/{Uri.EscapeDataString(release.Tag)}/{Uri.EscapeDataString(expectedName)}";
+        AssetDto? asset = release.Assets.FirstOrDefault(candidate =>
+            candidate.Name == expectedName && candidate.Url == expectedUrl && candidate.Size > 0);
+        if (asset is null)
+        {
+            return null;
+        }
+
+        return new AvailableAppUpdate(release.Tag, asset.Name, new Uri(asset.Url), asset.Size, asset.Digest);
     }
 
     public async Task DownloadAsync(AvailableAppUpdate update, string destinationPath,
@@ -173,6 +247,13 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
         [property: JsonPropertyName("size")] long Size,
         [property: JsonPropertyName("digest")] string? Digest);
 
+    private sealed record VersionManifestDto(
+        [property: JsonPropertyName("version")] string Version,
+        [property: JsonPropertyName("tag")] string? Tag,
+        [property: JsonPropertyName("repository")] string? Repository);
+
     [JsonSerializable(typeof(List<ReleaseDto>))]
+    [JsonSerializable(typeof(ReleaseDto))]
+    [JsonSerializable(typeof(VersionManifestDto))]
     private sealed partial class ReleaseJsonContext : JsonSerializerContext;
 }

@@ -24,7 +24,7 @@ public interface IAlphaTabPlayerHost
     void HandlePlayerReadyChanged(bool isReady);
     void HandlePlayerStateChanged(bool isPlaying);
     void HandleMetronomeBeat() { }
-    void HandlePositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex);
+    void HandlePositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex, double tempo);
     void HandleError(string message);
 }
 
@@ -166,8 +166,8 @@ public sealed class AlphaTabCallbackProxy
     public void OnMetronomeBeat() => _host.HandleMetronomeBeat();
 
     [JSInvokable]
-    public void OnPositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex) =>
-        _host.HandlePositionChanged(currentMs, endMs, currentTick, endTick, currentBarIndex);
+    public void OnPositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex, double tempo) =>
+        _host.HandlePositionChanged(currentMs, endMs, currentTick, endTick, currentBarIndex, tempo);
 
     [JSInvokable]
     public void OnError(string message) => _host.HandleError(message);

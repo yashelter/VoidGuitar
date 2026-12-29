@@ -75,10 +75,68 @@ jobs:
           java-version: "21"
       - name: Install MAUI workloads
         run: dotnet workload install maui-android
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - name: Build solution
         run: dotnet build VoidGuitar.slnx -c Release "-p:Version=$env:RELEASE_VERSION" "-p:ApplicationDisplayVersion=$env:RELEASE_VERSION"
       - name: Run all tests
         run: dotnet test VoidGuitar.slnx -c Release --no-build -m:1
+      - name: Run Web Player JS tests
+        run: node --test tests/player-amp.test.mjs tests/player-sound.test.mjs tests/player-picking.test.mjs tests/player-desktop.test.mjs
+
+  build-windows:
+    if: ${{ !inputs.android_only }}
+    needs: resolve-version
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+      RELEASE_VERSION: ${{ needs.resolve-version.outputs.version }}
+      SOUNDFONTS_TAG: assets-soundfonts-v1
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: ${{ needs.resolve-version.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: Download studio SoundFont bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "$env:RUNNER_TEMP\soundfonts" | Out-Null
+          $zip = "$env:RUNNER_TEMP\voidguitar-soundfonts-v1.zip"
+          gh release download $env:SOUNDFONTS_TAG -p "voidguitar-soundfonts-v1.zip" -O $zip
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $zip)) {
+            Write-Warning "SoundFont asset release '$env:SOUNDFONTS_TAG' was not found. Building installer without bundled studio .sf2 files."
+          } else {
+            Expand-Archive -Path $zip -DestinationPath "$env:RUNNER_TEMP\soundfonts" -Force
+          }
+      - name: Verify version.json matches release tag
+        shell: pwsh
+        run: |
+          if (Test-Path "version.json") {
+            $manifest = Get-Content -Raw "version.json" | ConvertFrom-Json
+            if ($manifest.version -ne $env:RELEASE_VERSION) {
+              Write-Warning "version.json has '$($manifest.version)' while release tag is '$env:RELEASE_TAG'. Updating staged version.json for this installer build."
+              $manifest.version = $env:RELEASE_VERSION
+              $manifest.tag = $env:RELEASE_TAG
+              $manifest | ConvertTo-Json | Set-Content -Encoding UTF8 "version.json"
+            }
+          }
+      - name: Build Windows tray app and Inno Setup installer
+        shell: pwsh
+        run: |
+          ./scripts/build-windows-installer.ps1 `
+            -Version $env:RELEASE_VERSION `
+            -OutputBaseName "VoidGuitar-$env:RELEASE_TAG-windows-setup" `
+            -SoundfontsDir "$env:RUNNER_TEMP\soundfonts"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: windows-installer
+          path: artifacts/VoidGuitar-*-windows-setup.exe
+          if-no-files-found: error
 
   build-android:
     needs: resolve-version
@@ -176,7 +234,7 @@ jobs:
           gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "VoidGuitar $RELEASE_TAG · Android" --generate-notes downloaded/*.apk
 
   publish-release:
-    needs: [resolve-version, verify, build-android]
+    needs: [resolve-version, verify, build-android, build-windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -192,9 +250,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          assets=(downloaded/android-apk/*.apk downloaded/windows-installer/*.exe)
           if gh release view "$RELEASE_TAG" > /dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" downloaded/android-apk/*.apk --clobber
+            gh release upload "$RELEASE_TAG" "${assets[@]}" --clobber
           else
             gh release create "$RELEASE_TAG" --verify-tag --title "VoidGuitar $RELEASE_TAG" --generate-notes \
-              downloaded/android-apk/*.apk
+              "${assets[@]}"
           fi

@@ -21,3 +21,12 @@
 6. **Zero-Allocation в горячем аудио-цикле:** В обработчиках аудиопотока используйте `Span<float>`, `ReadOnlySpan<float>` и `ArrayPool<float>.Shared`.
 7. **Фокус на функциональность (этапы T0/T1):** Сейчас дизайн вторичен, главное — рабочая функциональность, корректная логика и удобная мобильная адаптация UI (работа одной рукой, крупная читаемость).
 8. **Критерий закрытия задачи:** Задача `TX.Y` в [ROADMAP.md](ROADMAP.md) помечается `[x]` только после того, как `dotnet build VoidGuitar.slnx` и `dotnet test VoidGuitar.slnx` проходят без ошибок.
+
+## Правила версионирования и релизов
+1. **Единый источник версии — `version.json`:** Текущая версия приложения хранится в [version.json](version.json) в корне репозитория (`version` в формате `MAJOR.MINOR.PATCH` и `tag` в формате `vMAJOR.MINOR.PATCH`). По этому JSON-файлу в ветке `main` на GitHub работает встроенная автопроверка обновлений в десктопном трей-приложении `VoidGuitar.Web`.
+2. **Обязательный подъём версии перед каждым релизом:** При подготовке или выполнении нового релиза агент **ОБЯЗАН**:
+   - увеличить `version` и `tag` в [version.json](version.json) (например, `1.0.0` → `1.0.1` для багфиксов или `1.1.0` для новых фич);
+   - закоммитить обновлённый `version.json` в ветку `main` **до** создания git-тега релиза;
+   - убедиться, что создаваемый git-тег `vX.Y.Z` точно совпадает с полем `tag` в [version.json](version.json).
+3. **Автосборка релизов:** При пуше тега `vX.Y.Z` workflow [.github/workflows/release.yml](.github/workflows/release.yml) автоматически собирает и прикрепляет к GitHub Release установщик Windows (`VoidGuitar-vX.Y.Z-windows-setup.exe`, со встроенными банками `.sf2` из ассета `assets-soundfonts-v1`) и подписанный Android APK (`VoidGuitar-vX.Y.Z-android.apk`).
+

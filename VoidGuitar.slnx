@@ -6,6 +6,7 @@
     <Project Path="src/VoidGuitar.Server/VoidGuitar.Server.csproj" />
     <Project Path="src/VoidGuitar.Storage/VoidGuitar.Storage.csproj" />
     <Project Path="src/VoidGuitar.UI/VoidGuitar.UI.csproj" />
+    <Project Path="src/VoidGuitar.Web/VoidGuitar.Web.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/VoidGuitar.Audio.Tests/VoidGuitar.Audio.Tests.csproj" />

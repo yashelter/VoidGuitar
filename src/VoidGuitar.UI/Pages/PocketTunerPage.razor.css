@@ -507,6 +507,19 @@
     color: #ff6b6d;
 }
 
+.gt-settings-updates {
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    padding-top: 10px;
+}
+
+.gt-settings-updates ::deep .vg-app-updates {
+    background: #141618;
+    border: 1px solid #323741;
+    border-radius: 12px;
+    padding: 10px 12px;
+    color: #f3f4f6;
+}
+
 .gt-create-custom-btn {
     color: #00d084;
 }

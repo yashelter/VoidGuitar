@@ -311,3 +311,48 @@
 .vg-rec-row {
     flex-wrap: wrap;
 }
+
+.vg-library-filters,
+.vg-desktop-player-header,
+.vg-library-versions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+}
+
+.vg-library-filters label,
+.vg-library-versions .vg-version-button {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+}
+
+.vg-library-filters label {
+    color: var(--vg-text-muted);
+    font-size: 0.9rem;
+}
+
+.vg-library-versions {
+    align-items: stretch;
+}
+
+.vg-version-button {
+    align-items: start;
+    text-align: left;
+}
+
+.vg-version-button small {
+    color: var(--vg-text-muted);
+}
+
+.vg-desktop-player-header {
+    justify-content: space-between;
+}
+
+.vg-desktop-player-header > div:first-child {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+}

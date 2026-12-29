@@ -7,7 +7,7 @@
 @implements IAsyncDisposable
 
 <details class="vg-card">
-    <summary>Разучивание · такты @_phrase.Start–@_phrase.End · @_phrase.Bpm уд/мин</summary>
+    <summary>Разучивание · такты @_phrase.Start–@_phrase.End · @Player.CurrentBpm уд/мин</summary>
     <p>Три чистых повтора повышают темп. Серия · @_phrase.Streak из 3</p>
     <div class="vg-btn-row">
         <button class="vg-btn" @onclick="() => LoopAsync(_phrase, CancellationToken.None)">Слушать петлю</button>
@@ -64,12 +64,12 @@
     private async Task ReportAsync(bool clean, CancellationToken cancellationToken)
     {
         await StopAsync(cancellationToken);
-        _phrase = _phrase.Report(clean);
-        await Player.SetPlaybackSpeedAsync((double)_phrase.Bpm / Math.Max(1, Song.OriginalBpm));
+        _phrase = (_phrase with { Bpm = Player.CurrentBpm }).Report(clean);
+        await Player.SetPlaybackSpeedAsync(_phrase.Bpm / Math.Max(1, Player.OriginalBpm));
         SongSection? section = Song.Sections.FirstOrDefault(item => item.StartBar == _phrase.Start && item.EndBar == _phrase.End);
         if (section is not null)
         {
-            section.CurrentBpm = _phrase.Bpm;
+            section.CurrentBpm = Player.CurrentBpm;
             section.LastPracticedAtUtc = DateTimeOffset.UtcNow;
             await Repository.UpsertSectionAsync(section, cancellationToken);
         }

@@ -1,0 +1,541 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VoidGuitar — макет плеера</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#111316;--panel:#191c20;--line:#303439;--muted:#a0a7b0;--accent:#65edb6;--ink:#f2f4f6;--pad:clamp(20px,2.7vw,56px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px "Segoe UI",sans-serif;height:100dvh;display:flex;flex-direction:column;overflow:hidden;font-variant-numeric:tabular-nums}
+button,select,input{font:inherit;color:inherit;cursor:pointer;accent-color:var(--accent)}
+button,select,.group{background:#24282d;border:1px solid #363b41;border-radius:9px;min-height:36px;padding:0 12px}
+button,.row,.group,header,footer,.between{display:flex;align-items:center;gap:9px}
+button{justify-content:center;white-space:nowrap;font-weight:500;transition:background .15s}
+button:hover,select:hover{background:#30353a;color:white}
+button:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+svg{display:block;flex-shrink:0}
+[hidden]{display:none!important}
+.between{justify-content:space-between}
+.spacer{flex:1}
+.plain,.icon{background:none;border:0;color:#bdc4cb}
+.icon{padding:0;width:36px}
+.on,.on:hover{color:var(--accent);background:#203830;border-color:#325849}
+.primary,.primary:hover{color:#0a2119;background:var(--accent);border:0;font-weight:650}
+.primary:hover{filter:brightness(1.09)}
+header{height:60px;background:#17191d;border-bottom:1px solid var(--line);padding:0 24px;flex-shrink:0}
+.brand{font-size:19px;letter-spacing:-.7px;font-weight:700;gap:8px}
+.divider{width:1px;height:24px;background:var(--line);margin:0 9px}
+small,.sub{color:var(--muted);font-size:13px;font-weight:400}
+main{display:flex;min-height:0;flex:1;position:relative}
+article{flex:1;min-width:0;display:flex;flex-direction:column}
+.song{gap:11px;white-space:nowrap}
+.cover{border-radius:7px;width:40px;height:40px;box-shadow:0 2px 8px #0005}
+h1,h2,h3,p{margin:0}
+h1{font-size:17px;letter-spacing:-.35px;line-height:1.2;margin-bottom:2px}
+h2{font-size:19px;letter-spacing:-.35px}
+h3{font-size:14px;font-weight:600}
+.meta{color:var(--muted);gap:7px;font-size:12px}
+.meta i{background:#61666c;height:3px;width:3px;border-radius:50%}
+.group{gap:0;padding:0;background:#1a1d21}
+.group button{min-height:34px}
+.group span{min-width:42px;text-align:center;font-size:13px}
+#sheet{flex:1;overflow:auto;scrollbar-color:#373c42 transparent;scrollbar-width:thin;padding:0 var(--pad) 30px}
+#paper{position:relative;touch-action:pan-y;user-select:none;cursor:pointer}
+#paper svg{font-family:"Segoe UI",sans-serif;overflow:visible}
+#cursor{position:absolute;background:var(--accent);width:2px;box-shadow:0 0 12px #63efb694;pointer-events:none}
+#cursor:before{content:"";position:absolute;top:-2px;left:-5px;border:6px solid transparent;border-top:8px solid var(--accent)}
+aside{background:var(--panel);border-left:1px solid var(--line);width:clamp(324px,24vw,390px);padding:15px 21px 24px;overflow:auto;scrollbar-width:thin;scrollbar-color:#414449 transparent}
+.tabs,.choices{display:flex;gap:3px;padding:4px;background:#101215;border:1px solid #2a2e33;border-radius:10px;margin:12px 0 22px}
+.tabs button,.choices button{flex:1;border:0;color:var(--muted);min-height:32px;font-size:13px;padding:0 6px;background:none;border-radius:7px}
+.tabs button.on,.choices button.on{background:#30353b;color:white;box-shadow:0 2px 3px #0004}
+.tabs button:hover,.choices button:hover{color:white}
+label{display:block;font-weight:500;font-size:14px}
+label select{margin-top:9px;width:100%;height:39px}
+select{font-weight:400;padding:0 10px}
+hr{border:none;border-top:1px solid var(--line);margin:21px 0}
+.amp{margin:16px 0 21px;border:3px solid #0a0c0d;border-radius:12px;box-shadow:0 3px 6px #0005,inset 0 0 0 1px #555;overflow:hidden;background:linear-gradient(115deg,#353a3e,#151719)}
+.grill{display:flex;align-items:center;justify-content:center;height:53px;position:relative;background:radial-gradient(#000 1px,transparent 1.6px) 0 0/4px 4px,linear-gradient(90deg,#222,#4a4b49,#242525);border-bottom:2px solid #070808;box-shadow:inset 0 0 12px #000}
+.grill strong{font:italic 700 24px Georgia;letter-spacing:-1.3px;color:#ece9d9;text-shadow:1px 2px 1px black;transform:rotate(-5deg)}
+.grill:after{content:"";position:absolute;right:17px;width:7px;height:7px;background:#adffcc;border-radius:50%;box-shadow:0 0 9px 2px #57ffae}
+.knobs{display:flex;justify-content:space-around;padding:14px 0 10px}
+.knobs label{text-align:center;font-size:11px;color:#c5c7c8}
+.dial{display:grid;place-items:center;position:relative;border-radius:50%;width:48px;height:48px;background:conic-gradient(from 220deg,var(--accent) var(--deg),#65696a var(--deg) 280deg,transparent 280deg);margin:0 auto 4px}
+.dial:before{content:"";width:40px;height:40px;border:2px solid #161819;border-radius:50%;background:repeating-conic-gradient(#292929 0deg 4deg,#111 4deg 8deg);box-shadow:0 4px 4px #0007}
+.dial:after{content:"";position:absolute;border-radius:50%;width:32px;height:32px;background:linear-gradient(#fff 0 0) top center/2px 9px no-repeat,conic-gradient(#515456,#242728,#525558,#161819,#515456);transform:rotate(calc(var(--deg) - 140deg))}
+.dial input{position:absolute;inset:0;opacity:0;width:100%;height:100%;z-index:1;cursor:ew-resize}
+.dial:focus-within{outline:1px solid white;outline-offset:3px}
+.choices{margin:9px 0 18px}
+.switch{border:0;border-radius:20px;min-height:22px;width:39px;padding:3px;background:#494e55;justify-content:flex-start;flex-shrink:0}
+.switch:before{content:"";width:16px;height:16px;background:white;border-radius:50%}
+.switch.on{background:var(--accent)}
+.switch.on:before{background:#10241d;transform:translateX(17px)}
+.setting{min-height:55px;gap:14px}
+.setting small{display:block;margin-top:5px;line-height:1.4}
+input[type=range]{appearance:none;width:100%;margin:0;height:20px;background:linear-gradient(to right,var(--accent) var(--fill),#41464d var(--fill)) no-repeat center/100% 4px}
+input[type=range]::-webkit-slider-thumb{appearance:none;width:13px;height:13px;background:#f7faf9;border-radius:50%;box-shadow:0 1px 5px #0009}
+input[type=range]::-moz-range-thumb{width:13px;height:13px;background:white;border:0;border-radius:50%}
+output{color:var(--accent);font-weight:600}
+.level{margin:10px 0}
+.level input{margin-top:6px}
+footer{position:relative;align-self:center;max-width:calc(100% - 24px);margin:8px 0 14px;justify-content:space-between;padding:10px 18px 6px;gap:24px;background:#1b1e22;border:1px solid #363b41;border-radius:18px;box-shadow:0 6px 24px #0005;flex-shrink:0}
+#seek{position:absolute;left:18px;top:-10px;width:calc(100% - 36px)}
+#play{height:44px;width:44px;border-radius:50%;padding:0}
+.transport{gap:3px}
+#time{font-weight:600;margin-left:5px}
+#time small{margin-left:5px}
+.speed{width:252px;margin:0 10px}
+.speed b{font-size:13px}
+.speed label{display:inline-flex;align-items:center;font-size:13px;border-radius:5px;padding-right:4px;color:var(--muted)}
+.speed label:first-child{color:var(--accent);font-weight:600}
+.speed label:hover,.speed label:focus-within{background:#30373d}
+.speed input[type=number]{appearance:textfield;outline:none;border:none;background:none;text-align:right;width:33px;padding:2px;cursor:text}
+.speed input::-webkit-inner-spin-button,.speed input::-webkit-outer-spin-button{appearance:none;margin:0}
+#rate{display:block;height:18px}
+.ticks{position:relative;margin:0 7px;height:22px}
+.ticks button{position:absolute;transform:translateX(-50%);font-size:12px;color:var(--muted);background:none;border:none;padding:0;width:36px;min-height:22px;border-radius:6px}
+.ticks button:hover,.ticks button[aria-pressed=true]{background:#263f36;color:var(--accent)}
+#volume{width:76px}
+dialog{background:var(--panel);color:inherit;border:1px solid #3c4047;padding:0;border-radius:18px;width:min(790px,94vw);box-shadow:0 28px 100px #0009;overflow:auto}
+dialog::backdrop{background:#050608a8;backdrop-filter:blur(5px)}
+.modal{display:flex;min-height:480px}
+nav{background:#141619;padding:26px 15px;width:204px;border-right:1px solid var(--line)}
+nav h2{padding:0 12px 25px}
+nav button{width:100%;justify-content:flex-start;min-height:42px;margin-bottom:5px}
+.content{padding:21px 28px;flex:1;display:flex;flex-direction:column}
+.content section{flex:1;padding:12px 0}
+.content .setting{min-height:74px;border-bottom:1px solid var(--line)}
+.content .setting:last-child{border:0}
+.content .level{margin:22px 0}
+.content .primary{padding:0 22px}
+#toast{position:fixed;bottom:115px;left:50%;transform:translateX(-50%);padding:11px 20px;background:#353a40;color:white;border:1px solid #50565e;border-radius:10px;box-shadow:0 5px 25px #0006;pointer-events:none}
+@media(max-width:1210px){header{padding-inline:12px;gap:6px}header .brand span,#practice span,#mix span{display:none}.transport{gap:4px}.divider{margin:0 3px}footer{gap:9px}.tools button{padding:0 8px}.tools .icon{width:29px}}
+@media(max-width:1080px){aside{position:absolute;right:0;top:0;bottom:0;box-shadow:-15px 0 50px #0006}.volume input,.optional{display:none}}
+@media(max-width:900px){.brand span,header button span,#time small,.volume{display:none}.transport{gap:0}.speed{width:220px}footer{padding-inline:12px}}
+@media(max-width:740px){footer{flex-wrap:wrap;padding:9px 16px}.speed{order:5;width:100%}#play{width:42px;height:42px}header{padding:0 10px;gap:4px}aside{width:min(100%,360px)}.modal{flex-direction:column}nav{width:auto;padding:10px;display:flex;flex-wrap:wrap}nav h2{display:none}nav button{width:auto;padding:5px}.content{padding:16px}.content .setting{flex-wrap:wrap;padding-block:10px}#toast{bottom:155px}.transport+div button{padding:0 7px}}
+@media(max-width:1430px){#back span{display:none}}
+@media(max-width:1340px){header .brand span{display:none}}
+@media(max-width:1000px){header{flex-wrap:wrap;height:auto;padding-block:8px}.tools{order:1;flex-basis:100%;justify-content:center}}
+@media(max-width:560px){header .brand,header .divider,.cover,.meta i,.meta span{display:none}header button{padding:0 6px}.tools{gap:4px}.tools button{padding:0 5px}#instrument svg:first-child{display:none}}
+</style>
+<body>
+<header>
+<div class="brand row"><svg width="30" height="32" viewBox="0 0 30 32"><path fill="#65edb6" d="M1 6Q15 -1 29 6Q28 19 15 31Q3 20 1 6"/><path d="M7 11L14 22L22 8M15 7L12 12" fill="none" stroke="#111316" stroke-width="3"/></svg><span>VoidGuitar</span></div>
+<div class="divider"></div>
+<button class="plain" id="back" title="Библиотека"><i data-i="left"></i><span>Библиотека</span></button>
+<div class="spacer"></div>
+<div class="song row">
+<svg class="cover" viewBox="0 0 100 100">
+<defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#10424b"/><stop offset=".65" stop-color="#8ff5d0"/><stop offset="1" stop-color="#144f60"/></linearGradient><filter id="grain"><feTurbulence baseFrequency=".6" numOctaves="3"/></filter></defs>
+<path fill="url(#sky)" d="M0 0H100V100H0Z"/><circle cx="60" cy="38" r="23" fill="#edffcd"/>
+<path fill="#398586" d="M0 41L18 47L35 38L49 53L64 47L72 51L100 26V100H0"/>
+<path fill="#155661" d="M0 27L14 43L19 40L38 61L51 67L71 53L78 56L100 38V100H0"/>
+<path fill="#082834" d="M0 39L25 61L32 60L50 74L70 70L100 50V100H0"/>
+<path fill="#06151d" d="M0 69L27 80L56 85L76 81L100 65V100H0M55 92L51 72L43 71L41 58L38 55L36 42L43 38L47 39L48 35L54 35L55 39L63 37L67 41L65 56L62 60L59 73L56 76L60 90"/>
+<path fill="#65edb6" d="M48 44H55L52 48Z"/><path filter="url(#grain)" opacity=".18" d="M0 0H100V100H0Z"/>
+</svg>
+<div><h1>Pacific Rim</h1><div class="meta row">Ramin Djawadi<i></i><span>170 BPM</span><i></i><span>4/4</span></div></div>
+</div>
+<div class="spacer"></div>
+<div class="tools row">
+<button id="instrument"><i data-i="guitar"></i><span>Distortion Guitar</span><i data-i="down"></i></button>
+<button id="tune">Drop D</button>
+<div class="group"><button class="icon" id="minus" title="Уменьшить">−</button><span id="zoom">100%</span><button class="icon" id="plus" title="Увеличить">+</button></div>
+</div>
+<div class="divider"></div>
+<button class="plain" id="practice" title="Практика"><i data-i="target"></i><span>Практика</span></button>
+<button class="on" id="mix" title="Дорожка"><i data-i="mix"></i><span>Дорожка</span></button>
+<div class="divider"></div>
+<button class="icon" id="full" title="На весь экран"><i data-i="full"></i></button>
+<button class="icon" id="settings" title="Настройки приложения"><i data-i="gear"></i></button>
+</header>
+<main>
+<article>
+<div id="sheet"><div id="paper"></div></div>
+</article>
+<aside>
+<div class="between"><h2 id="sideTitle">Дорожка</h2><button class="icon" id="close" title="Свернуть панель"><i data-i="x"></i></button></div>
+<div class="tabs"><button class="on">Звук</button><button>Строй</button><button>Вид</button></div>
+<section id="sound">
+<label>Профиль гитары<select id="profile"><option>Distortion Guitar</option><option>Lead Guitar</option><option>Clean Guitar</option><option>Acoustic Guitar</option></select></label>
+<div class="amp">
+<div class="grill"><strong>Void 4×12</strong></div>
+<div class="knobs"></div>
+</div>
+<h3>Кабинет</h3><div class="choices"><button>Тёплый</button><button class="on">Стандарт</button><button>Яркий</button></div>
+<h3>Глушение ладонью</h3><div class="choices"><button class="on">Авто</button><button>По табам</button><button>Плотное</button></div>
+<hr>
+<div class="between"><h3>Микшер</h3><div class="group"><button class="icon" data-toggle title="Заглушить">M</button><button class="icon" data-toggle title="Соло">S</button></div></div>
+<div data-level="Громкость дорожки,80,0,100,%"></div>
+<div data-level="Панорама,0,-100,100,"></div>
+</section>
+<section id="tuning" hidden>
+<label>Строй гитары<select id="strings"><option>Drop D</option><option>Standard E</option><option>Drop C</option><option>Standard D</option></select></label>
+<div id="pegs"></div>
+<label>Каподастр<select id="capo"><option>Без каподастра</option></select></label><hr>
+<div class="setting between">Сохранить аппликатуру<button class="switch on"></button></div>
+</section>
+<section id="view" hidden>
+<div class="setting between">Автопрокрутка<button id="follow" class="switch on"></button></div>
+<div class="setting between">Длительности<button id="rhythm" class="switch on"></button></div>
+<div class="setting between">Названия секций<button id="sections" class="switch on"></button></div>
+<hr><h3>Расстояние между строками</h3><div class="choices" id="density"><button>Плотно</button><button class="on">Обычно</button><button>Свободно</button></div>
+</section>
+<section id="study" hidden>
+<hr><div class="setting between">Метроном<button class="switch" id="click"></button></div>
+<h3>Отсчёт перед стартом</h3><div class="choices" id="count"><button class="on">Нет</button><button>1 такт</button><button>2 такта</button></div>
+<hr><div class="setting between"><div>Постепенное ускорение<small>После трёх повторов петли</small></div><button id="faster" class="switch"></button></div>
+<div data-level="Шаг ускорения,5,1,10, BPM"></div>
+<div data-level="Целевой темп,170,60,255, BPM"></div>
+<hr><h3>Горячие клавиши</h3>
+<div class="setting between">Старт и пауза<small>Пробел</small></div>
+<div class="setting between">По тактам<small>← &nbsp; →</small></div>
+<div class="setting between">Выделить петлю<small>Потяните по тактам</small></div>
+</section>
+</aside>
+</main>
+<footer>
+<input type="range" id="seek" min="0" max="64" step=".001" value="4.375" aria-label="Позиция в треке">
+<div class="row transport">
+<button class="icon" id="prev" title="Предыдущий такт (←)"><i data-i="prev"></i></button>
+<button class="primary" id="play" title="Старт / пауза (пробел)"></button>
+<button class="icon" id="next" title="Следующий такт (→)"><i data-i="next"></i></button>
+<div id="time"></div>
+</div>
+<div class="row">
+<button id="loop" class="on" title="Петля. Потяните по тактам для выбора"><i data-i="loop"></i><span>5 – 8</span></button>
+<button id="metro" title="Метроном"><i data-i="metro"></i></button>
+</div>
+<div class="speed">
+<div class="between"><b>Скорость</b><div class="row">
+<label><input id="percent" type="number" min="25" max="150" aria-label="Скорость в процентах">%</label>
+<label><input id="bpm" type="number" min="43" max="255" aria-label="Темп в BPM">BPM</label>
+</div></div>
+<input type="range" id="rate" min="25" max="150" step="0.1" value="75" aria-label="Скорость, %" title="Двойной щелчок — вернуть 100%">
+<div class="ticks"></div>
+</div>
+<div class="row volume"><button class="icon" id="mute" title="Звук"></button><input id="volume" type="range" value="72" aria-label="Общая громкость"></div>
+</footer>
+<dialog id="prefs"><div class="modal">
+<nav><h2>Настройки</h2>
+<button class="plain on"><i data-i="mix"></i>Звук</button>
+<button class="plain"><i data-i="target"></i>Профиль</button>
+<button class="plain"><i data-i="data"></i>Данные</button>
+<button class="plain"><i data-i="loop"></i>Обновления</button>
+</nav>
+<div class="content">
+<div class="between"><h2 id="prefTitle"></h2><button class="icon" onclick="this.closest('dialog').close()" title="Закрыть"><i data-i="x"></i></button></div>
+<section>
+<div class="setting between"><div>Аудиовход<small>Источник сигнала гитары</small></div><select aria-label="Аудиовход"><option>Scarlett 2i2 · Вход 1</option><option>Scarlett 2i2 · Вход 2</option><option>Микрофон</option><option>Без входа</option></select></div>
+<div class="setting between"><div>Обработка сигнала<small>Для распознавания нот и аккордов</small></div><select aria-label="Режим"><option>Электрогитара</option><option>Акустика</option></select></div>
+<div data-level="Порог шума,-52,-80,-20, дБ"></div>
+<div data-level="Чувствительность атаки,65,0,100,%"></div>
+<div data-level="Компенсация задержки,12,0,200, мс"></div>
+</section>
+<section hidden>
+<div class="setting between">Основной инструмент<select aria-label="Инструмент"><option>Электрогитара</option><option>Акустическая гитара</option></select></div>
+<div data-level="Ежедневная цель,60,10,120, мин"></div>
+<div class="setting between"><div>Адаптивные упражнения<small>Чаще повторять сложные фрагменты</small></div><button class="switch on"></button></div>
+<div class="setting between">Подсказывать темп<button class="switch on"></button></div>
+<div class="setting between">Названия нот на схемах аккордов<button class="switch"></button></div>
+</section>
+<section hidden>
+<div class="setting between"><div>Облачная синхронизация<small>Прогресс занятий и профиль</small></div><button class="switch"></button></div>
+<div class="setting between">Формат резервной копии<select aria-label="Формат"><option>ZIP</option><option>JSON</option></select></div>
+<div class="setting between">Резервная копия<button data-demo>Экспорт</button><button data-demo>Восстановить</button></div>
+</section>
+<section hidden><div class="setting between">Проверять при запуске<button class="switch on"></button></div><div class="setting between">Версия приложения<button data-demo>Проверить обновления</button></div></section>
+<div class="between"><small id="hint">Макет · Настройки действуют до перезагрузки</small><button class="primary" id="done">Готово</button></div>
+</div></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script>
+const $=s=>document.querySelector(s), all=s=>[...document.querySelectorAll(s)]
+const paths={
+ left:'M15 5l-7 7 7 7',down:'M6 9l6 6 6-6',x:'M5 5l14 14M19 5L5 19',
+ mix:'M5 3v6m0 4v8M12 3v11m0 4v3M19 3v3m0 4v11M2 9h6m1 6h6m1-8h6',
+ target:'M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 9-9m-4 0v4h4',
+ full:'M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6',
+ gear:'M10 2h4l.7 2.4 2 .9L19 4l2 3-1.6 2 .6 2 2 1v3l-2.6.5-1 1.8.6 2.2-3 2-2-1.8h-3l-2 1.8-3-2 .6-2.2-1-1.8L2 15v-4l2.5-.8.8-2L4 6l3-2 2 1ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+ guitar:'M12 10l6-6 2-2 2 2-2 2-6 6c2 4-1 4-2 6-1 5-6 5-9 1s-1-7 3-8c2-1 2-4 6-1ZM6 16l2 2m1-5 2 2',
+ prev:'M5 5v14M19 5 9 12l10 7Z',next:'M19 5v14M5 5l10 7-10 7Z',
+ play:'M7 4v16l13-8Z',pause:'M6 5h4v14H6ZM14 5h4v14h-4Z',
+ loop:'M3 12V9q0-3 3-3h14m-4-4 4 4-4 4m5 2v3q0 3-3 3H4m4-4-4 4 4 4',
+ metro:'M4 20 9 4h5l5 16ZM11 16l9-11M8 16h7',
+ volume:'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q6 7 0 14',
+ silent:'M3 9h4l5-4v14l-5-4H3ZM16 9l6 6m0-6-6 6',
+ data:'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0'
+}
+function icon(name,size=18){
+ return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="'+(['play','pause'].includes(name)?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'
+}
+all('[data-i]').forEach(i=>i.outerHTML=icon(i.dataset.i))
+function notice(text){
+ $('#toast').textContent=text;$('#toast').hidden=false
+ clearTimeout(notice.timer);notice.timer=setTimeout(()=>$('#toast').hidden=true,2400)
+}
+$('#back').onclick=()=>notice('В макете доступен только плеер')
+$('#full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()
+const titles=['Звук и калибровка','Профиль и обучение','Управление данными','Обновления']
+function choose(el){[...el.parentElement.children].forEach(b=>b.classList.toggle('on',b===el))}
+all('nav button').forEach((b,i)=>b.onclick=()=>{
+ choose(b);$('#prefTitle').textContent=titles[i]
+ all('.content section').forEach((s,j)=>s.hidden=i!==j)
+ $('#hint').textContent='Макет · Настройки действуют до перезагрузки'
+})
+$('nav button').click()
+$('#settings').onclick=()=>$('#prefs').showModal()
+$('#done').onclick=()=>$('#prefs').close()
+all('[data-demo]').forEach(b=>b.onclick=()=>$('#hint').textContent='В макете действие недоступно')
+function panel(index){
+ $('aside').hidden=index<0
+ $('#mix').classList.toggle('on',index>=0&&index!==3)
+ $('#practice').classList.toggle('on',index===3)
+ $('.tabs').hidden=index===3
+ $('#sideTitle').textContent=index===3?'Практика':'Дорожка'
+ all('aside section').forEach((s,i)=>s.hidden=index!==i)
+ all('.tabs button').forEach((b,i)=>b.classList.toggle('on',index===i))
+ $('aside').scrollTop=0
+}
+all('.tabs button').forEach((b,i)=>b.onclick=()=>panel(i))
+$('#close').onclick=()=>panel(-1)
+$('#mix').onclick=()=>panel(isOn('#mix')?-1:0)
+$('#practice').onclick=()=>panel(isOn('#practice')?-1:3)
+$('#instrument').onclick=()=>{panel(0);$('#profile').focus()}
+$('#profile').onchange=e=>{
+ $('#instrument span').textContent=e.target.value
+ $('.amp').hidden=e.target.selectedIndex===3
+}
+$('#tune').onclick=()=>panel(1)
+if(innerWidth<=1080)panel(-1)
+const isOn=id=>$(id).classList.contains('on')
+all('.switch,[data-toggle]').forEach(b=>{
+ b.setAttribute('aria-label',b.title||b.parentElement.innerText)
+ b.setAttribute('aria-pressed',b.classList.contains('on'))
+ b.onclick=()=>{
+  b.setAttribute('aria-pressed',b.classList.toggle('on'))
+  if(b.id==='click')$('#metro').classList.toggle('on',isOn('#click'))
+  if(['rhythm','sections'].includes(b.id))draw()
+ }
+})
+$('#metro').onclick=()=>$('#click').click()
+all('.choices button').forEach(b=>b.onclick=()=>{choose(b);if(b.closest('#density'))draw()})
+all('[data-level]').forEach(box=>{
+ const [name,value,min,max,unit]=box.dataset.level.split(',')
+ box.innerHTML='<label class="level"><span class="between">'+name+'<output></output></span><input type="range" min="'+min+'" max="'+max+'" value="'+value+'"></label>'
+ const r=box.querySelector('input')
+ r.oninput=()=>box.querySelector('output').textContent=r.value+unit
+ r.oninput()
+})
+;['Перегруз','Тембр','Уровень'].forEach((name,i)=>{
+ $('.knobs').insertAdjacentHTML('beforeend','<label><span class="dial"><input type="range" max="10" value="'+[8,6,7][i]+'"></span>'+name+'</label>')
+})
+function fill(r){
+ const f=(r.value-r.min)/((+r.max||100)-r.min)
+ r.style.setProperty('--fill',100*f+'%')
+ if(r.closest('.dial')){
+  r.parentElement.style.setProperty('--deg',280*f+'deg')
+  r.title=r.value+' / 10'
+ }
+}
+all('input').forEach(r=>{fill(r);r.addEventListener('input',()=>fill(r))})
+const rate=$('#rate'),seek=$('#seek'),vol=$('#volume'),paper=$('#paper'),sheet=$('#sheet')
+for(let n=25;n<=150;n+=25){
+ const tick=document.createElement('button')
+ tick.textContent=n
+ tick.style.left=(n-25)*.8+'%'
+ tick.title='Скорость '+n+'%'
+ tick.onclick=()=>speed(n)
+ $('.ticks').append(tick)
+}
+function speed(n){
+ rate.value=n;fill(rate)
+ $('#percent').value=Math.round(+rate.value)
+ $('#bpm').value=Math.round(1.7*rate.value)
+ all('.ticks button').forEach(t=>t.setAttribute('aria-pressed',t.textContent===rate.value))
+}
+all('.speed input[type=number]').forEach(field=>{
+ field.onfocus=()=>field.select()
+ field.onchange=()=>speed(field.value===''?rate.value:field.value/(field.id==='bpm'?1.7:1))
+ field.onblur=()=>{if(!field.value)speed(rate.value)}
+ field.onkeydown=e=>{
+  e.stopPropagation()
+  if(e.key==='Escape')speed(rate.value)
+  if(e.key==='Escape'||e.key==='Enter')field.blur()
+ }
+})
+rate.oninput=()=>speed(Math.round(+rate.value))
+rate.onkeydown=e=>{
+ if(['ArrowLeft','ArrowDown','ArrowRight','ArrowUp'].includes(e.key)){
+  e.preventDefault()
+  speed(Math.round(+rate.value)+(['ArrowLeft','ArrowDown'].includes(e.key)?-1:1))
+ }
+}
+rate.ondblclick=()=>speed(100)
+speed(rate.value)
+let previous=72
+vol.oninput=()=>$('#mute').innerHTML=icon(+vol.value?'volume':'silent',21)
+$('#mute').onclick=()=>{if(+vol.value){previous=vol.value;vol.value=0}else vol.value=previous;fill(vol);vol.oninput()}
+vol.oninput()
+let zoom=100,from=4,to=8,cols,rowHeight,barWidth,scale,tuning,playing=false,reps=0,last,drag,beats=0
+const pad=27,barSeconds=240/170
+const sections=['Вступление','Основной рифф','Куплет','Переход','Припев','Проигрыш','Припев','Финал']
+const svgText=(x,y,text,size=12,color='#919aa5',weight=500,extra='')=>'<text x="'+x+'" y="'+y+'" font-size="'+size+'" fill="'+color+'" font-weight="'+weight+'" '+extra+'>'+text+'</text>'
+const line=(x,y,w,h,color='#535960',width=1)=>'<path d="M'+x+' '+y+'l'+w+' '+h+'" stroke="'+color+'" stroke-width="'+width+'"/>'
+function draw(){
+ const width=paper.clientWidth
+ if(!width)return
+ scale=zoom/100
+ cols=Math.max(1,Math.floor((width-pad)/(215*scale)))
+ barWidth=(width-pad)/cols
+ rowHeight=Math.round(([136,162,192][all('#density button').indexOf($('#density .on'))]-(isOn('#rhythm')?0:22))*scale)
+ const height=Math.ceil(64/cols)*rowHeight
+ let html='<svg width="100%" height="'+height+'">'
+ for(let i=0;i<64;i++){
+  const col=i%cols,x=pad+col*barWidth,y=Math.floor(i/cols)*rowHeight,w=barWidth/scale
+  const active=isOn('#loop')&&i>=from&&i<to
+  const c=active?'#65edb6':'#919aa5'
+  html+='<g transform="translate('+x+' '+y+') scale('+scale+')">'
+  if(active){
+   html+='<rect y="31" width="'+w+'" height="88" fill="#192d28"/>'
+   if(i===from||i===to-1){
+    for(const start of [true,false]){
+     if(start?i!==from:i!==to-1)continue
+     const edge=start?0:w
+     html+=line(edge,26,0,93,c,1.5)+'<rect x="'+(edge-8)+'" y="12" rx="4" width="16" height="17" fill="'+c+'"/>'+svgText(edge,25,start?'A':'B',11,'#12211b',700,'text-anchor="middle"')
+    }
+   }
+  }
+  const offset=isOn('#loop')&&(i===from||i===to&&col)?14:5
+  html+=svgText(offset,25,i+1,12,c,600)
+  if(i%8===0&&isOn('#sections')&&w>135)html+=svgText(offset+22,25,sections[i/8],13,'#d7dce2',600)
+  for(let s=0;s<6;s++){
+   html+=line(0,40+s*14,w,0,active?'#45665b':'#4c5158')
+   if(!col)html+=svgText(-22,44+s*14,tuning[5-s],11)
+  }
+  html+=line(0,40,0,70,'#878e94')
+  if(col===cols-1||i===63)html+=line(w-1,40,0,70,'#878e94')
+  const count=[6,5,7,4,8,6,8,5][i%8],step=w/count
+  const mute=i%3!==1&&i%8!==0
+  if(mute&&w>120)html+=svgText(36,25,'P.M.',10)+'<path d="M62 21h'+(w*.37)+'v5" stroke="#919aa5" stroke-dasharray="4 3" fill="none"/>'
+  for(let k=0;k<count;k++){
+   const u=step*(k+.5),chord=k===0||count===4
+   const string=chord||mute&&k<3?5:5-((k+i)%3)
+   const fret=mute&&k<3?0:[2,5,7,5,4,7,9,7][(k+3*i)%8]
+   const number=(s,f)=>svgText(u,44+s*14,f,14,'#f1f3f5',600,'text-anchor="middle" paint-order="stroke" stroke="'+(active?'#192d28':'#111316')+'" stroke-width="5"')
+   html+=number(string,fret)
+   if(chord)html+=number(4,fret)+number(3,fret+2)
+   if(isOn('#rhythm')){
+    html+=line(u,119,0,13,'#959ba3')
+    if(k%2===0&&k<count-1&&count>4)html+=line(u,131,step,0,'#959ba3',2.4)
+   }
+  }
+  html+='</g>'
+ }
+ paper.innerHTML=html+'</svg><div id="cursor"></div>'
+ position(false)
+}
+function tune(){
+ tuning=['D A D G B E','E A D G B E','C G C F A D','D G C F A D'][$('#strings').selectedIndex].split(' ')
+ $('#tune').textContent=$('#strings').value
+ $('#pegs').innerHTML=tuning.map((s,i)=>'<div class="setting between"><small>Струна '+(6-i)+'</small>'+lineSvg(i)+'<b>'+s+'</b></div>').join('')
+ draw()
+}
+function lineSvg(i){return '<svg width="52%" height="6">'+line(0,3,200,0,'#858d93',3-i*.45)+'</svg>'}
+for(let n=1;n<=12;n++)$('#capo').add(new Option(n+' лад'))
+$('#strings').onchange=tune
+tune()
+new ResizeObserver(draw).observe(paper)
+function resize(n){zoom=Math.max(70,Math.min(150,zoom+n));$('#zoom').textContent=zoom+'%';draw();position(true)}
+$('#minus').onclick=()=>resize(-10)
+$('#plus').onclick=()=>resize(10)
+function clock(bar){
+ const s=Math.floor(bar*barSeconds)
+ return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')
+}
+function position(scroll=true){
+ const p=Math.min(63.999,+seek.value),y=Math.floor(p/cols)*rowHeight
+ const cursor=$('#cursor')
+ cursor.style.cssText='left:'+(pad+(p%cols)*barWidth)+'px;top:'+(y+31*scale)+'px;height:'+88*scale+'px'
+ $('#time').innerHTML=clock(seek.value)+'<small>/ '+clock(64)+'</small>'
+ fill(seek)
+ if(scroll&&isOn('#follow')&&(y<sheet.scrollTop||y+rowHeight>sheet.scrollTop+sheet.clientHeight))sheet.scrollTop=Math.max(0,y-rowHeight)
+}
+function go(p){seek.value=p;position()}
+function loop(enabled){
+ $('#loop').classList.toggle('on',enabled)
+ $('#loop span').textContent=enabled?(from+1)+' – '+to:'Петля'
+ reps=0;draw()
+}
+$('#loop').onclick=()=>{loop(!isOn('#loop'));if(isOn('#loop'))go(from)}
+function jump(p){
+ if(isOn('#loop')&&(p<from||p>=to))loop(false)
+ go(p)
+}
+seek.oninput=()=>jump(+seek.value)
+$('#prev').onclick=()=>jump(Math.floor(+seek.value)-1)
+$('#next').onclick=()=>jump(Math.floor(+seek.value)+1)
+function at(e){
+ const r=paper.getBoundingClientRect()
+ return Math.max(0,Math.min(63.999,Math.floor((e.clientY-r.top)/rowHeight)*cols+Math.max(0,Math.min(cols-.001,(e.clientX-r.left-pad)/barWidth))))
+}
+paper.onpointerdown=e=>{
+ if(e.button)return
+ paper.setPointerCapture(e.pointerId)
+ drag={start:Math.floor(at(e)),x:e.clientX,select:false}
+}
+paper.onpointermove=e=>{
+ if(!drag)return
+ const end=Math.floor(at(e))
+ if(end!==drag.start||Math.abs(e.clientX-drag.x)>8){
+  drag.select=true
+  const a=Math.min(drag.start,end),b=Math.max(drag.start,end)+1
+  if(a!==from||b!==to||!isOn('#loop')){from=a;to=b;loop(true)}
+ }
+}
+paper.onpointerup=e=>{if(drag)jump(drag.select?from:at(e));drag=null}
+paper.onpointercancel=()=>drag=null
+function state(run){
+ playing=run
+ $('#play').innerHTML=icon(run?'pause':'play',24)
+ cancelAnimationFrame(state.frame)
+ if(!run){beats=0;return}
+ if(+seek.value>=64)go(0)
+ beats=4*all('#count button').indexOf($('#count .on'))
+ last=performance.now()
+ state.frame=requestAnimationFrame(tick)
+}
+function tick(now){
+ const delta=(now-last)/1000*rate.value/100/barSeconds
+ last=now
+ if(beats>0){
+  beats-=delta*4
+  $('#play').textContent=Math.ceil(beats)||'▶'
+  if(beats<=0)$('#play').innerHTML=icon('pause',24)
+ }else if(!drag&&!seek.matches(':active')){
+  let p=+seek.value+delta
+  if(isOn('#loop')&&p>=to){
+   p=from+(p-to)%(to-from)
+   if(isOn('#faster')&&++reps%3===0){
+    const [step,goal]=all('#study input')
+    if(rate.value*1.7<goal.value)speed(Math.min(+goal.value,rate.value*1.7+Number(step.value))/1.7)
+   }
+  }
+  go(p)
+  if(p>=64)return state(false)
+ }
+ state.frame=requestAnimationFrame(tick)
+}
+state(false)
+$('#play').onclick=()=>state(!playing)
+document.onkeydown=e=>{
+ if($('#prefs').open||e.target.matches('select'))return
+ if(e.key==='Escape')panel(-1)
+ if(e.key===' '&&!e.repeat&&!e.target.matches('button:focus-visible')){e.preventDefault();state(!playing)}
+ if(!e.target.matches('input')){
+  if(e.key==='ArrowLeft')$('#prev').click()
+  if(e.key==='ArrowRight')$('#next').click()
+ }
+}
+if(location.hash==='#settings')$('#settings').click()
+</script>
+</body></html>

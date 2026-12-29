@@ -15,9 +15,14 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 10.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
       - run: dotnet workload install maui-android
       - run: dotnet build VoidGuitar.slnx
       - run: dotnet test VoidGuitar.slnx --no-build -m:1
+      - name: Run Web Player JS tests
+        run: node --test tests/player-amp.test.mjs tests/player-sound.test.mjs tests/player-picking.test.mjs tests/player-desktop.test.mjs
   apple:
     runs-on: macos-26
     env:

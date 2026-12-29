@@ -1,0 +1,35 @@
+@using Microsoft.AspNetCore.Components
+@using Microsoft.AspNetCore.Components.Web
+@using VoidGuitar.Web.Components
+@inject ElectricBank Bank
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <base href="/" />
+    <title>VoidGuitar Player</title>
+    @if (Bank.FileName.Length > 0)
+    {
+        <meta name="vg-electric-bank" content="@Bank.Url" />
+    }
+    @if (Bank.GeneralFileName.Length > 0)
+    {
+        <meta name="vg-general-bank" content="@Bank.GeneralUrl" />
+    }
+    @if (Bank.GuitarsFileName.Length > 0)
+    {
+        <meta name="vg-guitars-bank" content="@Bank.GuitarsUrl" />
+    }
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="_content/VoidGuitar.UI/css/voidguitar.css" />
+    <link rel="stylesheet" href="VoidGuitar.Web.styles.css" />
+    <link rel="stylesheet" href="_content/VoidGuitar.UI/js/player-desktop.css" />
+    <link rel="stylesheet" href="_content/VoidGuitar.UI/css/library-desktop.css" />
+</head>
+<body>
+    <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script src="_framework/blazor.web.js"></script>
+</body>
+</html>

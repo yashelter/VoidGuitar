@@ -1,0 +1,9 @@
+@inherits LayoutComponentBase
+
+<div class="vg-shell vg-web-shell" data-theme="system">
+    <main class="vg-web-main">
+        <CascadingValue Name="IsDesktopWeb" Value="true" IsFixed="true">
+            @Body
+        </CascadingValue>
+    </main>
+</div>

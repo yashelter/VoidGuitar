@@ -681,10 +681,13 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
         }, timeout: TimeSpan.FromSeconds(5));
     }
 
-    [Fact]
-    public async Task SongsPage_SongsterrTab_SearchAndImportSavesOfflineGpSong()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SongsPage_SongsterrTab_SearchAndImportSavesOfflineGpSongAsync(bool desktop)
     {
-        var dbPath = Path.Combine(Path.GetTempPath(), $"voidguitar-ui-songsterr-{Guid.NewGuid():N}.db");
+        string directory = Directory.CreateTempSubdirectory("vg-import-").FullName;
+        string dbPath = Path.Combine(directory, "test.db");
         try
         {
             await using var ctx = new BunitContext();
@@ -701,6 +704,14 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
             }));
             ctx.Services.AddSingleton<IAudioOutputService, StubAudioOutputService>();
             ctx.Services.AddSingleton<ISongsterrImportService, StubSongsterrImportService>();
+            ctx.Services.AddSingleton(new LocalTablatureStore(directory));
+            if (desktop)
+            {
+                ctx.JSInterop.SetupModule("./_content/VoidGuitar.UI/js/library-previews.js")
+                    .Setup<Dictionary<string, DesktopPlayerPreview>>("readPreviews", _ => true)
+                    .SetResult(new());
+                ctx.JSInterop.SetupModule("./_content/VoidGuitar.UI/js/player-desktop.js").Mode = JSRuntimeMode.Loose;
+            }
 
             await using (var scope = ctx.Services.CreateAsyncScope())
             {
@@ -708,7 +719,8 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
                 await initializer.EnsureInitializedAsync();
             }
 
-            var cut = ctx.Render<SongsPage>();
+            IRenderedComponent<SongsPage> cut = ctx.Render<SongsPage>(parameters =>
+                parameters.AddCascadingValue("IsDesktopWeb", desktop));
 
             cut.WaitForAssertion(() =>
             {
@@ -719,7 +731,7 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
                 .First(b => b.TextContent.Contains("Songsterr", StringComparison.Ordinal));
             await songsterrTabBtn.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
-            var searchInput = cut.Find("input[placeholder*='songsterr.com']");
+            var searchInput = cut.Find(desktop ? ".vs-search input" : "input[placeholder*='songsterr.com']");
             searchInput.Input("Test Songsterr Riff");
 
             var searchBtn = cut.FindAll("button")
@@ -732,15 +744,16 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
                 Assert.Contains("Test Artist", cut.Markup, StringComparison.Ordinal);
             }, timeout: TimeSpan.FromSeconds(5));
 
-            await cut.Find("button.vg-song-card-select").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+            await cut.Find(desktop ? "button.vs-result" : "button.vg-song-card-select").ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
+            string importLabel = desktop ? "В библиотеку" : "Импортировать офлайн (.gp)";
             cut.WaitForAssertion(() =>
             {
-                Assert.Contains("Импортировать офлайн (.gp)", cut.Markup, StringComparison.Ordinal);
+                Assert.Contains(importLabel, cut.Markup, StringComparison.Ordinal);
             }, timeout: TimeSpan.FromSeconds(5));
 
             var importBtn = cut.FindAll("button")
-                .First(b => b.TextContent.Contains("Импортировать офлайн (.gp)", StringComparison.Ordinal));
+                .First(b => b.TextContent.Contains(importLabel, StringComparison.Ordinal));
             await importBtn.ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
 
             cut.WaitForAssertion(() =>
@@ -755,20 +768,23 @@ public sealed class InteractiveFlowsTests : IAsyncLifetime
             var songFile = Assert.Single(imported.Files);
             Assert.Equal(".gp", songFile.FileExtension);
             Assert.True(songFile.FileSizeBytes > 0);
+            Assert.True(File.Exists(songFile.StoragePath));
+            if (desktop)
+            {
+                await cut.FindAll("button[role='tab']").First(b => b.TextContent.Contains("Songsterr", StringComparison.Ordinal))
+                    .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+                await cut.FindAll("button").First(b => b.TextContent.Contains(importLabel, StringComparison.Ordinal))
+                    .ClickAsync(new Microsoft.AspNetCore.Components.Web.MouseEventArgs());
+                Song reloaded = Assert.Single(await songRepo.GetSongsAsync(StorageDefaults.DefaultLocalUserId));
+                Assert.Equal(2, reloaded.Files.Count);
+                Assert.Contains(reloaded.Files, file => file.Id == songFile.Id);
+                Assert.All(reloaded.Files, file => Assert.True(File.Exists(file.StoragePath)));
+            }
         }
         finally
         {
             SqliteConnection.ClearAllPools();
-            if (File.Exists(dbPath))
-            {
-                try
-                {
-                    File.Delete(dbPath);
-                }
-                catch (IOException)
-                {
-                }
-            }
+            Directory.Delete(directory, recursive: true);
         }
     }
 

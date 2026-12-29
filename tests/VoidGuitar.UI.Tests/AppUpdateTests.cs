@@ -86,6 +86,54 @@ public sealed class AppUpdateTests
         Assert.Equal("v1.1.0", controller.AvailableUpdate?.Tag);
     }
 
+    [Fact]
+    public async Task VersionJsonManifest_SkipsReleasesApiWhenUpToDateAndResolvesWindowsInstallerWhenNewerAsync()
+    {
+        int releaseApiCalls = 0;
+        var manifestUri = new Uri("https://raw.githubusercontent.com/owner/guitar/main/version.json");
+        string manifestJson = """{"version":"1.2.0","tag":"v1.2.0","repository":"owner/guitar"}""";
+        string tagReleaseJson = """
+            {"tag_name":"v1.2.0","draft":false,"prerelease":false,"assets":[{
+              "name":"VoidGuitar-v1.2.0-windows-setup.exe","size":4096,
+              "browser_download_url":"https://github.com/owner/guitar/releases/download/v1.2.0/VoidGuitar-v1.2.0-windows-setup.exe"
+            }]}
+            """;
+
+        using var httpClient = new HttpClient(new DelegateHandler(req =>
+        {
+            if (req.RequestUri == manifestUri)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
+            }
+
+            releaseApiCalls++;
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(tagReleaseJson) };
+        }));
+
+        // Same version (1.2.0 == 1.2.0): must return null without touching api.github.com
+        var upToDateClient = new GitHubReleaseClient(
+            httpClient,
+            new AppUpdateOptions("owner/guitar", "1.2.0", GitHubReleaseClient.WINDOWS_ASSET_SUFFIX, manifestUri));
+        Assert.Null(await upToDateClient.CheckAsync(CancellationToken.None));
+        Assert.Equal(0, releaseApiCalls);
+
+        // Older local version (1.0.0 < 1.2.0): fetches tag release and returns Windows setup asset
+        var outdatedClient = new GitHubReleaseClient(
+            httpClient,
+            new AppUpdateOptions("owner/guitar", "1.0.0", GitHubReleaseClient.WINDOWS_ASSET_SUFFIX, manifestUri));
+        AvailableAppUpdate? update = await outdatedClient.CheckAsync(CancellationToken.None);
+        Assert.NotNull(update);
+        Assert.Equal("v1.2.0", update!.Tag);
+        Assert.Equal("VoidGuitar-v1.2.0-windows-setup.exe", update.AssetName);
+        Assert.Equal(1, releaseApiCalls);
+    }
+
+    private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>
+            Task.FromResult(responder(request));
+    }
+
     private sealed class TestInstaller : IAppUpdateInstaller
     {
         public string DownloadDirectory { get; } = Path.Combine(Path.GetTempPath(), $"voidguitar-install-{Guid.NewGuid():N}");

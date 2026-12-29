@@ -484,6 +484,7 @@ public sealed class SongsterrApiClient : IDisposable
             Slide = slide,
             Ghost = GetBool(nEl, "ghost"),
             Dead = GetBool(nEl, "dead"),
+            PalmMute = GetBool(nEl, "palmMute"),
             Staccato = GetBool(nEl, "staccato"),
             Accentuated = accentuated,
             Harmonic = harmonic,
@@ -650,6 +651,7 @@ public sealed class SongsterrNoteData
     public string? Slide { get; init; }
     public bool Ghost { get; init; }
     public bool Dead { get; init; }
+    public bool PalmMute { get; init; }
     public bool Staccato { get; init; }
     public int Accentuated { get; init; }
     public string? Harmonic { get; init; }

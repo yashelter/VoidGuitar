@@ -16,7 +16,7 @@
         <div class="vg-at-badges">
             @if (_loadedScore is not null)
             {
-                <span class="vg-badge vg-mono">@_loadedScore.Tempo BPM</span>
+                <span class="vg-badge vg-mono">@CurrentBpm уд/мин</span>
                 <span class="vg-badge vg-mono">Такт @(_currentBarIndex + 1) / @_loadedScore.BarCount</span>
             }
             <span class="vg-badge @(_isPlayerReady ? "is-success" : null)">
@@ -221,6 +221,9 @@
     private int _loopStartBar = 1;
     private int _loopEndBar = 4;
     private double _speed = 1.0;
+    private double? _tempo;
+    public double OriginalBpm => _tempo ?? _loadedScore?.Tempo ?? 0;
+    public int CurrentBpm => (int)Math.Round(OriginalBpm * _speed);
     private string _staveProfile = "ScoreTab";
     private int _currentMs;
     private int _endMs;
@@ -247,7 +250,7 @@
 
     protected override void OnInitialized()
     {
-        _speed = Math.Clamp(InitialSpeed, 0.25, 1.5);
+        _speed = Math.Round(Math.Clamp(InitialSpeed, 0.25, 1.5), 2);
         _staveProfile = string.IsNullOrWhiteSpace(StaveProfile) ? "ScoreTab" : StaveProfile;
         _metronomeController = Services.GetService<MetronomeUiController>();
         if (_metronomeController is not null)
@@ -586,6 +589,7 @@
     public void HandleScoreLoaded(AlphaTabJsScoreDto score)
     {
         _loadedScore = score;
+        _tempo = score.Tempo;
         _loopStartBar = 1;
         _loopEndBar = Math.Max(1, score.BarCount);
         _loopEnabled = false;
@@ -652,8 +656,9 @@
         }
     }
 
-    public void HandlePositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex)
+    public void HandlePositionChanged(int currentMs, int endMs, int currentTick, int endTick, int currentBarIndex, double tempo)
     {
+        _tempo = tempo;
         _currentMs = currentMs;
         _endMs = endMs;
         _currentBarIndex = currentBarIndex;

@@ -1,6 +1,8 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using AlphaTab.Core.EcmaScript;
+using AlphaTab.Importer;
 using VoidGuitar.Core.Tablature;
 using VoidGuitar.UI.Tablature;
 
@@ -96,7 +98,7 @@ public sealed class SongsterrMapperTests
                       "letRing": true,
                       "brushStroke": "down",
                       "notes": [
-                        { "fret": 0, "string": 4, "hp": true },
+                        { "fret": 0, "string": 4, "hp": true, "palmMute": true },
                         { "fret": 2, "string": 3, "accentuated": 1 },
                         { "fret": 1, "string": 1, "harmonic": "natural", "harmonicFret": 12 }
                       ]
@@ -105,6 +107,7 @@ public sealed class SongsterrMapperTests
                       "type": 8,
                       "duration": [1, 8],
                       "tuplet": 3,
+                      "palmMute": true,
                       "notes": [
                         { "fret": 2, "string": 4, "tie": true, "slide": "legato" }
                       ]
@@ -160,6 +163,8 @@ public sealed class SongsterrMapperTests
 
         const string bassJson = """
         {
+          "volume": 1,
+          "balance": 0,
           "name": "Electric Bass",
           "instrumentId": 33,
           "instrument": "Electric Bass (finger)",
@@ -217,9 +222,17 @@ public sealed class SongsterrMapperTests
             (meta.Tracks[1], bassData)
         ]);
 
+        Assert.Equal(14, score.Tracks[0].PlaybackInfo.Volume);
+        Assert.Equal(8, score.Tracks[0].PlaybackInfo.Balance);
+        Assert.Equal(15, score.Tracks[1].PlaybackInfo.Volume);
+        Assert.True(guitarData.Measures[0].Voices[0].Beats[0].Notes[0].PalmMute);
+        Assert.True(score.Tracks[0].Staves[0].Bars[0].Voices[0].Beats[1].Notes[0].IsPalmMute);
+        Assert.Equal(8, score.Tracks[1].PlaybackInfo.Balance);
         var gpBytes = mapper.ExportToGpBytes(score);
 
         Assert.NotEmpty(gpBytes);
+        AlphaTab.Model.Score imported = ScoreLoader.LoadScoreFromBytes(new Uint8Array(gpBytes), new AlphaTab.Settings());
+        Assert.True(imported.Tracks[0].Staves[0].Bars[0].Voices[0].Beats[0].Notes.Any(note => note.IsPalmMute));
 
         var parser = new AlphaTabParserService();
         var parsed = await parser.ParseAsync(gpBytes, "test.gp");

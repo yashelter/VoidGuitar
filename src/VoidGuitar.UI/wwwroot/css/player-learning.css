@@ -1,0 +1,109 @@
+.void-player-learning {
+    display: grid;
+    gap: .75rem;
+    margin-block: .25rem;
+    min-width: 0;
+    grid-template-columns: minmax(0,1fr);
+}
+.void-player-learning details {
+    min-width: 0;
+    border: 1px solid #8191a766;
+    border-radius: .5rem;
+    padding: .65rem;
+}
+.void-player-learning summary {
+    cursor: pointer;
+    font-weight: 600;
+}
+.learning-board-scroll {
+    overflow-x: auto;
+    margin-top: .75rem;
+}
+.learning-fretboard {
+    display: grid;
+    grid-template-columns: 3.5rem repeat(var(--learning-frets), minmax(2rem, 1fr));
+    min-width: max-content;
+    align-items: center;
+}
+.learning-string-name {
+    font-size: .85rem;
+    padding-inline: .25rem;
+}
+.learning-fret {
+    position: relative;
+    min-height: 1.65rem;
+    text-align: center;
+    border-right: 1px solid #8888;
+    background: linear-gradient(transparent 48%, #888 48%, #888 53%, transparent 53%);
+}
+.learning-fret-active {
+    background: #186c65;
+    color: white;
+    border-radius: 1rem;
+    font-weight: 700;
+}
+.learning-fret-suggested {
+    outline: 2px dashed #e6b849;
+    outline-offset: -2px;
+}
+.learning-controls, .learning-edit, .learning-route li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: .5rem;
+    margin-top: .65rem;
+}
+.void-player-learning label {
+    display: grid;
+    gap: .2rem;
+}
+.void-player-learning button, .void-player-learning select, .void-player-learning input {
+    min-height: 2.5rem;
+    font: inherit;
+    border: 1px solid #888;
+    border-radius: .35rem;
+    padding: .35rem .65rem;
+}
+.void-player-learning button {
+    cursor: pointer;
+}
+.void-player-learning button:disabled {
+    cursor: default;
+    opacity: .6;
+}
+.learning-route {
+    padding-left: 0;
+    counter-reset: step;
+}
+.learning-route li {
+    align-items:center;
+    border-top:1px solid #8291a633;
+    padding-top:.65rem;
+    counter-increment: step;
+}
+.learning-route li > button:first-child {
+    width:100%;
+    text-align:left;
+    font-weight:600;
+}
+.learning-route li > button:first-child::before {
+    content: counter(step) ". ";
+}
+.learning-route li.is-next > button:first-child {
+    background:#11665a;
+    color:white;
+}
+.learning-next {
+    font-weight:600;
+}
+.void-player-learning :is(select,input) {
+    max-width:100%;
+    min-width:0;
+}
+.void-player-learning label {
+    max-width:100%;
+    min-width:0;
+}
+.learning-status {
+    min-height: 1.5em;
+}

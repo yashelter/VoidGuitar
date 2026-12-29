@@ -1,0 +1,71 @@
+.player-sound {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
+    gap: .75rem;
+    align-items: end;
+}
+
+.player-sound label {
+    display: flex;
+    flex-direction: column;
+    gap: .3rem;
+    min-width: 0;
+}
+
+.player-sound input,
+.player-sound select,
+.player-sound button {
+    min-width: 0;
+    min-height: 2.5rem;
+    max-width: 100%;
+}
+
+.player-sound [role="status"] {
+    align-self: center;
+}
+
+.vg-desktop .player-sound {
+    grid-template-columns:minmax(0,1fr);
+    align-content:start;
+    gap:14px;
+}
+.vg-desktop .player-sound label { font-size:13px; color:#bdc4cb; gap:6px }
+.vg-desktop .player-sound label > :is(input,select) { color:#f2f4f6; min-height:36px }
+.vg-desktop .player-sound label:has(input[type=checkbox]) {
+    flex-direction:row; align-items:center; justify-content:space-between;
+}
+.vg-desktop .player-sound input[type=checkbox] {
+    appearance:none; padding:0; margin:0; width:38px; min-height:22px; border-radius:20px;
+    background:radial-gradient(circle at 10px 50%,white 7px,transparent 8px) #494e55;
+}
+.vg-desktop .player-sound input[type=checkbox]:checked {
+    background:radial-gradient(circle at 26px 50%,#10241d 7px,transparent 8px) #65edb6;
+}
+.vg-desktop .player-sound input[type=range] { width:100%; min-height:20px }
+.player-sound output { float:right; color:#65edb6 }
+.vp-amp {
+    padding:9px; border:3px solid #0a0c0d; border-radius:11px 11px 0 0; text-align:center;
+    background:radial-gradient(#000 1px,transparent 1.6px) 0 0/4px 4px,linear-gradient(90deg,#222,#4a4b49,#242525);
+    box-shadow:inset 0 0 12px #000; color:#ece9d9; font:italic 700 24px Georgia; text-shadow:1px 2px 1px black;
+}
+.vp-dials {
+    display:flex; background:linear-gradient(115deg,#353a3e,#151719); border:3px solid #0a0c0d;
+    border-top:0; border-radius:0 0 11px 11px; padding:12px 0 8px;
+}
+.vg-desktop .vp-dials label { flex:1; align-items:center; font-size:12px; flex-direction:column-reverse }
+.vp-dials output { float:none; display:block; text-align:center; font-size:11px }
+.vp-dials label > span:last-child {
+    display:grid; place-items:center; position:relative; border-radius:50%; width:50px; height:50px;
+    background:conic-gradient(from 220deg,#65edb6 var(--angle),#65696a var(--angle) 280deg,transparent 280deg);
+}
+.vp-dials label > span:last-child::before {
+    content:""; width:42px; height:42px; border:2px solid #161819; border-radius:50%;
+    background:repeating-conic-gradient(#292929 0deg 4deg,#111 4deg 8deg); box-shadow:0 4px 4px #0007;
+}
+.vp-dials label > span:last-child::after {
+    content:""; position:absolute; border-radius:50%; width:34px; height:34px;
+    background:linear-gradient(white,white) top center/2px 9px no-repeat,conic-gradient(#515456,#242728,#525558,#161819,#515456);
+    transform:rotate(calc(var(--angle) - 140deg));
+}
+.vg-desktop .vp-dials input[type=range] { position:absolute; inset:0; opacity:0; height:100%; cursor:ew-resize; z-index:1 }
+.vp-dials label:focus-within span:last-child { outline:1px solid white; outline-offset:3px }

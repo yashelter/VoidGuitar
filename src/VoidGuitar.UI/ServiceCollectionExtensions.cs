@@ -30,6 +30,8 @@ public static class ServiceCollectionExtensions
         services.AddScoped<ShellOverlayState>();
         services.AddScoped<ThemeJsInterop>();
         services.AddSingleton<ITablatureParserService, AlphaTabParserService>();
+        services.TryAddSingleton(new LocalTablatureStore(Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "VoidGuitar")));
         services.TryAddSingleton(new SongsterrEndpoints());
         services.AddSingleton(provider => new SongsterrApiClient(endpoints: provider.GetRequiredService<SongsterrEndpoints>()));
         services.AddSingleton<SongsterrToAlphaTabScoreMapper>();

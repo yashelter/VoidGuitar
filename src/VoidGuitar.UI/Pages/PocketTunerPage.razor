@@ -4,6 +4,7 @@
 @using VoidGuitar.Audio
 @using VoidGuitar.Core.Music
 @using VoidGuitar.UI.Audio
+@using VoidGuitar.UI.Components
 @implements IAsyncDisposable
 
 <div class="gt-tuner" @onclick="CloseMenus">
@@ -360,6 +361,9 @@
             {
                 <div class="gt-error">@Controller.LastError</div>
             }
+            <div class="gt-settings-updates">
+                <AppUpdates Compact="false" />
+            </div>
         </div>
     }
 </div>
