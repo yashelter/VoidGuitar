@@ -128,6 +128,77 @@ public sealed class AppUpdateTests
         Assert.Equal(1, releaseApiCalls);
     }
 
+    [Fact]
+    public async Task VersionJsonManifest_TracksWindowsAndAndroidChannelsIndependentlyAsync()
+    {
+        int releaseApiCalls = 0;
+        var manifestUri = new Uri("https://raw.githubusercontent.com/owner/guitar/main/version.json");
+        string manifestJson = """
+            {
+              "repository": "owner/guitar",
+              "windows": { "version": "1.6.1", "tag": "v1.6.1" },
+              "android": { "version": "1.6.2", "tag": "v1.6.2" }
+            }
+            """;
+
+        using var httpClient = new HttpClient(new DelegateHandler(req =>
+        {
+            if (req.RequestUri == manifestUri)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(manifestJson) };
+            }
+
+            releaseApiCalls++;
+            if (req.RequestUri?.AbsolutePath.EndsWith("/tags/v1.6.1", StringComparison.Ordinal) == true)
+            {
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {"tag_name":"v1.6.1","draft":false,"prerelease":false,"assets":[{
+                          "name":"VoidGuitar-v1.6.1-windows-setup.exe","size":4096,
+                          "browser_download_url":"https://github.com/owner/guitar/releases/download/v1.6.1/VoidGuitar-v1.6.1-windows-setup.exe"
+                        }]}
+                        """)
+                };
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {"tag_name":"v1.6.2","draft":false,"prerelease":false,"assets":[{
+                      "name":"VoidGuitar-v1.6.2-android.apk","size":2048,
+                      "browser_download_url":"https://github.com/owner/guitar/releases/download/v1.6.2/VoidGuitar-v1.6.2-android.apk"
+                    }]}
+                    """)
+            };
+        }));
+
+        // Windows already on 1.6.1 must NOT call GitHub Releases API even though Android is 1.6.2
+        var winUpToDate = new GitHubReleaseClient(
+            httpClient,
+            new AppUpdateOptions("owner/guitar", "1.6.1", GitHubReleaseClient.WINDOWS_ASSET_SUFFIX, manifestUri));
+        Assert.Null(await winUpToDate.CheckAsync(CancellationToken.None));
+        Assert.Equal(0, releaseApiCalls);
+
+        // Windows on 1.6.0 updates to v1.6.1 (skipping Android-only v1.6.2!)
+        var winOutdated = new GitHubReleaseClient(
+            httpClient,
+            new AppUpdateOptions("owner/guitar", "1.6.0", GitHubReleaseClient.WINDOWS_ASSET_SUFFIX, manifestUri));
+        AvailableAppUpdate? winUpdate = await winOutdated.CheckAsync(CancellationToken.None);
+        Assert.NotNull(winUpdate);
+        Assert.Equal("v1.6.1", winUpdate!.Tag);
+        Assert.Equal("VoidGuitar-v1.6.1-windows-setup.exe", winUpdate.AssetName);
+
+        // Android on 1.6.1 updates to v1.6.2
+        var androidOutdated = new GitHubReleaseClient(
+            httpClient,
+            new AppUpdateOptions("owner/guitar", "1.6.1", GitHubReleaseClient.ANDROID_ASSET_SUFFIX, manifestUri));
+        AvailableAppUpdate? androidUpdate = await androidOutdated.CheckAsync(CancellationToken.None);
+        Assert.NotNull(androidUpdate);
+        Assert.Equal("v1.6.2", androidUpdate!.Tag);
+        Assert.Equal("VoidGuitar-v1.6.2-android.apk", androidUpdate.AssetName);
+    }
+
     private sealed class DelegateHandler(Func<HttpRequestMessage, HttpResponseMessage> responder) : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) =>

@@ -21,7 +21,11 @@ if ([string]::IsNullOrWhiteSpace($Version)) {
     $versionFile = Join-Path $repoRoot "version.json"
     if (Test-Path $versionFile) {
         $manifest = Get-Content -Raw $versionFile | ConvertFrom-Json
-        $Version = [string]$manifest.version
+        if ($manifest.windows -and $manifest.windows.version) {
+            $Version = [string]$manifest.windows.version
+        } elseif ($manifest.version) {
+            $Version = [string]$manifest.version
+        }
     }
     if ([string]::IsNullOrWhiteSpace($Version)) {
         $Version = "1.0.0"

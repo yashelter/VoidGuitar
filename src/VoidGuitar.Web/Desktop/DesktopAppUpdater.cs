@@ -70,12 +70,15 @@ internal sealed class DesktopAppUpdater : IDisposable
             {
                 string json = File.ReadAllText(manifestPath);
                 LocalVersionManifest? manifest = JsonSerializer.Deserialize<LocalVersionManifest>(json);
-                if (manifest is not null && !string.IsNullOrWhiteSpace(manifest.Version))
+                string? version = !string.IsNullOrWhiteSpace(manifest?.Windows?.Version)
+                    ? manifest.Windows.Version
+                    : manifest?.Version;
+                if (manifest is not null && !string.IsNullOrWhiteSpace(version))
                 {
                     string repo = string.IsNullOrWhiteSpace(manifest.Repository)
                         ? DEFAULT_REPOSITORY
                         : manifest.Repository.Trim();
-                    return (manifest.Version.Trim(), repo);
+                    return (version.Trim(), repo);
                 }
             }
             catch
@@ -92,9 +95,14 @@ internal sealed class DesktopAppUpdater : IDisposable
 
     public void Dispose() => _httpClient.Dispose();
 
+    private sealed record PlatformVersion(
+        [property: JsonPropertyName("version")] string? Version,
+        [property: JsonPropertyName("tag")] string? Tag);
+
     private sealed record LocalVersionManifest(
         [property: JsonPropertyName("version")] string? Version,
         [property: JsonPropertyName("tag")] string? Tag,
-        [property: JsonPropertyName("repository")] string? Repository);
+        [property: JsonPropertyName("repository")] string? Repository,
+        [property: JsonPropertyName("windows")] PlatformVersion? Windows);
 }
 #endif

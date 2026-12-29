@@ -11,8 +11,12 @@ on:
         description: "Выпустить только Android из выбранной ветки с новым тегом"
         type: boolean
         default: false
+      windows_only:
+        description: "Выпустить только Windows-установщик из выбранной ветки с новым тегом"
+        type: boolean
+        default: false
       tag:
-        description: "Тег релиза (например, v1.0.1)"
+        description: "Тег релиза (например, v1.6.1)"
         required: true
         type: string
 
@@ -55,7 +59,7 @@ jobs:
           echo "version_code=$code" >> "$GITHUB_OUTPUT"
 
   verify:
-    if: ${{ !inputs.android_only }}
+    if: ${{ !inputs.android_only && !inputs.windows_only }}
     needs: resolve-version
     runs-on: windows-latest
     env:
@@ -97,7 +101,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.resolve-version.outputs.tag }}
+          ref: ${{ inputs.windows_only && github.sha || needs.resolve-version.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
@@ -118,11 +122,17 @@ jobs:
         run: |
           if (Test-Path "version.json") {
             $manifest = Get-Content -Raw "version.json" | ConvertFrom-Json
-            if ($manifest.version -ne $env:RELEASE_VERSION) {
-              Write-Warning "version.json has '$($manifest.version)' while release tag is '$env:RELEASE_TAG'. Updating staged version.json for this installer build."
-              $manifest.version = $env:RELEASE_VERSION
-              $manifest.tag = $env:RELEASE_TAG
-              $manifest | ConvertTo-Json | Set-Content -Encoding UTF8 "version.json"
+            $winVer = if ($manifest.windows) { $manifest.windows.version } else { $manifest.version }
+            if ($winVer -ne $env:RELEASE_VERSION) {
+              Write-Warning "version.json windows version is '$winVer' while release tag is '$env:RELEASE_TAG'. Updating staged version.json for this installer build."
+              if ($manifest.windows) {
+                $manifest.windows.version = $env:RELEASE_VERSION
+                $manifest.windows.tag = $env:RELEASE_TAG
+              } else {
+                $manifest.version = $env:RELEASE_VERSION
+                $manifest.tag = $env:RELEASE_TAG
+              }
+              $manifest | ConvertTo-Json -Depth 4 | Set-Content -Encoding UTF8 "version.json"
             }
           }
       - name: Build Windows tray app and Inno Setup installer
@@ -139,6 +149,7 @@ jobs:
           if-no-files-found: error
 
   build-android:
+    if: ${{ !inputs.windows_only }}
     needs: resolve-version
     runs-on: ubuntu-latest
     env:
@@ -233,7 +244,33 @@ jobs:
           fi
           gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "VoidGuitar $RELEASE_TAG · Android" --generate-notes downloaded/*.apk
 
+  publish-windows:
+    if: inputs.windows_only
+    needs: [resolve-version, build-windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.resolve-version.outputs.tag }}
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          name: windows-installer
+          path: downloaded
+      - name: Publish Windows installer
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh api "repos/$GH_REPO/git/ref/tags/$RELEASE_TAG" --silent 2>/dev/null; then
+            echo "::error::Windows-only releases require a new version."
+            exit 1
+          fi
+          gh release create "$RELEASE_TAG" --target "$GITHUB_SHA" --title "VoidGuitar $RELEASE_TAG · Windows" --generate-notes downloaded/*.exe
+
   publish-release:
+    if: ${{ !inputs.android_only && !inputs.windows_only }}
     needs: [resolve-version, verify, build-android, build-windows]
     runs-on: ubuntu-latest
     permissions:

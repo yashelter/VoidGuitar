@@ -115,18 +115,32 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
             ReleaseJsonContext.Default.VersionManifestDto,
             cancellationToken);
 
-        if (manifest is null || string.IsNullOrWhiteSpace(manifest.Version))
+        if (manifest is null)
         {
             return null;
         }
 
-        Version? remoteVersion = ParseVersion(manifest.Version);
+        PlatformVersionDto? platform = _options.AssetSuffix switch
+        {
+            WINDOWS_ASSET_SUFFIX => manifest.Windows,
+            ANDROID_ASSET_SUFFIX => manifest.Android,
+            _ => null
+        };
+
+        string? versionText = !string.IsNullOrWhiteSpace(platform?.Version) ? platform.Version : manifest.Version;
+        if (string.IsNullOrWhiteSpace(versionText))
+        {
+            return null;
+        }
+
+        Version? remoteVersion = ParseVersion(versionText);
         if (remoteVersion is null || remoteVersion <= currentVersion)
         {
             return null;
         }
 
-        string tag = string.IsNullOrWhiteSpace(manifest.Tag) ? $"v{remoteVersion}" : manifest.Tag.Trim();
+        string? tagText = !string.IsNullOrWhiteSpace(platform?.Tag) ? platform.Tag : manifest.Tag;
+        string tag = string.IsNullOrWhiteSpace(tagText) ? $"v{remoteVersion}" : tagText.Trim();
         using HttpRequestMessage releaseRequest = new(
             HttpMethod.Get,
             $"https://api.github.com/repos/{_options.Repository}/releases/tags/{Uri.EscapeDataString(tag)}");
@@ -247,10 +261,16 @@ public sealed partial class GitHubReleaseClient(HttpClient httpClient, AppUpdate
         [property: JsonPropertyName("size")] long Size,
         [property: JsonPropertyName("digest")] string? Digest);
 
+    private sealed record PlatformVersionDto(
+        [property: JsonPropertyName("version")] string? Version,
+        [property: JsonPropertyName("tag")] string? Tag);
+
     private sealed record VersionManifestDto(
-        [property: JsonPropertyName("version")] string Version,
+        [property: JsonPropertyName("version")] string? Version,
         [property: JsonPropertyName("tag")] string? Tag,
-        [property: JsonPropertyName("repository")] string? Repository);
+        [property: JsonPropertyName("repository")] string? Repository,
+        [property: JsonPropertyName("windows")] PlatformVersionDto? Windows,
+        [property: JsonPropertyName("android")] PlatformVersionDto? Android);
 
     [JsonSerializable(typeof(List<ReleaseDto>))]
     [JsonSerializable(typeof(ReleaseDto))]
