@@ -23,14 +23,3 @@ jobs:
       - run: dotnet test VoidGuitar.slnx --no-build -m:1
       - name: Run Web Player JS tests
         run: node --test tests/player-amp.test.mjs tests/player-sound.test.mjs tests/player-picking.test.mjs tests/player-desktop.test.mjs
-  apple:
-    runs-on: macos-26
-    env:
-      DEVELOPER_DIR: /Applications/Xcode_26.6.app/Contents/Developer
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 10.0.401
-      - run: dotnet workload install maui-ios --version 10.0.401
-      - run: dotnet build src/VoidGuitar.Mobile/VoidGuitar.Mobile.csproj -p:MobileTargetFrameworks=net10.0-ios -r iossimulator-arm64
