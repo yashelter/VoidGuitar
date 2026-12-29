@@ -1,8 +1,6 @@
-#if WINDOWS
+#if VG_WINDOWS_TRAY
 using System.Diagnostics;
-using System.Drawing;
-using System.Reflection;
-using System.Windows.Forms;
+using System.Runtime.InteropServices;
 using VoidGuitar.Core.Updates;
 
 namespace VoidGuitar.Web.Desktop;
@@ -10,6 +8,61 @@ namespace VoidGuitar.Web.Desktop;
 internal static class TrayHost
 {
     internal const string SINGLE_INSTANCE_MUTEX_NAME = @"Local\VoidGuitar.Desktop.SingleInstance";
+
+    private const uint WM_DESTROY = 0x0002;
+    private const uint WM_COMMAND = 0x0111;
+    private const uint WM_TIMER = 0x0113;
+    private const uint WM_USER = 0x0400;
+    private const uint WM_TRAYICON = WM_USER + 1;
+    private const uint WM_LBUTTONUP = 0x0202;
+    private const uint WM_LBUTTONDBLCLK = 0x0203;
+    private const uint WM_RBUTTONUP = 0x0205;
+    private const uint NIN_BALLOONUSERCLICK = WM_USER + 5;
+
+    private const uint NIM_ADD = 0x00000000;
+    private const uint NIM_MODIFY = 0x00000001;
+    private const uint NIM_DELETE = 0x00000002;
+
+    private const uint NIF_MESSAGE = 0x00000001;
+    private const uint NIF_ICON = 0x00000002;
+    private const uint NIF_TIP = 0x00000004;
+    private const uint NIF_INFO = 0x00000010;
+    private const uint NIIF_INFO = 0x00000001;
+
+    private const uint MF_STRING = 0x00000000;
+    private const uint MF_GRAYED = 0x00000001;
+    private const uint MF_CHECKED = 0x00000008;
+    private const uint MF_SEPARATOR = 0x00000800;
+
+    private const uint TPM_RIGHTBUTTON = 0x0002;
+    private const uint TPM_NONOTIFY = 0x0080;
+    private const uint TPM_RETURNCMD = 0x0100;
+
+    private const uint IMAGE_ICON = 1;
+    private const uint LR_LOADFROMFILE = 0x00000010;
+    private const uint LR_DEFAULTSIZE = 0x00000040;
+    private static readonly nint IDI_APPLICATION = 32512;
+
+    private const uint MB_OK = 0x00000000;
+    private const uint MB_YESNO = 0x00000004;
+    private const uint MB_ICONERROR = 0x00000010;
+    private const uint MB_ICONWARNING = 0x00000030;
+    private const uint MB_ICONINFORMATION = 0x00000040;
+    private const int IDYES = 6;
+
+    private const uint CF_UNICODETEXT = 13;
+    private const uint GMEM_MOVEABLE = 0x0002;
+
+    private const uint CMD_OPEN = 1001;
+    private const uint CMD_COPY_URL = 1002;
+    private const uint CMD_UPDATE = 1003;
+    private const uint CMD_AUTOSTART = 1004;
+    private const uint CMD_DATA_DIR = 1005;
+    private const uint CMD_EXIT = 1006;
+
+    private const nuint TIMER_PERIODIC_UPDATE = 1;
+
+    private delegate nint WndProcDelegate(nint hWnd, uint msg, nint wParam, nint lParam);
 
     public static void Run(
         Func<CancellationToken, Task<WebApplication>> buildAndStartServer,
@@ -28,21 +81,18 @@ internal static class TrayHost
             return;
         }
 
-        ApplicationConfiguration.Initialize();
-
-        using var cts = new CancellationTokenSource();
-        WebApplication? serverApp = null;
+        using var startCts = new CancellationTokenSource();
+        WebApplication? serverApp;
         try
         {
-            serverApp = buildAndStartServer(cts.Token).GetAwaiter().GetResult();
+            serverApp = buildAndStartServer(startCts.Token).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {
-            MessageBox.Show(
+            ShowMessage(
                 $"Не удалось запустить локальный сервер VoidGuitar ({url}):\n\n{ex.Message}",
                 "VoidGuitar",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Error);
+                MB_OK | MB_ICONERROR);
             return;
         }
 
@@ -51,8 +101,8 @@ internal static class TrayHost
             OpenUrl(url);
         }
 
-        using var context = new VoidGuitarTrayContext(serverApp, url, dataDirectory);
-        Application.Run(context);
+        using var runner = new NativeTrayRunner(serverApp, url, dataDirectory);
+        runner.RunMessageLoop();
     }
 
     internal static void OpenUrl(string url)
@@ -63,132 +113,193 @@ internal static class TrayHost
         }
         catch
         {
-            // Ignore browser launch errors if default browser handler is missing.
         }
     }
 
-    private sealed class VoidGuitarTrayContext : ApplicationContext
+    private sealed class NativeTrayRunner : IDisposable
     {
         private readonly WebApplication _serverApp;
         private readonly string _url;
         private readonly string _dataDirectory;
         private readonly DesktopAppUpdater _updater;
-        private readonly SynchronizationContext _uiContext;
         private readonly CancellationTokenSource _lifetimeCts = new();
-        private readonly System.Windows.Forms.Timer _periodicUpdateTimer;
-        private readonly NotifyIcon _notifyIcon;
-        private readonly Icon _trayIcon;
-        private readonly ToolStripMenuItem _autostartItem;
-        private readonly ToolStripMenuItem _updateItem;
-        private readonly Font _regularFont;
-        private readonly Font _boldFont;
+        private readonly WndProcDelegate _wndProc;
+        private readonly nint _hIcon;
+        private readonly bool _ownsIcon;
+        private nint _hWnd;
         private AvailableAppUpdate? _pendingUpdate;
-        private bool _isCheckingOrUpdating;
-        private bool _exiting;
+        private string _updateStatusLabel;
+        private volatile bool _isBusy;
+        private volatile bool _exiting;
 
-        public VoidGuitarTrayContext(WebApplication serverApp, string url, string dataDirectory)
+        public NativeTrayRunner(WebApplication serverApp, string url, string dataDirectory)
         {
             _serverApp = serverApp;
             _url = url;
             _dataDirectory = dataDirectory;
             _updater = new DesktopAppUpdater(dataDirectory);
-            _uiContext = SynchronizationContext.Current ?? new WindowsFormsSynchronizationContext();
-            _trayIcon = LoadAppIcon();
+            _updateStatusLabel = $"Проверить обновления (v{_updater.CurrentVersion})";
+            _wndProc = WndProc;
+            (_hIcon, _ownsIcon) = LoadTrayIcon();
+        }
 
-            var menu = new ContextMenuStrip();
-            _regularFont = menu.Font;
-            _boldFont = new Font(menu.Font, FontStyle.Bold);
+        public void RunMessageLoop()
+        {
+            const string className = "VoidGuitarTrayWindowClass";
+            nint hInstance = GetModuleHandleW(null);
 
-            var openItem = new ToolStripMenuItem("Открыть VoidGuitar")
+            var wc = new WNDCLASSEXW
             {
-                Font = _boldFont
+                cbSize = (uint)Marshal.SizeOf<WNDCLASSEXW>(),
+                lpfnWndProc = Marshal.GetFunctionPointerForDelegate(_wndProc),
+                hInstance = hInstance,
+                lpszClassName = className
             };
-            openItem.Click += (_, _) => OpenUrl(_url);
-            menu.Items.Add(openItem);
+            RegisterClassExW(ref wc);
 
-            var copyUrlItem = new ToolStripMenuItem($"Скопировать адрес ({_url})");
-            copyUrlItem.Click += (_, _) =>
+            _hWnd = CreateWindowExW(0, className, "VoidGuitar", 0, 0, 0, 0, 0, 0, 0, hInstance, 0);
+            if (_hWnd == 0)
             {
-                try
-                {
-                    Clipboard.SetText(_url);
-                }
-                catch
-                {
-                }
-            };
-            menu.Items.Add(copyUrlItem);
+                ShutdownServer();
+                return;
+            }
 
-            menu.Items.Add(new ToolStripSeparator());
+            AddOrModifyTrayIcon(NIM_ADD, $"VoidGuitar v{_updater.CurrentVersion}", null, null);
+            SetTimer(_hWnd, TIMER_PERIODIC_UPDATE, (uint)TimeSpan.FromHours(6).TotalMilliseconds, 0);
 
-            _updateItem = new ToolStripMenuItem($"Проверить обновления (v{_updater.CurrentVersion})");
-            _updateItem.Click += (_, _) => OnUpdateMenuClicked();
-            menu.Items.Add(_updateItem);
+            _ = RunDelayedInitialUpdateCheckAsync();
 
-            _autostartItem = new ToolStripMenuItem("Запускать вместе с Windows")
+            while (GetMessageW(out MSG msg, 0, 0, 0) > 0)
             {
-                CheckOnClick = true,
-                Checked = WindowsAutostart.IsEnabled()
-            };
-            _autostartItem.Click += (_, _) =>
+                TranslateMessage(ref msg);
+                DispatchMessageW(ref msg);
+            }
+
+            KillTimer(_hWnd, TIMER_PERIODIC_UPDATE);
+            RemoveTrayIcon();
+            ShutdownServer();
+        }
+
+        private nint WndProc(nint hWnd, uint msg, nint wParam, nint lParam)
+        {
+            if (msg == WM_TRAYICON)
             {
-                try
-                {
-                    WindowsAutostart.SetEnabled(_autostartItem.Checked);
-                }
-                catch (Exception ex)
-                {
-                    _autostartItem.Checked = WindowsAutostart.IsEnabled();
-                    MessageBox.Show(
-                        $"Не удалось изменить настройку автозапуска:\n{ex.Message}",
-                        "VoidGuitar",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Warning);
-                }
-            };
-            menu.Items.Add(_autostartItem);
-
-            var dataDirItem = new ToolStripMenuItem("Открыть папку данных");
-            dataDirItem.Click += (_, _) => OpenDataDirectory();
-            menu.Items.Add(dataDirItem);
-
-            menu.Items.Add(new ToolStripSeparator());
-
-            var exitItem = new ToolStripMenuItem("Выход");
-            exitItem.Click += (_, _) => ExitApplication();
-            menu.Items.Add(exitItem);
-
-            _notifyIcon = new NotifyIcon
-            {
-                Icon = _trayIcon,
-                Text = $"VoidGuitar v{_updater.CurrentVersion}",
-                ContextMenuStrip = menu,
-                Visible = true
-            };
-            _notifyIcon.DoubleClick += (_, _) => OpenUrl(_url);
-            _notifyIcon.MouseClick += (_, e) =>
-            {
-                if (e.Button == MouseButtons.Left)
+                uint eventCode = (uint)(lParam.ToInt64() & 0xFFFF);
+                if (eventCode is WM_LBUTTONUP or WM_LBUTTONDBLCLK)
                 {
                     OpenUrl(_url);
+                    return 0;
                 }
-            };
-            _notifyIcon.BalloonTipClicked += (_, _) =>
-            {
-                if (_pendingUpdate is not null && !_isCheckingOrUpdating)
-                {
-                    _ = DownloadAndInstallUpdateAsync(_pendingUpdate);
-                }
-            };
 
-            // Automatic background update check shortly after launch and every 6 hours.
-            _ = RunDelayedInitialUpdateCheckAsync();
-            _periodicUpdateTimer = new System.Windows.Forms.Timer
+                if (eventCode == WM_RBUTTONUP)
+                {
+                    ShowContextMenu();
+                    return 0;
+                }
+
+                if (eventCode == NIN_BALLOONUSERCLICK && _pendingUpdate is not null && !_isBusy)
+                {
+                    _ = DownloadAndInstallAsync(_pendingUpdate);
+                    return 0;
+                }
+            }
+            else if (msg == WM_TIMER && (nuint)wParam == TIMER_PERIODIC_UPDATE)
             {
-                Interval = (int)TimeSpan.FromHours(6).TotalMilliseconds
-            };
-            _periodicUpdateTimer.Tick += (_, _) => _ = CheckForUpdatesAsync(interactive: false);
-            _periodicUpdateTimer.Start();
+                _ = CheckForUpdatesAsync(interactive: false);
+                return 0;
+            }
+            else if (msg == WM_DESTROY)
+            {
+                PostQuitMessage(0);
+                return 0;
+            }
+
+            return DefWindowProcW(hWnd, msg, wParam, lParam);
+        }
+
+        private void ShowContextMenu()
+        {
+            nint menu = CreatePopupMenu();
+            if (menu == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                AppendMenuW(menu, MF_STRING, CMD_OPEN, "Открыть VoidGuitar");
+                AppendMenuW(menu, MF_STRING, CMD_COPY_URL, $"Скопировать адрес ({_url})");
+                AppendMenuW(menu, MF_SEPARATOR, 0, null);
+
+                uint updateFlags = MF_STRING | (_isBusy ? MF_GRAYED : 0u);
+                AppendMenuW(menu, updateFlags, CMD_UPDATE, _updateStatusLabel);
+
+                uint autoFlags = MF_STRING | (WindowsAutostart.IsEnabled() ? MF_CHECKED : 0u);
+                AppendMenuW(menu, autoFlags, CMD_AUTOSTART, "Запускать вместе с Windows");
+                AppendMenuW(menu, MF_STRING, CMD_DATA_DIR, "Открыть папку данных");
+                AppendMenuW(menu, MF_SEPARATOR, 0, null);
+                AppendMenuW(menu, MF_STRING, CMD_EXIT, "Выход");
+
+                SetForegroundWindow(_hWnd);
+                GetCursorPos(out POINT pt);
+                uint cmd = TrackPopupMenu(menu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD, pt.X, pt.Y, 0, _hWnd, 0);
+                PostMessageW(_hWnd, 0, 0, 0);
+
+                HandleMenuCommand(cmd);
+            }
+            finally
+            {
+                DestroyMenu(menu);
+            }
+        }
+
+        private void HandleMenuCommand(uint cmd)
+        {
+            switch (cmd)
+            {
+                case CMD_OPEN:
+                    OpenUrl(_url);
+                    break;
+                case CMD_COPY_URL:
+                    CopyToClipboard(_url);
+                    break;
+                case CMD_UPDATE:
+                    if (!_isBusy)
+                    {
+                        if (_pendingUpdate is not null)
+                        {
+                            _ = DownloadAndInstallAsync(_pendingUpdate);
+                        }
+                        else
+                        {
+                            _ = CheckForUpdatesAsync(interactive: true);
+                        }
+                    }
+                    break;
+                case CMD_AUTOSTART:
+                    try
+                    {
+                        WindowsAutostart.SetEnabled(!WindowsAutostart.IsEnabled());
+                    }
+                    catch (Exception ex)
+                    {
+                        ShowMessage($"Не удалось изменить автозапуск:\n{ex.Message}", "VoidGuitar", MB_OK | MB_ICONWARNING);
+                    }
+                    break;
+                case CMD_DATA_DIR:
+                    try
+                    {
+                        Directory.CreateDirectory(_dataDirectory);
+                        Process.Start(new ProcessStartInfo("explorer.exe", _dataDirectory) { UseShellExecute = true });
+                    }
+                    catch
+                    {
+                    }
+                    break;
+                case CMD_EXIT:
+                    RequestExit();
+                    break;
+            }
         }
 
         private async Task RunDelayedInitialUpdateCheckAsync()
@@ -203,89 +314,57 @@ internal static class TrayHost
             }
         }
 
-        private void OnUpdateMenuClicked()
-        {
-            if (_isCheckingOrUpdating)
-            {
-                return;
-            }
-
-            if (_pendingUpdate is not null)
-            {
-                _ = DownloadAndInstallUpdateAsync(_pendingUpdate);
-            }
-            else
-            {
-                _ = CheckForUpdatesAsync(interactive: true);
-            }
-        }
-
         private async Task CheckForUpdatesAsync(bool interactive)
         {
-            if (_isCheckingOrUpdating || _exiting)
+            if (_isBusy || _exiting)
             {
                 return;
             }
 
-            _isCheckingOrUpdating = true;
-            PostToUi(() =>
-            {
-                _updateItem.Enabled = false;
-                _updateItem.Text = "Проверка обновлений...";
-            });
-
+            _isBusy = true;
+            _updateStatusLabel = "Проверка обновлений...";
             try
             {
                 AvailableAppUpdate? update = await _updater.CheckForUpdateAsync(_lifetimeCts.Token);
                 if (update is not null)
                 {
-                    bool isNewlyDiscovered = _pendingUpdate?.Tag != update.Tag;
+                    bool newlyFound = _pendingUpdate?.Tag != update.Tag;
                     _pendingUpdate = update;
-                    PostToUi(() =>
-                    {
-                        _updateItem.Font = _boldFont;
-                        _updateItem.Text = $"Обновить до {update.Tag}";
-                        _updateItem.Enabled = true;
+                    _updateStatusLabel = $"Обновить до {update.Tag}";
 
-                        if (interactive)
+                    if (interactive)
+                    {
+                        int choice = ShowMessage(
+                            $"Доступна новая версия VoidGuitar {update.Tag} (текущая v{_updater.CurrentVersion}).\n\nСкачать и установить обновление сейчас?",
+                            "Обновление VoidGuitar",
+                            MB_YESNO | MB_ICONINFORMATION);
+                        if (choice == IDYES)
                         {
-                            DialogResult choice = MessageBox.Show(
-                                $"Доступна новая версия VoidGuitar {update.Tag} (текущая v{_updater.CurrentVersion}).\n\nСкачать и установить обновление сейчас?",
-                                "Обновление VoidGuitar",
-                                MessageBoxButtons.YesNo,
-                                MessageBoxIcon.Information);
-                            if (choice == DialogResult.Yes)
-                            {
-                                _ = DownloadAndInstallUpdateAsync(update);
-                            }
+                            _isBusy = false;
+                            await DownloadAndInstallAsync(update);
+                            return;
                         }
-                        else if (isNewlyDiscovered)
-                        {
-                            _notifyIcon.ShowBalloonTip(
-                                7000,
-                                $"Доступно обновление VoidGuitar {update.Tag}",
-                                "Нажмите на уведомление или выберите «Обновить» в меню трея.",
-                                ToolTipIcon.Info);
-                        }
-                    });
+                    }
+                    else if (newlyFound)
+                    {
+                        AddOrModifyTrayIcon(
+                            NIM_MODIFY,
+                            $"VoidGuitar v{_updater.CurrentVersion}",
+                            $"Доступно обновление VoidGuitar {update.Tag}",
+                            "Нажмите на уведомление или выберите «Обновить» в меню трея.");
+                    }
                 }
                 else
                 {
                     _pendingUpdate = null;
-                    PostToUi(() =>
+                    _updateStatusLabel = $"Проверить обновления (v{_updater.CurrentVersion})";
+                    if (interactive)
                     {
-                        _updateItem.Font = _regularFont;
-                        _updateItem.Text = $"Проверить обновления (v{_updater.CurrentVersion})";
-                        _updateItem.Enabled = true;
-                        if (interactive)
-                        {
-                            MessageBox.Show(
-                                $"У вас установлена актуальная версия VoidGuitar v{_updater.CurrentVersion}.",
-                                "Обновление VoidGuitar",
-                                MessageBoxButtons.OK,
-                                MessageBoxIcon.Information);
-                        }
-                    });
+                        ShowMessage(
+                            $"У вас установлена актуальная версия VoidGuitar v{_updater.CurrentVersion}.",
+                            "Обновление VoidGuitar",
+                            MB_OK | MB_ICONINFORMATION);
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -293,122 +372,56 @@ internal static class TrayHost
             }
             catch (Exception ex)
             {
-                PostToUi(() =>
+                _updateStatusLabel = $"Проверить обновления (v{_updater.CurrentVersion})";
+                if (interactive)
                 {
-                    _updateItem.Font = _regularFont;
-                    _updateItem.Text = $"Проверить обновления (v{_updater.CurrentVersion})";
-                    _updateItem.Enabled = true;
-                    if (interactive)
-                    {
-                        MessageBox.Show(
-                            $"Не удалось проверить обновления на GitHub:\n{ex.Message}",
-                            "Обновление VoidGuitar",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Warning);
-                    }
-                });
+                    ShowMessage($"Не удалось проверить обновления на GitHub:\n{ex.Message}", "Обновление VoidGuitar", MB_OK | MB_ICONWARNING);
+                }
             }
             finally
             {
-                _isCheckingOrUpdating = false;
+                _isBusy = false;
             }
         }
 
-        private async Task DownloadAndInstallUpdateAsync(AvailableAppUpdate update)
+        private async Task DownloadAndInstallAsync(AvailableAppUpdate update)
         {
-            if (_isCheckingOrUpdating || _exiting)
+            if (_isBusy || _exiting)
             {
                 return;
             }
 
-            _isCheckingOrUpdating = true;
-            PostToUi(() =>
-            {
-                _updateItem.Enabled = false;
-                _updateItem.Text = $"Скачивание {update.Tag} (0%)...";
-            });
-
+            _isBusy = true;
+            _updateStatusLabel = $"Скачивание {update.Tag} (0%)...";
             try
             {
                 string installerPath = await _updater.DownloadInstallerAsync(
                     update,
                     percent =>
                     {
-                        PostToUi(() => _updateItem.Text = $"Скачивание {update.Tag} ({percent}%)...");
+                        _updateStatusLabel = $"Скачивание {update.Tag} ({percent}%)...";
                         return Task.CompletedTask;
                     },
                     _lifetimeCts.Token);
 
-                PostToUi(() =>
-                {
-                    try
-                    {
-                        DesktopAppUpdater.LaunchInstaller(installerPath);
-                        ExitApplication();
-                    }
-                    catch (Exception launchEx)
-                    {
-                        _updateItem.Enabled = true;
-                        _updateItem.Text = $"Обновить до {update.Tag}";
-                        MessageBox.Show(
-                            $"Не удалось запустить установщик обновления:\n{launchEx.Message}",
-                            "Обновление VoidGuitar",
-                            MessageBoxButtons.OK,
-                            MessageBoxIcon.Error);
-                    }
-                });
+                DesktopAppUpdater.LaunchInstaller(installerPath);
+                RequestExit();
             }
             catch (OperationCanceledException)
             {
             }
             catch (Exception ex)
             {
-                PostToUi(() =>
-                {
-                    _updateItem.Enabled = true;
-                    _updateItem.Text = $"Обновить до {update.Tag}";
-                    MessageBox.Show(
-                        $"Ошибка загрузки обновления {update.Tag}:\n{ex.Message}",
-                        "Обновление VoidGuitar",
-                        MessageBoxButtons.OK,
-                        MessageBoxIcon.Error);
-                });
+                _updateStatusLabel = $"Обновить до {update.Tag}";
+                ShowMessage($"Ошибка загрузки обновления {update.Tag}:\n{ex.Message}", "Обновление VoidGuitar", MB_OK | MB_ICONERROR);
             }
             finally
             {
-                _isCheckingOrUpdating = false;
+                _isBusy = false;
             }
         }
 
-        private void PostToUi(Action action)
-        {
-            if (_exiting)
-            {
-                return;
-            }
-
-            _uiContext.Post(_ =>
-            {
-                if (!_exiting)
-                {
-                    action();
-                }
-            }, null);
-        }
-
-        private void OpenDataDirectory()
-        {
-            try
-            {
-                Directory.CreateDirectory(_dataDirectory);
-                Process.Start(new ProcessStartInfo("explorer.exe", _dataDirectory) { UseShellExecute = true });
-            }
-            catch
-            {
-            }
-        }
-
-        private void ExitApplication()
+        private void RequestExit()
         {
             if (_exiting)
             {
@@ -416,9 +429,15 @@ internal static class TrayHost
             }
 
             _exiting = true;
-            _periodicUpdateTimer.Stop();
             _lifetimeCts.Cancel();
-            _notifyIcon.Visible = false;
+            if (_hWnd != 0)
+            {
+                PostMessageW(_hWnd, WM_DESTROY, 0, 0);
+            }
+        }
+
+        private void ShutdownServer()
+        {
             try
             {
                 using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(4));
@@ -428,58 +447,274 @@ internal static class TrayHost
             catch
             {
             }
-
-            ExitThread();
         }
 
-        protected override void Dispose(bool disposing)
+        private void AddOrModifyTrayIcon(uint message, string tip, string? balloonTitle, string? balloonText)
         {
-            if (disposing)
+            var data = new NOTIFYICONDATAW
             {
-                _periodicUpdateTimer.Dispose();
-                _lifetimeCts.Dispose();
-                _updater.Dispose();
-                _boldFont.Dispose();
-                _notifyIcon.Visible = false;
-                _notifyIcon.Dispose();
-                _trayIcon.Dispose();
+                cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
+                hWnd = _hWnd,
+                uID = 1,
+                uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | (balloonTitle is not null ? NIF_INFO : 0u),
+                uCallbackMessage = WM_TRAYICON,
+                hIcon = _hIcon,
+                szTip = tip,
+                szInfoTitle = balloonTitle ?? string.Empty,
+                szInfo = balloonText ?? string.Empty,
+                dwInfoFlags = NIIF_INFO
+            };
+            Shell_NotifyIconW(message, ref data);
+        }
+
+        private void RemoveTrayIcon()
+        {
+            var data = new NOTIFYICONDATAW
+            {
+                cbSize = (uint)Marshal.SizeOf<NOTIFYICONDATAW>(),
+                hWnd = _hWnd,
+                uID = 1
+            };
+            Shell_NotifyIconW(NIM_DELETE, ref data);
+        }
+
+        private static (nint Icon, bool OwnsIcon) LoadTrayIcon()
+        {
+            string iconPath = Path.Combine(AppContext.BaseDirectory, "Resources", "voidguitar.ico");
+            if (File.Exists(iconPath))
+            {
+                nint loaded = LoadImageW(0, iconPath, IMAGE_ICON, 32, 32, LR_LOADFROMFILE | LR_DEFAULTSIZE);
+                if (loaded != 0)
+                {
+                    return (loaded, true);
+                }
             }
 
-            base.Dispose(disposing);
+            return (LoadIconW(0, IDI_APPLICATION), false);
         }
 
-        private static Icon LoadAppIcon()
+        private static void CopyToClipboard(string text)
         {
+            if (!OpenClipboard(0))
+            {
+                return;
+            }
+
             try
             {
-                Assembly assembly = typeof(TrayHost).Assembly;
-                string? resourceName = assembly.GetManifestResourceNames()
-                    .FirstOrDefault(n => n.EndsWith("voidguitar.ico", StringComparison.OrdinalIgnoreCase));
-                if (resourceName is not null)
+                EmptyClipboard();
+                nint hGlobal = GlobalAlloc(GMEM_MOVEABLE, (nuint)((text.Length + 1) * 2));
+                if (hGlobal == 0)
                 {
-                    using Stream? stream = assembly.GetManifestResourceStream(resourceName);
-                    if (stream is not null)
-                    {
-                        return new Icon(stream);
-                    }
+                    return;
                 }
 
-                string? exePath = Environment.ProcessPath;
-                if (!string.IsNullOrEmpty(exePath) && File.Exists(exePath))
+                nint ptr = GlobalLock(hGlobal);
+                if (ptr != 0)
                 {
-                    Icon? extracted = Icon.ExtractAssociatedIcon(exePath);
-                    if (extracted is not null)
+                    try
                     {
-                        return extracted;
+                        Marshal.Copy(text.ToCharArray(), 0, ptr, text.Length);
+                        Marshal.WriteInt16(ptr, text.Length * 2, 0);
+                    }
+                    finally
+                    {
+                        GlobalUnlock(hGlobal);
+                    }
+
+                    if (SetClipboardData(CF_UNICODETEXT, hGlobal) == 0)
+                    {
+                        GlobalFree(hGlobal);
                     }
                 }
+                else
+                {
+                    GlobalFree(hGlobal);
+                }
             }
-            catch
+            finally
             {
+                CloseClipboard();
             }
+        }
 
-            return SystemIcons.Application;
+        public void Dispose()
+        {
+            _lifetimeCts.Cancel();
+            _lifetimeCts.Dispose();
+            _updater.Dispose();
+            if (_ownsIcon && _hIcon != 0)
+            {
+                DestroyIcon(_hIcon);
+            }
         }
     }
+
+    private static int ShowMessage(string text, string caption, uint type) =>
+        MessageBoxW(0, text, caption, type);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT
+    {
+        public int X;
+        public int Y;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MSG
+    {
+        public nint hWnd;
+        public uint message;
+        public nint wParam;
+        public nint lParam;
+        public uint time;
+        public POINT pt;
+        public uint lPrivate;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WNDCLASSEXW
+    {
+        public uint cbSize;
+        public uint style;
+        public nint lpfnWndProc;
+        public int cbClsExtra;
+        public int cbWndExtra;
+        public nint hInstance;
+        public nint hIcon;
+        public nint hCursor;
+        public nint hbrBackground;
+        public string? lpszMenuName;
+        public string lpszClassName;
+        public nint hIconSm;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct NOTIFYICONDATAW
+    {
+        public uint cbSize;
+        public nint hWnd;
+        public uint uID;
+        public uint uFlags;
+        public uint uCallbackMessage;
+        public nint hIcon;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
+        public string szTip;
+        public uint dwState;
+        public uint dwStateMask;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 256)]
+        public string szInfo;
+        public uint uTimeoutOrVersion;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
+        public string szInfoTitle;
+        public uint dwInfoFlags;
+        public Guid guidItem;
+        public nint hBalloonIcon;
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint GetModuleHandleW(string? lpModuleName);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GlobalAlloc(uint uFlags, nuint dwBytes);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GlobalLock(nint hMem);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GlobalUnlock(nint hMem);
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GlobalFree(nint hMem);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern ushort RegisterClassExW(ref WNDCLASSEXW lpwcx);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint CreateWindowExW(
+        uint dwExStyle, string lpClassName, string lpWindowName, uint dwStyle,
+        int x, int y, int nWidth, int nHeight, nint hWndParent, nint hMenu, nint hInstance, nint lpParam);
+
+    [DllImport("user32.dll")]
+    private static extern int GetMessageW(out MSG lpMsg, nint hWnd, uint wMsgFilterMin, uint wMsgFilterMax);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool TranslateMessage(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern nint DispatchMessageW(ref MSG lpMsg);
+
+    [DllImport("user32.dll")]
+    private static extern nint DefWindowProcW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern void PostQuitMessage(int nExitCode);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool PostMessageW(nint hWnd, uint msg, nint wParam, nint lParam);
+
+    [DllImport("user32.dll")]
+    private static extern nuint SetTimer(nint hWnd, nuint nIDEvent, uint uElapse, nint lpTimerFunc);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool KillTimer(nint hWnd, nuint uIDEvent);
+
+    [DllImport("user32.dll")]
+    private static extern nint CreatePopupMenu();
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool AppendMenuW(nint hMenu, uint uFlags, nuint uIDNewItem, string? lpNewItem);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyMenu(nint hMenu);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetForegroundWindow(nint hWnd);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern uint TrackPopupMenu(nint hMenu, uint uFlags, int x, int y, int nReserved, nint hWnd, nint prcRect);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern nint LoadImageW(nint hInst, string name, uint type, int cx, int cy, uint fuLoad);
+
+    [DllImport("user32.dll")]
+    private static extern nint LoadIconW(nint hInstance, nint lpIconName);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool DestroyIcon(nint hIcon);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int MessageBoxW(nint hWnd, string text, string caption, uint type);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenClipboard(nint hWndNewOwner);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EmptyClipboard();
+
+    [DllImport("user32.dll")]
+    private static extern nint SetClipboardData(uint uFormat, nint hMem);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseClipboard();
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool Shell_NotifyIconW(uint dwMessage, ref NOTIFYICONDATAW lpData);
 }
 #endif

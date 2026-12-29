@@ -12,6 +12,13 @@ using VoidGuitar.UI.State;
 
 namespace VoidGuitar.UI.Audio;
 
+public enum TunerMicSensitivity
+{
+    High = 0,
+    Standard = 1,
+    NoisyRoom = 2
+}
+
 public sealed record TunerTuningPreset(
     string Key,
     string Label,
@@ -139,6 +146,34 @@ public sealed class TunerUiController : IAsyncDisposable
     public bool EnableConfirmationChime { get; set; } = true;
     public double ReferencePitchHz => _tunerEngine.ReferencePitchHz;
     public float ToleranceCents => _tunerEngine.InTuneToleranceCents;
+    public TunerMicSensitivity MicSensitivity { get; private set; } = TunerMicSensitivity.High;
+
+    public void SetMicSensitivity(TunerMicSensitivity sensitivity)
+    {
+        MicSensitivity = sensitivity;
+        ApplyTunerSensitivityProfile();
+        StateChanged?.Invoke();
+    }
+
+    private void ApplyTunerSensitivityProfile()
+    {
+        (double floorDb, double marginDb, float minConfidence) = MicSensitivity switch
+        {
+            TunerMicSensitivity.High => (-76.0, 4.0, 0.50f),       // -72 dB gate: quiet unplugged electric guitar
+            TunerMicSensitivity.Standard => (-62.0, 6.0, 0.58f),   // -56 dB gate: acoustic guitar
+            TunerMicSensitivity.NoisyRoom => (-52.0, 8.0, 0.65f),  // -44 dB gate: noisy room / plugged amp
+            _ => (-76.0, 4.0, 0.50f)
+        };
+
+        _tunerEngine.MinimumPitchConfidence = minConfidence;
+        _liveSession?.ApplyCalibration(
+            noiseFloorDb: floorDb,
+            gateMarginDb: marginDb,
+            onsetSensitivity: 0.5,
+            confidenceThreshold: minConfidence,
+            useMetronomeBlanking: false,
+            measuredLatencyMs: 0);
+    }
 
     public float[] GetHistorySnapshot()
     {
@@ -264,7 +299,7 @@ public sealed class TunerUiController : IAsyncDisposable
                 deviceSettings.OnsetSensitivity,
                 deviceSettings.ConfidenceThreshold,
                 useMetronomeBlanking: !deviceSettings.UseHeadphoneMode, measuredLatencyMs: deviceSettings.MeasuredLatencyMs);
-            _tunerEngine.MinimumPitchConfidence = Math.Clamp((float)deviceSettings.ConfidenceThreshold, 0.40f, 0.95f);
+            ApplyTunerSensitivityProfile();
 
             _liveSession.Mode = AudioAnalysisMode.TunerOnly;
             _liveSession.Reset();
@@ -618,7 +653,7 @@ public sealed class TunerUiController : IAsyncDisposable
                 return;
             }
 
-            long guardTicks = (long)((allStringsTuned ? 0.80 : 0.58) * _timeProvider.TimestampFrequency);
+            long guardTicks = (long)((allStringsTuned ? 0.95 : 0.75) * _timeProvider.TimestampFrequency);
             Volatile.Write(ref _chimeBleedGuardUntilTimestamp, _timeProvider.GetTimestamp() + guardTicks);
 
             var mixer = _metronomeController?.OutputMixer;
@@ -750,7 +785,17 @@ public sealed class TunerUiController : IAsyncDisposable
             return;
         }
 
-        _lastSignalTimestamp = _timeProvider.GetTimestamp();
+        long nowTimestamp = _timeProvider.GetTimestamp();
+        if (_lastSignalTimestamp is long prevSignalTs
+            && _timeProvider.GetElapsedTime(prevSignalTs, nowTimestamp).TotalMilliseconds > 120.0)
+        {
+            lock (_stateLock)
+            {
+                _pitchSmoother.Reset();
+            }
+        }
+
+        _lastSignalTimestamp = nowTimestamp;
         _lastPitchReading = reading;
 
         int? stabilizedAutoString = null;
@@ -800,6 +845,12 @@ public sealed class TunerUiController : IAsyncDisposable
             }
             else if (rawDetectedString != _stableAutoStringNumber.Value)
             {
+                bool chimeGuardActive = _timeProvider.GetTimestamp() < Volatile.Read(ref _chimeBleedGuardUntilTimestamp);
+                if (chimeGuardActive && reading.Confidence < 0.78f)
+                {
+                    return;
+                }
+
                 if (_pendingAutoStringNumber == rawDetectedString)
                 {
                     _pendingAutoStringCount++;

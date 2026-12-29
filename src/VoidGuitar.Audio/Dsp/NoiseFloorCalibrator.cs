@@ -20,7 +20,7 @@ public sealed class NoiseFloorCalibrator
 
     public NoiseFloorCalibrator(
         float marginDb = 8.0f,
-        float minGateDb = -75.0f,
+        float minGateDb = -82.0f,
         float maxGateDb = -18.0f,
         float initialGateDb = -55.0f)
     {

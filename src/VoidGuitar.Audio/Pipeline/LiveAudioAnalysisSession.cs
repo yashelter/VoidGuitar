@@ -66,6 +66,16 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
     private int _samplesFilled;
     private int _samplesSinceLastAnalysis;
     private int _tunerSustainSamplesRemaining;
+    private float _tunerHpfX1;
+    private float _tunerHpfX2;
+    private float _tunerHpfY1;
+    private float _tunerHpfY2;
+    private int _tunerHpfSampleRate;
+    private float _tunerHpfB0;
+    private float _tunerHpfB1;
+    private float _tunerHpfB2;
+    private float _tunerHpfA1;
+    private float _tunerHpfA2;
     private bool _isAttached;
     private bool _chordConfirmedForCurrentOnset;
     private string? _lastConfirmedTargetName;
@@ -240,6 +250,10 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
             _samplesFilled = 0;
             _samplesSinceLastAnalysis = 0;
             _tunerSustainSamplesRemaining = 0;
+            _tunerHpfX1 = 0f;
+            _tunerHpfX2 = 0f;
+            _tunerHpfY1 = 0f;
+            _tunerHpfY2 = 0f;
             _onsetDetector.Reset();
             _chordEngine.Reset();
             ArpeggioChecker?.Reset();
@@ -296,14 +310,44 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
                 }
             }
 
-            // Append into sliding ring buffer
-            for (int i = 0; i < samples.Length; i++)
+            // Append into sliding ring buffer (in TunerOnly mode, stream through a continuous 42 Hz
+            // 2nd-order Butterworth HPF to strip Android DC bias and <40 Hz handling rumble without edge transients)
+            if (Mode == AudioAnalysisMode.TunerOnly)
             {
-                _ringBuffer[_ringWriteIndex] = samples[i];
-                _ringWriteIndex = (_ringWriteIndex + 1) % _ringBuffer.Length;
-                if (_samplesFilled < _ringBuffer.Length)
+                EnsureTunerHpfCoefficientsLocked(sampleRate);
+                float b0 = _tunerHpfB0, b1 = _tunerHpfB1, b2 = _tunerHpfB2, a1 = _tunerHpfA1, a2 = _tunerHpfA2;
+                float x1 = _tunerHpfX1, x2 = _tunerHpfX2, y1 = _tunerHpfY1, y2 = _tunerHpfY2;
+                for (int i = 0; i < samples.Length; i++)
                 {
-                    _samplesFilled++;
+                    float x0 = samples[i];
+                    float y0 = b0 * x0 + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+                    x2 = x1;
+                    x1 = x0;
+                    y2 = y1;
+                    y1 = y0;
+                    _ringBuffer[_ringWriteIndex] = y0;
+                    _ringWriteIndex = (_ringWriteIndex + 1) % _ringBuffer.Length;
+                    if (_samplesFilled < _ringBuffer.Length)
+                    {
+                        _samplesFilled++;
+                    }
+                }
+
+                _tunerHpfX1 = x1;
+                _tunerHpfX2 = x2;
+                _tunerHpfY1 = y1;
+                _tunerHpfY2 = y2;
+            }
+            else
+            {
+                for (int i = 0; i < samples.Length; i++)
+                {
+                    _ringBuffer[_ringWriteIndex] = samples[i];
+                    _ringWriteIndex = (_ringWriteIndex + 1) % _ringBuffer.Length;
+                    if (_samplesFilled < _ringBuffer.Length)
+                    {
+                        _samplesFilled++;
+                    }
                 }
             }
 
@@ -341,6 +385,7 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
                     if (pitchWindowLen >= 2048)
                     {
                         CopyTailToLinearLocked(pitchWindowLen);
+
                         _pitchDetector.NoiseGateDb = _noiseCalibrator.NoiseGateDb;
                         if (Mode == AudioAnalysisMode.TunerOnly && _tunerSustainSamplesRemaining > 0)
                         {
@@ -470,6 +515,27 @@ public sealed class LiveAudioAnalysisSession : IAsyncDisposable
         {
             _ringBuffer.AsSpan(0, length - firstPart).CopyTo(_analysisLinearBuffer.AsSpan(firstPart, length - firstPart));
         }
+    }
+
+    private void EnsureTunerHpfCoefficientsLocked(int sampleRate)
+    {
+        if (_tunerHpfSampleRate == sampleRate)
+        {
+            return;
+        }
+
+        // 2nd-order Butterworth high-pass at 48 Hz (Q = 1/sqrt(2)): preserves Drop A (55 Hz) while cutting <30 Hz rumble
+        double w0 = 2.0 * Math.PI * 48.0 / sampleRate;
+        double cosW0 = Math.Cos(w0);
+        double alpha = Math.Sin(w0) / Math.Sqrt(2.0);
+        double a0 = 1.0 + alpha;
+
+        _tunerHpfB0 = (float)(((1.0 + cosW0) * 0.5) / a0);
+        _tunerHpfB1 = (float)(-(1.0 + cosW0) / a0);
+        _tunerHpfB2 = (float)(((1.0 + cosW0) * 0.5) / a0);
+        _tunerHpfA1 = (float)((-2.0 * cosW0) / a0);
+        _tunerHpfA2 = (float)((1.0 - alpha) / a0);
+        _tunerHpfSampleRate = sampleRate;
     }
 
     private static double GetElapsedMs(long startTimestamp)

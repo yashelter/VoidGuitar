@@ -3,7 +3,7 @@ using Microsoft.Net.Http.Headers;
 using VoidGuitar.Storage;
 using VoidGuitar.UI;
 using VoidGuitar.UI.Tablature;
-#if WINDOWS
+#if VG_WINDOWS_TRAY
 using VoidGuitar.Web.Desktop;
 #endif
 
@@ -31,7 +31,7 @@ public static class Program
         (int port, string dataDirectory) = ResolveBootstrapSettings(webArgs);
         string url = $"http://localhost:{port}";
 
-#if WINDOWS
+#if VG_WINDOWS_TRAY
         if (!headless)
         {
             TrayHost.Run(

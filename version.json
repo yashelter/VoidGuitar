@@ -1,13 +1,13 @@
 {
   "repository": "yashelter/VoidGuitar",
-  "version": "1.6.1",
-  "tag": "v1.6.1",
+  "version": "1.6.2",
+  "tag": "v1.6.2",
   "windows": {
-    "version": "1.6.1",
-    "tag": "v1.6.1"
+    "version": "1.6.2",
+    "tag": "v1.6.2"
   },
   "android": {
-    "version": "1.6.1",
-    "tag": "v1.6.1"
+    "version": "1.6.2",
+    "tag": "v1.6.2"
   }
 }

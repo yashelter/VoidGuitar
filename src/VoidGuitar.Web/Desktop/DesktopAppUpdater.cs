@@ -1,4 +1,4 @@
-#if WINDOWS
+#if VG_WINDOWS_TRAY
 using System.Diagnostics;
 using System.Reflection;
 using System.Text.Json;

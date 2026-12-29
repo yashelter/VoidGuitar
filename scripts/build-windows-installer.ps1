@@ -51,6 +51,22 @@ dotnet publish (Join-Path $repoRoot "src\VoidGuitar.Web\VoidGuitar.Web.csproj") 
     -o $publishDir
 if ($LASTEXITCODE -ne 0) { throw "dotnet publish failed with exit code $LASTEXITCODE" }
 
+# Switch published apphost PE subsystem from CUI (3) to GUI (2) so launching VoidGuitar.Web.exe
+# never flashes a console window, while keeping OutputType=Exe during publish so Microsoft.NET.Sdk.Web
+# includes _framework/blazor.web.js in static web assets.
+$exePath = Join-Path $publishDir "VoidGuitar.Web.exe"
+if (Test-Path $exePath) {
+    $bytes = [System.IO.File]::ReadAllBytes($exePath)
+    $peOffset = [System.BitConverter]::ToInt32($bytes, 0x3C)
+    $subsystemOffset = $peOffset + 24 + 68
+    if ([System.BitConverter]::ToUInt16($bytes, $subsystemOffset) -eq 3) {
+        $bytes[$subsystemOffset] = 2
+        $bytes[$subsystemOffset + 1] = 0
+        [System.IO.File]::WriteAllBytes($exePath, $bytes)
+        Write-Host "==> Patched VoidGuitar.Web.exe PE subsystem to Windows GUI (no console window)." -ForegroundColor Cyan
+    }
+}
+
 Write-Host "==> Staging SoundFont banks from $SoundfontsDir..." -ForegroundColor Cyan
 if (Test-Path $stageSoundfontsDir) { Remove-Item -Recurse -Force $stageSoundfontsDir }
 New-Item -ItemType Directory -Force -Path $stageSoundfontsDir | Out-Null

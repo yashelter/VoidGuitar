@@ -476,6 +476,10 @@
     color: #9ca3af;
 }
 
+.gt-field-wide {
+    grid-column: 1 / -1;
+}
+
 .gt-field select {
     padding: 8px 10px;
     border-radius: 10px;

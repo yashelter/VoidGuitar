@@ -345,6 +345,14 @@
                         <option value="5">±5 ¢ (Быстрый)</option>
                     </select>
                 </label>
+                <label class="gt-field gt-field-wide">
+                    <span>Чувствительность микрофона (уровень: @($"{Controller.LatestLevel.RmsDb:0}") дБ)</span>
+                    <select value="@((int)Controller.MicSensitivity)" @onchange="OnSensitivityChanged">
+                        <option value="0">Высокая — тихая электрогитара (−72 дБ)</option>
+                        <option value="1">Стандартная — акустика (−56 дБ)</option>
+                        <option value="2">Шумная комната (−44 дБ)</option>
+                    </select>
+                </label>
             </div>
             <div class="gt-settings-actions">
                 <button type="button" class="gt-pill-secondary" disabled="@(!Controller.HasMicrophoneInput)" @onclick="ToggleListeningAsync">
@@ -396,7 +404,7 @@
                 class="gt-string-btn @(tuned ? "is-tuned" : null) @(active ? "is-active" : null) @(locked ? "is-locked" : null)"
                 aria-label="@($"Струна {slot.StringNumber} {slot.NoteName}")"
                 aria-pressed="@locked"
-                @onclick="() => OnStringClickedAsync(slot.StringNumber)">
+                @onclick="() => OnStringClicked(slot.StringNumber)">
             @letter
         </button>
     };
@@ -587,7 +595,7 @@
         }
     }
 
-    private async Task OnStringClickedAsync(int stringNumber)
+    private void OnStringClicked(int stringNumber)
     {
         if (!Controller.IsChromaticMode && Controller.LockedStringNumber == stringNumber)
         {
@@ -596,16 +604,15 @@
         else
         {
             Controller.SelectStringLock(stringNumber);
-            if (Controller.HasAudioOutput)
-            {
-                try
-                {
-                    await Controller.PlayReferenceToneAsync(stringNumber);
-                }
-                catch
-                {
-                }
-            }
+        }
+    }
+
+    private void OnSensitivityChanged(ChangeEventArgs args)
+    {
+        if (int.TryParse(args.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var val)
+            && Enum.IsDefined(typeof(TunerMicSensitivity), val))
+        {
+            Controller.SetMicSensitivity((TunerMicSensitivity)val);
         }
     }
 

@@ -31,7 +31,8 @@ public sealed class PocketTunerTests
 
         Assert.True(controller.CurrentSnapshot.HasSignal);
         Assert.Equal("A4", controller.CurrentSnapshot.DisplayNoteName);
-        Assert.True(controller.CurrentSnapshot.IsInTune);
+        Assert.True(controller.CurrentSnapshot.IsInTune,
+            $"Expected InTune, got {controller.CurrentSnapshot.DetectedFrequencyHz:F2} Hz ({controller.CurrentSnapshot.CentsOffset:F2} c, conf={controller.CurrentSnapshot.Confidence:F2}).");
         Assert.InRange(controller.CurrentSnapshot.CentsOffset, -1.5f, 1.5f);
     }
 
@@ -127,7 +128,8 @@ public sealed class PocketTunerTests
         // Tune 6th string E2 (82.4069 Hz)
         Feed(input, clock, Synthesize(82.4069));
         Assert.Contains(6, controller.TunedStrings);
-        Assert.True(controller.CurrentSnapshot.IsInTune);
+        Assert.True(controller.CurrentSnapshot.IsInTune,
+            $"Expected InTune, got {controller.CurrentSnapshot.DetectedFrequencyHz:F2} Hz ({controller.CurrentSnapshot.CentsOffset:F2} c, conf={controller.CurrentSnapshot.Confidence:F2}).");
         var activeSynth = Assert.IsType<ChordPreviewSynthesizer>(output.CurrentSource);
         Assert.True(activeSynth.IsActive);
 
@@ -142,7 +144,65 @@ public sealed class PocketTunerTests
         // Simulate microphone picking up the 587.33 Hz chime from the speaker immediately afterward
         Feed(input, clock, Synthesize(587.33));
         Assert.Equal(6, controller.CurrentSnapshot.TargetStringNumber);
-        Assert.True(controller.CurrentSnapshot.IsInTune);
+        Assert.True(controller.CurrentSnapshot.IsInTune,
+            $"Expected InTune, got {controller.CurrentSnapshot.DetectedFrequencyHz:F2} Hz ({controller.CurrentSnapshot.CentsOffset:F2} c, conf={controller.CurrentSnapshot.Confidence:F2}).");
+    }
+
+    [Fact]
+    public async Task QuietUnpluggedElectricGuitar_AtMinus62DbWithDcAndLowRumble_DetectsCleanlyAsync()
+    {
+        SimulatedAudioInputService input = CreateInput();
+        ManualClock clock = new();
+        await using ServiceProvider services = new ServiceCollection()
+            .AddSingleton<IAudioInputService>(input)
+            .BuildServiceProvider();
+        await using TunerUiController controller = new(services, timeProvider: clock);
+
+        await controller.StartListeningAsync();
+
+        // Warm up the open microphone with steady DC bias + 18 Hz handling rumble before plucking
+        float[] idleRumble = new float[SAMPLE_RATE / 4];
+        for (int i = 0; i < idleRumble.Length; i++)
+        {
+            idleRumble[i] = 0.015f + 0.0005f * MathF.Sin(2f * MathF.PI * 18f * i / SAMPLE_RATE);
+        }
+
+        Feed(input, clock, idleRumble);
+
+        // Synthesize very quiet unplugged electric guitar E2 (82.4069 Hz) at ~-62 dBFS + DC bias + 18 Hz rumble
+        float[] raw = new GuitarSignalSynthesizer().SynthesizeNote(
+            82.4069, 0.35, amplitude: 0.0014, new GuitarSynthOptions { SampleRate = SAMPLE_RATE, NoiseLevel = 0.00003f });
+        for (int i = 0; i < raw.Length; i++)
+        {
+            raw[i] += 0.015f + 0.0005f * MathF.Sin(2f * MathF.PI * 18f * (i + idleRumble.Length) / SAMPLE_RATE);
+        }
+
+        Feed(input, clock, raw);
+
+        Assert.True(controller.CurrentSnapshot.HasSignal, "Expected tuner to detect quiet -62 dBFS unplugged electric guitar.");
+        Assert.Equal(6, controller.CurrentSnapshot.TargetStringNumber);
+        Assert.True(controller.CurrentSnapshot.IsInTune,
+            $"Expected InTune, got {controller.CurrentSnapshot.DetectedFrequencyHz:F2} Hz ({controller.CurrentSnapshot.CentsOffset:F2} c, conf={controller.CurrentSnapshot.Confidence:F2}).");
+        Assert.InRange(controller.CurrentSnapshot.CentsOffset, -2.5f, 2.5f);
+    }
+
+    [Fact]
+    public async Task PocketTunerPage_TappingStringLocksWithoutPlayingReferenceToneAsync()
+    {
+        FakeOutputService output = new();
+        await using var ctx = new BunitContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        ctx.Services.AddVoidGuitarUi();
+        ctx.Services.AddSingleton<IAudioOutputService>(output);
+
+        var cut = ctx.Render<PocketTunerPage>();
+        var controller = ctx.Services.GetRequiredService<TunerUiController>();
+
+        cut.FindAll(".gt-string-btn").First().Click();
+
+        Assert.NotNull(controller.LockedStringNumber);
+        Assert.False(output.IsRunning);
+        Assert.Null(output.CurrentSource);
     }
 
     private static float[] Synthesize(double frequencyHz) =>

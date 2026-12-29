@@ -48,8 +48,8 @@ public sealed class TunerPitchSmoother
         }
 
         float delta = Math.Abs(median - _smoothed);
-        // Fast response on deliberate peg turns (> 6 cents), calm smoothing near center.
-        float alpha = delta > 12f ? 0.55f : delta > 5f ? 0.34f : 0.22f;
+        // Median3 already strips single-frame pluck spikes, so EMA can track peg turns and quiet plucks briskly.
+        float alpha = delta > 12f ? 0.72f : delta > 4f ? 0.48f : 0.30f;
         _smoothed += (median - _smoothed) * alpha;
         return _smoothed;
     }

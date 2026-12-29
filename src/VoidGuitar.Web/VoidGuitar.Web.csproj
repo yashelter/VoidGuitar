@@ -1,15 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
-    <TargetFramework Condition="$([MSBuild]::IsOSPlatform('Windows'))">net10.0-windows</TargetFramework>
-    <UseWindowsForms Condition="$([MSBuild]::IsOSPlatform('Windows'))">true</UseWindowsForms>
-    <OutputType Condition="$([MSBuild]::IsOSPlatform('Windows'))">WinExe</OutputType>
+    <DefineConstants Condition="$([MSBuild]::IsOSPlatform('Windows'))">$(DefineConstants);VG_WINDOWS_TRAY</DefineConstants>
     <ApplicationIcon Condition="Exists('Resources\voidguitar.ico')">Resources\voidguitar.ico</ApplicationIcon>
     <Product>VoidGuitar</Product>
     <AssemblyTitle>VoidGuitar</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup Condition="Exists('Resources\voidguitar.ico')">
-    <EmbeddedResource Include="Resources\voidguitar.ico" />
+    <Content Include="Resources\voidguitar.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup Condition="Exists('..\..\version.json')">
