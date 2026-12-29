@@ -170,6 +170,42 @@ public sealed class YinPitchDetector
                 tauEstimate = bestTau;
             }
 
+            // Step 3b: Decay harmonic guard — when a plucked guitar string decays, its 2nd or 3rd harmonic
+            // can overtake the fundamental f0 and dip cmndf[T0/2] or cmndf[T0/3] below YinThreshold.
+            // If cmndf[tauEstimate] still shows residual uncancelled fundamental energy (> 0.015) and
+            // 2*tau or 3*tau reduces the raw squared difference by >58%, prefer the true fundamental period.
+            if (cmndf[tauEstimate] > 0.015f)
+            {
+                float currentDiff = diff[tauEstimate];
+                for (int mul = 2; mul <= 3; mul++)
+                {
+                    int centerTau = tauEstimate * mul;
+                    if (centerTau > tauMax)
+                    {
+                        break;
+                    }
+
+                    int searchLo = Math.Max(tauMin, centerTau - 4);
+                    int searchHi = Math.Min(tauMax, centerTau + 4);
+                    int bestFundTau = centerTau;
+                    float bestFundDiff = diff[centerTau];
+                    for (int t = searchLo; t <= searchHi; t++)
+                    {
+                        if (diff[t] < bestFundDiff)
+                        {
+                            bestFundDiff = diff[t];
+                            bestFundTau = t;
+                        }
+                    }
+
+                    if (bestFundDiff < currentDiff * 0.42f && cmndf[bestFundTau] < 0.35f)
+                    {
+                        tauEstimate = bestFundTau;
+                        break;
+                    }
+                }
+            }
+
             float minCmndf = cmndf[tauEstimate];
             float confidence = Math.Clamp(1f - minCmndf, 0f, 1f);
 

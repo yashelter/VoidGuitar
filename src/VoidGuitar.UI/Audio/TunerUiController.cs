@@ -118,6 +118,13 @@ public sealed class TunerUiController : IAsyncDisposable
     private int _pendingAutoStringCount;
     private int? _inTuneStreakString;
     private int _inTuneStreakCount;
+    private float _prevFrameRmsDb = -100f;
+    private float _pluckPeakRmsDb = -100f;
+    private long? _pluckOnsetTimestamp;
+    private bool _pluckStringLocked;
+    private float _trackedFrequencyHz;
+    private float _outlierCandidateHz;
+    private int _outlierStreakCount;
 
     public TunerUiController(IServiceProvider services, ShellOverlayState? overlayState = null, TimeProvider? timeProvider = null)
     {
@@ -751,6 +758,7 @@ public sealed class TunerUiController : IAsyncDisposable
     {
         if (!reading.HasPitch || reading.FrequencyHz <= 0f || reading.Confidence < _tunerEngine.MinimumPitchConfidence)
         {
+            _prevFrameRmsDb = LatestLevel.RmsDb;
             _inTuneStreakString = null;
             _inTuneStreakCount = 0;
             _pendingAutoStringNumber = null;
@@ -786,17 +794,88 @@ public sealed class TunerUiController : IAsyncDisposable
         }
 
         long nowTimestamp = _timeProvider.GetTimestamp();
-        if (_lastSignalTimestamp is long prevSignalTs
-            && _timeProvider.GetElapsedTime(prevSignalTs, nowTimestamp).TotalMilliseconds > 120.0)
+        float currentRmsDb = LatestLevel.RmsDb;
+        float rmsRiseDb = currentRmsDb - _prevFrameRmsDb;
+        bool hadPrevSignal = _lastSignalTimestamp is not null;
+        double gapMs = _lastSignalTimestamp is long prevTs
+            ? _timeProvider.GetElapsedTime(prevTs, nowTimestamp).TotalMilliseconds
+            : double.MaxValue;
+
+        // Detect a fresh single-string pluck: either after >260 ms pause or a distinct >= +5.5 dB attack rise.
+        bool isNewPluck = !hadPrevSignal || gapMs > 260.0 || (currentRmsDb > -64f && rmsRiseDb >= 5.5f);
+        bool isSharpLoudAttack = currentRmsDb > -48f && rmsRiseDb >= 8.0f && hadPrevSignal && gapMs <= 260.0;
+        _prevFrameRmsDb = currentRmsDb;
+
+        if (isNewPluck)
         {
-            lock (_stateLock)
+            _pluckOnsetTimestamp = nowTimestamp;
+            _pluckPeakRmsDb = currentRmsDb;
+            _pluckStringLocked = false;
+            _outlierStreakCount = 0;
+            _pendingAutoStringNumber = null;
+            _pendingAutoStringCount = 0;
+            if (gapMs > 120.0)
             {
-                _pitchSmoother.Reset();
+                _trackedFrequencyHz = 0f;
+                lock (_stateLock)
+                {
+                    _pitchSmoother.Reset();
+                }
+            }
+
+            // Skip the initial chaotic pick snap / high-displacement tension swell on a sharp re-pluck.
+            if (isSharpLoudAttack)
+            {
+                return;
+            }
+        }
+        else if (_pluckOnsetTimestamp is long onsetTs)
+        {
+            double sincePluckMs = _timeProvider.GetElapsedTime(onsetTs, nowTimestamp).TotalMilliseconds;
+            if (sincePluckMs <= 140.0 && currentRmsDb > _pluckPeakRmsDb)
+            {
+                _pluckPeakRmsDb = currentRmsDb;
+            }
+
+            // Skip initial 55 ms transient only when pluck jumped sharply above ambient/previous decay.
+            if (sincePluckMs < 55.0 && _pluckPeakRmsDb > -45f && reading.Confidence < 0.86f)
+            {
+                return;
+            }
+
+            // Ignore noisy end-of-sustain tail once string has decayed >20 dB below pluck peak with weak confidence.
+            if (sincePluckMs > 220.0
+                && _pluckPeakRmsDb > -58f
+                && (_pluckPeakRmsDb - currentRmsDb) > 20.0f
+                && reading.Confidence < 0.72f)
+            {
+                return;
             }
         }
 
-        _lastSignalTimestamp = nowTimestamp;
-        _lastPitchReading = reading;
+        // Fold 2nd / 3rd decay harmonics back to the tracked single-string fundamental before string selection.
+        if (_trackedFrequencyHz > 0f)
+        {
+            for (int k = 2; k <= 3; k++)
+            {
+                float foldedHz = reading.FrequencyHz / k;
+                double diffToTrackedCents = Math.Abs(1200.0 * Math.Log2(foldedHz / _trackedFrequencyHz));
+                if (diffToTrackedCents <= 60.0)
+                {
+                    (int midi, string noteName, string pitchClass, float cents) =
+                        GuitarNoteFrequencies.FrequencyToPitchInfo(foldedHz);
+                    reading = reading with
+                    {
+                        FrequencyHz = foldedHz,
+                        MidiNote = midi,
+                        NoteName = noteName,
+                        PitchClass = pitchClass,
+                        CentsOffset = cents
+                    };
+                    break;
+                }
+            }
+        }
 
         int? stabilizedAutoString = null;
         if (!_isChromaticMode && _tunerEngine.LockedStringNumber is null)
@@ -813,9 +892,11 @@ public sealed class TunerUiController : IAsyncDisposable
 
             if (_stableAutoStringNumber is null)
             {
-                if (reading.Confidence >= 0.80f)
+                if (reading.Confidence >= 0.82f)
                 {
                     _stableAutoStringNumber = rawDetectedString;
+                    _pluckStringLocked = true;
+                    _trackedFrequencyHz = reading.FrequencyHz;
                     _pendingAutoStringNumber = null;
                     _pendingAutoStringCount = 0;
                 }
@@ -834,6 +915,8 @@ public sealed class TunerUiController : IAsyncDisposable
                     if (_pendingAutoStringCount >= 2)
                     {
                         _stableAutoStringNumber = rawDetectedString;
+                        _pluckStringLocked = true;
+                        _trackedFrequencyHz = reading.FrequencyHz;
                         _pendingAutoStringNumber = null;
                         _pendingAutoStringCount = 0;
                     }
@@ -845,38 +928,105 @@ public sealed class TunerUiController : IAsyncDisposable
             }
             else if (rawDetectedString != _stableAutoStringNumber.Value)
             {
-                bool chimeGuardActive = _timeProvider.GetTimestamp() < Volatile.Read(ref _chimeBleedGuardUntilTimestamp);
+                bool chimeGuardActive = nowTimestamp < Volatile.Read(ref _chimeBleedGuardUntilTimestamp);
                 if (chimeGuardActive && reading.Confidence < 0.78f)
                 {
                     return;
                 }
 
-                if (_pendingAutoStringNumber == rawDetectedString)
+                // Single-string rule: while a plucked string is decaying (no new pluck onset), keep auto-detection
+                // locked to that string so turning the peg or harmonic decay never jumps across strings.
+                // Only switch without an RMS jump if 6+ ultra-clean non-harmonic frames confirm another string.
+                bool isHarmonicOfTracked = false;
+                if (_trackedFrequencyHz > 0f)
                 {
-                    _pendingAutoStringCount++;
+                    double ratio = reading.FrequencyHz / _trackedFrequencyHz;
+                    isHarmonicOfTracked = Math.Abs(ratio - 2.0) < 0.14
+                        || Math.Abs(ratio - 3.0) < 0.20
+                        || Math.Abs(ratio - 0.5) < 0.07;
+                }
+
+                if (isHarmonicOfTracked || (_pluckStringLocked && reading.Confidence < 0.88f))
+                {
+                    _pendingAutoStringNumber = null;
+                    _pendingAutoStringCount = 0;
+                    stabilizedAutoString = _stableAutoStringNumber;
                 }
                 else
                 {
-                    _pendingAutoStringNumber = rawDetectedString;
-                    _pendingAutoStringCount = 1;
-                }
+                    if (_pendingAutoStringNumber == rawDetectedString)
+                    {
+                        _pendingAutoStringCount++;
+                    }
+                    else
+                    {
+                        _pendingAutoStringNumber = rawDetectedString;
+                        _pendingAutoStringCount = 1;
+                    }
 
-                var requiredFrames = reading.Confidence >= 0.88f ? 2 : 3;
-                if (_pendingAutoStringCount >= requiredFrames)
-                {
-                    _stableAutoStringNumber = rawDetectedString;
-                    _pendingAutoStringNumber = null;
-                    _pendingAutoStringCount = 0;
+                    int requiredFrames = !_pluckStringLocked
+                        ? (reading.Confidence >= 0.85f ? 2 : 3)
+                        : 6;
+                    if (_pendingAutoStringCount >= requiredFrames)
+                    {
+                        _stableAutoStringNumber = rawDetectedString;
+                        _pluckStringLocked = true;
+                        _trackedFrequencyHz = reading.FrequencyHz;
+                        _outlierStreakCount = 0;
+                        _pendingAutoStringNumber = null;
+                        _pendingAutoStringCount = 0;
+                    }
                 }
             }
             else
             {
+                _pluckStringLocked = true;
                 _pendingAutoStringNumber = null;
                 _pendingAutoStringCount = 0;
             }
 
             stabilizedAutoString = _stableAutoStringNumber;
         }
+
+        // Continuity / outlier gate while turning the peg on the active string:
+        // physical peg movement is smooth, so reject 1-3 frame >38-cent decay glitches before they cause 50+ swings.
+        if (_trackedFrequencyHz > 0f)
+        {
+            double jumpCents = Math.Abs(1200.0 * Math.Log2(reading.FrequencyHz / _trackedFrequencyHz));
+            if (jumpCents > 38.0)
+            {
+                if (_outlierStreakCount > 0 && Math.Abs(1200.0 * Math.Log2(reading.FrequencyHz / _outlierCandidateHz)) <= 25.0)
+                {
+                    _outlierStreakCount++;
+                }
+                else
+                {
+                    _outlierCandidateHz = reading.FrequencyHz;
+                    _outlierStreakCount = 1;
+                }
+
+                if (_outlierStreakCount < 4)
+                {
+                    _lastSignalTimestamp = nowTimestamp;
+                    return;
+                }
+
+                _trackedFrequencyHz = reading.FrequencyHz;
+                _outlierStreakCount = 0;
+            }
+            else
+            {
+                _trackedFrequencyHz = _trackedFrequencyHz * 0.65f + reading.FrequencyHz * 0.35f;
+                _outlierStreakCount = 0;
+            }
+        }
+        else
+        {
+            _trackedFrequencyHz = reading.FrequencyHz;
+        }
+
+        _lastSignalTimestamp = nowTimestamp;
+        _lastPitchReading = reading;
 
         RecomputeFromPitch(reading, "Живой сигнал", isSimulated: false, overrideAutoStringNumber: stabilizedAutoString);
         MaybeNotifyThrottled();
@@ -1064,6 +1214,13 @@ public sealed class TunerUiController : IAsyncDisposable
         _pendingAutoStringCount = 0;
         _inTuneStreakString = null;
         _inTuneStreakCount = 0;
+        _prevFrameRmsDb = -100f;
+        _pluckPeakRmsDb = -100f;
+        _pluckOnsetTimestamp = null;
+        _pluckStringLocked = false;
+        _trackedFrequencyHz = 0f;
+        _outlierCandidateHz = 0f;
+        _outlierStreakCount = 0;
         lock (_stateLock)
         {
             _pitchSmoother.Reset();

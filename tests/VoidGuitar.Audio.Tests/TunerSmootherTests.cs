@@ -172,4 +172,27 @@ public sealed class TunerSmootherTests
             Assert.InRange(finalNote.FrequencyHz, 1160f, 1190f);
         }
     }
+
+    [Theory]
+    [InlineData(82.4069)]
+    [InlineData(110.0)]
+    public void YinDetector_RecoversTrueFundamentalWhenSecondAndThirdHarmonicsOvertakeDuringDecay(double fundamentalHz)
+    {
+        const int sampleRate = 48000;
+        float[] samples = new float[4096];
+        for (int i = 0; i < samples.Length; i++)
+        {
+            double t = (double)i / sampleRate;
+            // Weak decayed fundamental (0.28) dominated by 2nd harmonic (1.0) and 3rd harmonic (0.65)
+            samples[i] = (float)(
+                0.28 * Math.Sin(2.0 * Math.PI * fundamentalHz * t) +
+                1.00 * Math.Sin(2.0 * Math.PI * (2.0 * fundamentalHz) * t + 0.3) +
+                0.65 * Math.Sin(2.0 * Math.PI * (3.0 * fundamentalHz) * t + 0.7));
+        }
+
+        var pitch = new YinPitchDetector().Detect(samples, sampleRate);
+        Assert.True(pitch.HasPitch);
+        double centsError = Math.Abs(1200.0 * Math.Log2(pitch.FrequencyHz / fundamentalHz));
+        Assert.True(centsError < 2.5, $"Expected {fundamentalHz:F2} Hz fundamental, got {pitch.FrequencyHz:F2} Hz ({centsError:F2} c).");
+    }
 }

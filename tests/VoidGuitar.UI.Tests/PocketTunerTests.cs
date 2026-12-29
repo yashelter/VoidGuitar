@@ -205,6 +205,62 @@ public sealed class PocketTunerTests
         Assert.Null(output.CurrentSource);
     }
 
+    [Fact]
+    public async Task SingleStringPluckAndPegTurn_StaysLockedWithout50CentSwingsDuringDecayAndSwitchesOnNextPluckAsync()
+    {
+        SimulatedAudioInputService input = CreateInput();
+        ManualClock clock = new();
+        await using ServiceProvider services = new ServiceCollection()
+            .AddSingleton<IAudioInputService>(input)
+            .BuildServiceProvider();
+        await using TunerUiController controller = new(services, timeProvider: clock);
+
+        await controller.StartListeningAsync();
+
+        // Build a single 1.1s decaying pluck of 6th string starting flat (-18c -> 0c peg turn)
+        // with dominant 2nd/3rd harmonics during decay so older tuners would jump to +50+ or switch strings.
+        int totalSamples = (int)(SAMPLE_RATE * 1.1);
+        float[] pluck6E = new float[totalSamples];
+        double phase = 0.0;
+        for (int i = 0; i < totalSamples; i++)
+        {
+            double progress = (double)i / totalSamples;
+            double currentCents = -18.0 * Math.Max(0.0, 1.0 - progress * 1.25); // smooth peg turn to 0c
+            double f0 = 82.4069 * Math.Pow(2.0, currentCents / 1200.0);
+            phase += 2.0 * Math.PI * f0 / SAMPLE_RATE;
+
+            // Fundamental decays faster than 2nd and 3rd harmonics
+            double envFund = 0.38 * Math.Exp(-2.6 * progress);
+            double envH2 = 0.44 * Math.Exp(-1.1 * progress);
+            double envH3 = 0.28 * Math.Exp(-1.3 * progress);
+            pluck6E[i] = (float)(envFund * Math.Sin(phase) + envH2 * Math.Sin(2.0 * phase) + envH3 * Math.Sin(3.0 * phase));
+        }
+
+        float maxObservedAbsCents = 0f;
+        var observedStrings = new HashSet<int>();
+        input.EnqueueSamples(pluck6E);
+        for (int offset = 0; offset < pluck6E.Length; offset += FRAME_SIZE)
+        {
+            int len = Math.Min(FRAME_SIZE, pluck6E.Length - offset);
+            clock.Advance(TimeSpan.FromSeconds((double)len / SAMPLE_RATE));
+            Assert.True(input.PumpNextFrame(len));
+            if (controller.CurrentSnapshot.HasSignal)
+            {
+                observedStrings.Add(controller.CurrentSnapshot.TargetStringNumber);
+                maxObservedAbsCents = Math.Max(maxObservedAbsCents, Math.Abs(controller.CurrentSnapshot.CentsOffset));
+            }
+        }
+
+        Assert.Single(observedStrings, 6);
+        Assert.True(maxObservedAbsCents < 26f, $"Expected smooth peg turn without 50+ swings, max |cents| was {maxObservedAbsCents:F1}.");
+        Assert.True(controller.CurrentSnapshot.IsInTune, $"Expected 6E to finish in tune, got {controller.CurrentSnapshot.CentsOffset:F2}c.");
+
+        // Now pluck 5th string A2 (110 Hz) loudly (distinct RMS rise) — auto-detection must immediately unlock and switch to string 5
+        Feed(input, clock, Synthesize(110.0));
+        Assert.Equal(5, controller.CurrentSnapshot.TargetStringNumber);
+        Assert.True(controller.CurrentSnapshot.IsInTune);
+    }
+
     private static float[] Synthesize(double frequencyHz) =>
         new GuitarSignalSynthesizer().SynthesizeNote(frequencyHz, 0.35, 0.8, new GuitarSynthOptions { SampleRate = SAMPLE_RATE });
 

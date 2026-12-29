@@ -113,7 +113,29 @@ const markup = `
             <button type="submit">Повторять</button>
         </div>
     </form>
-    <button data-id="click" title="Метроном" aria-label="Метроном">${icon('metro')}</button>
+    <div class="vp-metro">
+        <button data-id="click" title="Метроном" aria-label="Метроном">${icon('metro')}</button>
+        <button data-id="metroMenu" title="Настройки метронома" aria-label="Настройки метронома">
+            <svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+    </div>
+    <div data-id="metroPopover" popover="auto" aria-label="Настройки метронома">
+        <div class="vp-metro-head">
+            <strong>Метроном</strong>
+            <span data-id="metroVolText">80%</span>
+        </div>
+        <label class="vp-metro-vol">
+            <span>Громкость</span>
+            <input data-id="metroVol" type="range" min="0" max="150" step="5" value="80" aria-label="Громкость метронома">
+        </label>
+        <div class="vp-metro-sounds" role="radiogroup" aria-label="Звук метронома">
+            <button type="button" data-metro-sound="wood">Дерево</button>
+            <button type="button" data-metro-sound="click">Клик</button>
+            <button type="button" data-metro-sound="stick">Палочки</button>
+            <button type="button" data-metro-sound="soft">Мягкий</button>
+            <button type="button" data-metro-sound="sf2">Классика</button>
+        </div>
+    </div>
     <div class="vp-speed">
         <div><strong>Скорость</strong>
             <label><input data-id="speed" type="number" min="25" max="150" aria-label="Скорость в процентах">%</label>
@@ -143,7 +165,7 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
     const ui = Object.fromEntries([...host.querySelectorAll('[data-id]')].map(el => [el.dataset.id, el]));
     const key = 'vg:player:' + storageKey;
     const state = { speed:100, track:0, loop:false, start:1, end:4, tick:0, zoom:110, target:100,
-        volume:100, follow:true, rhythm:true };
+        volume:100, follow:true, rhythm:true, metroVolume:80, metroSound:'wood' };
     try { Object.assign(state, JSON.parse(localStorage.getItem(key))); }
     catch { ui.status.textContent = 'Не удалось прочитать настройки.'; }
 
@@ -577,6 +599,150 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
         ui.rangeEditor.hidePopover();
     };
 
+    const METRO_SOUNDS = new Set(['wood', 'click', 'stick', 'soft', 'sf2']);
+    if (!METRO_SOUNDS.has(state.metroSound)) state.metroSound = 'wood';
+    state.metroVolume = Math.max(0, Math.min(150, Number.isFinite(+state.metroVolume) ? +state.metroVolume : 80));
+
+    let previewCtx = null;
+    let noiseBuffer = null;
+    function getMetroContext() {
+        const outCtx = api.player?.output?.context;
+        if (outCtx && outCtx.state !== 'closed') return outCtx;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return null;
+        if (!previewCtx || previewCtx.state === 'closed') previewCtx = new AudioCtx();
+        return previewCtx;
+    }
+
+    function ensureNoiseBuffer(ctx) {
+        if (noiseBuffer && noiseBuffer.sampleRate === ctx.sampleRate) return noiseBuffer;
+        const len = Math.floor(ctx.sampleRate * 0.05);
+        noiseBuffer = ctx.createBuffer(1, len, ctx.sampleRate);
+        const data = noiseBuffer.getChannelData(0);
+        let seed = 0x517cc1b7;
+        for (let i = 0; i < len; i++) {
+            seed = (seed * 1664525 + 1013904223) >>> 0;
+            data[i] = (seed / 0x80000000) - 1;
+        }
+        return noiseBuffer;
+    }
+
+    function playMetroTick(soundId, accent = false, preview = false) {
+        const vol = (state.metroVolume / 100) * (preview ? 1 : (state.volume / 100));
+        if (vol <= 0.001) return;
+        const ctx = getMetroContext();
+        if (!ctx) return;
+        if (ctx.state === 'suspended') ctx.resume().catch(() => {});
+
+        const now = ctx.currentTime + 0.001;
+        const gainAmt = Math.min(1.6, vol * (accent ? 0.95 : 0.65));
+
+        if (soundId === 'soft') {
+            const osc = ctx.createOscillator();
+            const osc2 = ctx.createOscillator();
+            const g = ctx.createGain();
+            const f = accent ? 1046.5 : 783.99;
+            osc.type = 'sine';
+            osc.frequency.setValueAtTime(f, now);
+            osc2.type = 'sine';
+            osc2.frequency.setValueAtTime(f * 2, now);
+            const g2 = ctx.createGain();
+            g2.gain.setValueAtTime(0.18, now);
+            g.gain.setValueAtTime(0.0001, now);
+            g.gain.linearRampToValueAtTime(gainAmt * 0.55, now + 0.004);
+            g.gain.exponentialRampToValueAtTime(0.0008, now + 0.075);
+            osc.connect(g);
+            osc2.connect(g2);
+            g2.connect(g);
+            g.connect(ctx.destination);
+            osc.start(now);
+            osc2.start(now);
+            osc.stop(now + 0.08);
+            osc2.stop(now + 0.08);
+            return;
+        }
+
+        if (soundId === 'stick') {
+            const src = ctx.createBufferSource();
+            src.buffer = ensureNoiseBuffer(ctx);
+            const bp = ctx.createBiquadFilter();
+            bp.type = 'bandpass';
+            bp.frequency.setValueAtTime(accent ? 2650 : 2100, now);
+            bp.Q.setValueAtTime(3.2, now);
+            const g = ctx.createGain();
+            g.gain.setValueAtTime(gainAmt * 0.95, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.032);
+            src.connect(bp);
+            bp.connect(g);
+            g.connect(ctx.destination);
+            src.start(now);
+            src.stop(now + 0.036);
+
+            const body = ctx.createOscillator();
+            const bg = ctx.createGain();
+            body.type = 'triangle';
+            body.frequency.setValueAtTime(accent ? 640 : 490, now);
+            body.frequency.exponentialRampToValueAtTime(220, now + 0.022);
+            bg.gain.setValueAtTime(gainAmt * 0.42, now);
+            bg.gain.exponentialRampToValueAtTime(0.001, now + 0.026);
+            body.connect(bg);
+            bg.connect(ctx.destination);
+            body.start(now);
+            body.stop(now + 0.03);
+            return;
+        }
+
+        if (soundId === 'click') {
+            const osc = ctx.createOscillator();
+            const g = ctx.createGain();
+            osc.type = 'triangle';
+            osc.frequency.setValueAtTime(accent ? 1760 : 1240, now);
+            osc.frequency.exponentialRampToValueAtTime(accent ? 620 : 440, now + 0.022);
+            g.gain.setValueAtTime(gainAmt * 0.72, now);
+            g.gain.exponentialRampToValueAtTime(0.001, now + 0.028);
+            osc.connect(g);
+            g.connect(ctx.destination);
+            osc.start(now);
+            osc.stop(now + 0.032);
+            return;
+        }
+
+        // Default 'wood' (warm studio woodblock)
+        const baseF = accent ? 932.33 : 739.99;
+        const osc1 = ctx.createOscillator();
+        const osc2 = ctx.createOscillator();
+        const g = ctx.createGain();
+        const g2 = ctx.createGain();
+        osc1.type = 'sine';
+        osc1.frequency.setValueAtTime(baseF * 1.12, now);
+        osc1.frequency.exponentialRampToValueAtTime(baseF, now + 0.012);
+        osc2.type = 'sine';
+        osc2.frequency.setValueAtTime(baseF * 1.56, now);
+        g2.gain.setValueAtTime(0.32, now);
+        g2.gain.exponentialRampToValueAtTime(0.01, now + 0.022);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(gainAmt * 0.75, now + 0.002);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.048);
+        osc1.connect(g);
+        osc2.connect(g2);
+        g2.connect(g);
+        g.connect(ctx.destination);
+        osc1.start(now);
+        osc2.start(now);
+        osc1.stop(now + 0.052);
+        osc2.stop(now + 0.052);
+    }
+
+    api.midiEventsPlayedFilter = [at.midi.MidiEventType.AlphaTabMetronome];
+    api.midiEventsPlayed?.on(e => {
+        if (!state.click || state.metroSound === 'sf2') return;
+        for (const ev of e.events || []) {
+            if (ev.isMetronome || ev.type === at.midi.MidiEventType.AlphaTabMetronome) {
+                playMetroTick(state.metroSound, ev.metronomeNumerator === 0, false);
+            }
+        }
+    });
+
     function resetClean() {
         clean = 0;
         ui.clean.textContent = 'Чисто · 0/3';
@@ -584,9 +750,16 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
     function updateClick() {
         pressed(ui.click, state.click);
         pressed(ui.count, state.count);
-        api.metronomeVolume = state.click ? 0.7 : 0;
-        api.countInVolume = state.count ? 0.8 : 0;
-        sound.setClickActive(Boolean(state.click || state.count));
+        ui.metroVol.value = state.metroVolume;
+        ui.metroVolText.textContent = Math.round(state.metroVolume) + '%';
+        for (const btn of ui.metroPopover.querySelectorAll('[data-metro-sound]')) {
+            pressed(btn, btn.dataset.metroSound === state.metroSound);
+        }
+        const normVol = state.metroVolume / 100;
+        const useSf2Click = state.metroSound === 'sf2';
+        api.metronomeVolume = (state.click && useSf2Click) ? normVol : 0;
+        api.countInVolume = state.count ? Math.max(0.15, normVol) : 0;
+        sound.setClickActive(Boolean((state.click && useSf2Click) || state.count));
         save();
     }
     function practice() {
@@ -600,6 +773,28 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
         state[id] = !state[id];
         updateClick();
     };
+    ui.metroMenu.popoverTargetElement = ui.metroPopover;
+    ui.metroPopover.onbeforetoggle = event => {
+        if (event.newState === 'open' && !CSS.supports('position-anchor', '--metro')) {
+            const rect = ui.click.parentElement.getBoundingClientRect();
+            const width = 248;
+            const left = Math.max(8, Math.min(window.innerWidth - width - 8, rect.left + rect.width / 2 - width / 2));
+            ui.metroPopover.style.inset = 'auto';
+            ui.metroPopover.style.left = Math.round(left) + 'px';
+            ui.metroPopover.style.top = Math.max(8, Math.round(rect.top - 156)) + 'px';
+        }
+    };
+    ui.metroVol.oninput = () => {
+        state.metroVolume = Math.max(0, Math.min(150, +ui.metroVol.value || 0));
+        updateClick();
+    };
+    for (const btn of ui.metroPopover.querySelectorAll('[data-metro-sound]')) {
+        btn.onclick = () => {
+            state.metroSound = btn.dataset.metroSound;
+            updateClick();
+            playMetroTick(state.metroSound === 'sf2' ? 'click' : state.metroSound, true, true);
+        };
+    }
     ui.auto.onclick = () => {
         state.auto = !state.auto;
         practice();
@@ -699,6 +894,7 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
         window.removeEventListener('mouseup', onWindowMouseUp);
         learning.dispose();
         sound.dispose();
+        if (previewCtx && previewCtx.state !== 'closed') previewCtx.close().catch(() => {});
         api.destroy();
     });
     observer.observe(document.body, { childList:true, subtree:true });
