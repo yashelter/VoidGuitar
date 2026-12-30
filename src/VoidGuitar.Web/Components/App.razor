@@ -30,6 +30,9 @@
 </head>
 <body>
     <Routes @rendermode="new InteractiveServerRenderMode(prerender: false)" />
+    <script>
+        window.connectRhythm = (frame, files, source) => frame.contentWindow.connectLibrary(files, source);
+    </script>
     <script src="_framework/blazor.web.js"></script>
 </body>
 </html>

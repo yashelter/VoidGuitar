@@ -69,6 +69,7 @@
 .vg-desktop .vp-body { position:relative; display:flex; min-height:0; flex:1 }
 .vg-desktop .vp-paper { overflow:auto; flex:1; min-width:0; position:relative; scrollbar-color:#505968 transparent }
 .vg-desktop [data-id=score] { user-select:none; cursor:pointer }
+.vg-desktop .vp-paper .at-surface > div:last-child > svg { overflow:visible }
 .vg-desktop .at-cursor-bar { background:#65edb610 }
 .vg-desktop .at-cursor-beat { background:#4deda4; width:3px; box-shadow:0 0 8px #4deda46b }
 .vg-desktop .at-selection div {

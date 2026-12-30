@@ -1,0 +1,53 @@
+@using VoidGuitar.Core.Entities
+@using VoidGuitar.UI.Tablature
+@inject LocalTablatureStore Store
+@inject IJSRuntime Js
+@implements IDisposable
+
+<iframe @ref="_frame" title="Тренажёр ритма" src="rhythm.html" @onload="ConnectAsync"
+        style="display:block;width:100%;height:calc(100dvh - 65px);border:0"></iframe>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<Song> Songs { get; set; } = [];
+    [Parameter] public SongFile? Current { get; set; }
+    [Parameter] public bool OpenSong { get; set; }
+    [Parameter] public bool UseLoop { get; set; }
+
+    private ElementReference _frame;
+    private DotNetObjectReference<RhythmTrainer>? _reference;
+    private readonly CancellationTokenSource _lifetime = new();
+
+    private async Task ConnectAsync()
+    {
+        _reference ??= DotNetObjectReference.Create(this);
+        object[] files = Songs.SelectMany(song => song.Files.Select(file => new
+        {
+            file.Id, song.Title, song.Artist, file.FileName,
+            active = Current?.Id == file.Id,
+            open = OpenSong && Current?.Id == file.Id,
+            useLoop = UseLoop && Current?.Id == file.Id,
+            url = file.StoragePath.StartsWith("_content/", StringComparison.Ordinal) ? file.StoragePath : null
+        })).ToArray();
+        await Js.InvokeVoidAsync("connectRhythm", _lifetime.Token, _frame, files, _reference);
+    }
+
+    [JSInvokable]
+    public async Task<DotNetStreamReference?> ReadScoreAsync(Guid id)
+    {
+        SongFile? file = Songs.SelectMany(song => song.Files).FirstOrDefault(item => item.Id == id);
+        if (file is null || !Store.IsManaged(file.StoragePath, id) || !File.Exists(file.StoragePath))
+        {
+            return null;
+        }
+
+        byte[] bytes = await Store.ReadAsync(file.StoragePath, id, _lifetime.Token);
+        return new DotNetStreamReference(new MemoryStream(bytes, false));
+    }
+
+    public void Dispose()
+    {
+        _lifetime.Cancel();
+        _lifetime.Dispose();
+        _reference?.Dispose();
+    }
+}

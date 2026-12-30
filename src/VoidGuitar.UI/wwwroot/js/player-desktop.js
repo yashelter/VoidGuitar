@@ -101,6 +101,7 @@ const markup = `
             <span data-id="loopInfo">Такты</span>
             <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.7"/></svg>
         </button>
+        <button data-id="practiceRhythm" hidden title="Тренировать ритм выделенных тактов">Ритм ↗</button>
     </div>
     <form data-id="rangeEditor" popover="auto" aria-label="Границы повтора">
         <strong>Повтор по тактам</strong>
@@ -182,6 +183,8 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
         settings.notation.elements.set(at.NotationElement[name], false);
     }
     settings.display.padding = [24,22,24,44];
+    // The final SVG clips rhythm stems before the outer page padding starts.
+    settings.display.lastSystemPaddingBottom = 30;
     settings.display.creditInPlayer = ui.credit.isConnected;
     Object.assign(settings.display.resources, {
         staffLineColor:new at.model.Color(83,91,104),
@@ -380,6 +383,11 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
             syncLoopCaps();
         }
         updateLoopInfo(state.start, state.end, state.range);
+        const rhythm = host.closest('.vp-frame')?.querySelector('.vl-rhythm');
+        ui.practiceRhythm.hidden = !rhythm || !state.loop;
+        if (rhythm) rhythm.title = state.loop
+            ? 'Тренировать ритм · такты ' + state.start + '–' + state.end
+            : 'Тренировать ритм текущего такта';
         ui.bounds.disabled = false;
         ui.loop.title = state.loop ? 'Выключить повтор' : 'Включить повтор';
         pressed(ui.loop, state.loop);
@@ -585,6 +593,7 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
     };
     for (const button of host.querySelectorAll('[data-speed]')) button.onclick = () => speed(button.dataset.speed);
     ui.loop.onclick = () => setLoop(!state.loop, state.start, state.end, true);
+    ui.practiceRhythm.onclick = () => host.closest('.vp-frame')?.querySelector('.vl-rhythm')?.click();
     ui.bounds.popoverTargetElement = ui.rangeEditor;
     ui.rangeEditor.onbeforetoggle = event => {
         if (event.newState === 'open') {

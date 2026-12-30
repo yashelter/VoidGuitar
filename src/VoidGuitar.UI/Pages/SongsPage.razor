@@ -112,6 +112,10 @@
             <p class="vg-card-muted">Загрузка библиотеки песен и профиля навыков...</p>
         </section>
     }
+    else if (IsDesktopWeb && _activeTab == SongsTab.Rhythm)
+    {
+        <RhythmTrainer Songs="_songs" Current="@(_rhythmFile ?? SelectedFile)" OpenSong="@(_rhythmFile is not null)" UseLoop="_rhythmFromPlayer" />
+    }
     else if (IsWebLibrary)
     {
         Song[] matches = MatchingSongs.ToArray();
@@ -146,6 +150,9 @@
                     <div class="vl-resume">
                         <button class="vl-primary" @onclick="() => OpenVersionAsync(featured, version)">
                             <UiIcon Name="play" Size="18" />@(resume is null ? "Играть" : "Продолжить")
+                        </button>
+                        <button class="vl-train" @onclick="() => OpenRhythm(version)" title="Тренировать ритм этой версии">
+                            <UiIcon Name="metronome" Size="18" />Ритм
                         </button>
                         @if (resume is not null)
                         {
@@ -272,7 +279,13 @@
                                 <option value="@status">@label</option>
                             }
                         </select>
-                        <button class="vl-icon" title="Действия с песней" popovertarget="vl-info" @onclick="() => _detailsId = song.Id"><UiIcon Name="more" Size="18" /></button>
+                        <div class="vl-actions">
+                            @if (file is not null)
+                            {
+                                <button class="vl-train" title="Тренировать ритм" aria-label="Ритм — @song.Title" @onclick="() => OpenRhythm(file)"><UiIcon Name="metronome" Size="18" /><span>Ритм</span></button>
+                            }
+                            <button class="vl-icon" title="Действия с песней" popovertarget="vl-info" @onclick="() => _detailsId = song.Id"><UiIcon Name="more" Size="18" /></button>
+                        </div>
                     </article>
                 }
                 @if (rows.Length == 0)
@@ -1223,7 +1236,8 @@
     {
         Library = 0,
         Player = 1,
-        Songsterr = 2
+        Songsterr = 2,
+        Rhythm = 3
     }
 
     private const string SampleEtudeUrl = "_content/VoidGuitar.UI/samples/am-c-g-em-etude.musicxml";
@@ -1447,6 +1461,7 @@
             }
         </button>
     </div>
+    <button class="vl-rhythm" title="Ритм" aria-label="Ритм" aria-pressed="@(_activeTab == SongsTab.Rhythm ? "true" : "false")" @onclick="() => OpenRhythm(_activeTab == SongsTab.Player ? SelectedFile : null)"><UiIcon Name="metronome" Size="18" /><span>Ритм</span></button>
     <button aria-label="Этюды" title="Этюды" popovertarget="vl-studies"><UiIcon Name="guitar" Size="18" /><span>Этюды</span></button>
     <div id="vl-studies" popover="auto" class="vl-pop">
         <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">Этюд Am–C–G–Em</button>
@@ -1464,6 +1479,21 @@
             <img src="@Sunset(index)" alt="" />
         }
     </text>;
+
+    private SongFile? _rhythmFile;
+    private bool _rhythmFromPlayer;
+
+    private void OpenRhythm(SongFile? file)
+    {
+        if (_activeTab == SongsTab.Rhythm)
+        {
+            return;
+        }
+
+        _rhythmFromPlayer = _activeTab == SongsTab.Player;
+        _rhythmFile = file;
+        _activeTab = SongsTab.Rhythm;
+    }
 
     private Task OpenLibrarySongAsync(Song song, SongFile? file) =>
         file is null ? SelectSongAndOpenPlayerAsync(song) : OpenVersionAsync(song, file);

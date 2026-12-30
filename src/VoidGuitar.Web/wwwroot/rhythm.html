@@ -1,0 +1,897 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ритм · VoidGuitar</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--base:#111316;--surface:#191c20;--muted:#a2aab4;--line:#2c3036;--mint:#65edb6;--ink:#f3f5f7;--pad:clamp(22px,5vw,110px)}
+body{margin:0;background:var(--base);color:var(--ink);font:14px/1.4 "Segoe UI",sans-serif;font-variant-numeric:tabular-nums}
+button,a,input,select{font:inherit;color:inherit;outline-offset:3px;accent-color:var(--mint)}
+a,button,select{cursor:pointer;text-decoration:none}
+button,a,select,input,.box{background:#20242a;border:1px solid #34393f;padding:0 13px;border-radius:9px;height:38px;min-width:0}
+button,a,.row,.box,header,nav,.between{display:flex;align-items:center;gap:9px}
+button,a{justify-content:center;white-space:nowrap;font-weight:500;transition:background .15s,color .15s}
+button:hover,a:hover,select:hover{background:#30353b;color:white}
+button:active,a:active{transform:translateY(1px)}
+:focus-visible{outline:2px solid var(--mint)}
+[hidden]{display:none!important}
+svg{display:block;flex-shrink:0}
+.between{justify-content:space-between}
+.spacer{flex:1}
+.plain,.icon,.brand,.name,.version,.status,.art,nav button{background:none;border:0;color:#b7bec7}
+.icon{width:37px;padding:0}
+.primary,.primary:hover{color:#092219;background:var(--mint);border:0;font-weight:650;padding:0 18px;height:41px}
+.primary:hover{background:#8ff6cc}
+header{height:65px;background:#17191d;border-bottom:1px solid var(--line);padding:0 2.4vw;gap:14px}
+.brand{font-size:20px;letter-spacing:-.7px;font-weight:700;color:white;padding:0;gap:8px}
+.brand:hover{background:none}
+.divider{height:24px;width:1px;background:#34383e;margin:0 7px}
+header .active{color:var(--mint);background:#203830;border-color:#29493f}
+.box{width:clamp(235px,26vw,400px);background:#101215;color:var(--muted);gap:10px;padding:0 10px}
+.box:focus-within{border-color:var(--mint)}
+.box input{background:none;border:none;padding:0;outline:none;flex:1;color:white}
+kbd{font:12px "Segoe UI";display:inline-grid;place-items:center;min-width:20px;height:22px;border:1px solid #393d42;border-radius:5px}
+main{width:min(calc(100% - var(--pad)*2),1520px);margin:0 auto 50px}
+h1,h2,h3,p{margin:0}
+.title{margin:28px 0 21px}
+h1{font-size:30px;letter-spacing:-1px;font-weight:660}
+h2{font-size:22px;letter-spacing:-.5px}
+.title small{font-size:14px;margin:6px 0 0 4px;color:#929ba6;font-weight:500}
+
+main{max-width:1450px;margin-bottom:32px}
+.title{margin:26px 0 22px}
+p,small,.dim{color:var(--muted)}
+small{font-size:13px}
+h2{font-size:21px}
+h3{font-size:15px}
+nav{padding:4px;background:#0b0d0f;border:1px solid var(--line);border-radius:12px;gap:3px}
+nav button{height:33px}
+nav .chosen{background:#282e34;color:white}
+.grid{display:grid;grid-template-columns:clamp(245px,23vw,324px) 1fr;gap:26px}
+section,aside{min-width:0}
+aside h3{margin:4px 0 16px}
+.item{justify-content:start;padding:13px;height:auto;width:100%;margin-bottom:6px;gap:13px;border:1px solid transparent;text-align:left;background:none}
+.item.chosen{border-color:#386855;background:#1a3029;color:var(--mint)}
+.item small{display:block;font-weight:400;margin-top:3px}
+.tile{width:48px;height:46px;display:flex;align-items:center;justify-content:center;gap:3px;background:#25292f;border-radius:9px;color:#acb6c1}
+.tile i{width:3px;background:currentColor;border-radius:5px}
+.chosen .tile{background:#28493e;color:var(--mint)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:17px;overflow:hidden}
+.banner{background:linear-gradient(90deg,#12171efc,#151922cb 36%,#12171e12),url('/_content/VoidGuitar.UI/sunsets/1.webp') center/cover;padding:24px 28px;min-height:133px;display:flex;flex-direction:column;justify-content:center;gap:6px}
+.banner h2{font-size:27px;overflow-wrap:anywhere;line-height:1.15}
+.banner small,.mint{color:var(--mint)}
+.banner p{color:#d0d5df}
+.area{padding:23px 28px 20px}
+#review{margin-top:12px;flex-wrap:wrap}
+#review button{font-size:13px;height:30px}
+#review button[aria-pressed=true]{color:var(--mint);background:#203830;border-color:#396957}
+.pill{color:var(--mint);background:#213b33;border-radius:7px;padding:5px 10px;font-weight:600;font-size:13px}
+#track{position:relative;margin:25px 0 20px;display:grid;grid-template-columns:repeat(16,1fr);background:#121519;border-radius:11px;padding:0;overflow:hidden}
+.cell{height:155px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;padding:11px 0 16px;color:#79838e;font-size:13px;border-left:1px dashed #282d32}
+.cell.pulse{background:#1e2429;color:#fff;border-left:1px solid #393e45;font-size:16px}
+.mark{height:54px;width:58%;border-radius:7px;background:linear-gradient(#76f7c4,#41ba90);color:#103b2e;display:grid;place-items:center;font:bold 24px "Segoe UI"}
+.rest{height:2px;width:30%;background:#434a52}
+.dot{width:12px;height:12px;border-radius:50%;border:2px solid #4b565f}
+#cursor{position:absolute;height:100%;width:2px;background:#fff;box-shadow:0 0 12px white;pointer-events:none}
+.legend{gap:20px;flex-wrap:wrap;font-size:13px;color:var(--muted)}
+.legend b{margin-right:5px}
+.controls{padding:18px 26px;background:#15181c;border-top:1px solid var(--line);flex-wrap:wrap;gap:14px}
+.tempo{flex:1;max-width:390px;min-width:180px}
+.tempo input{padding:0;width:100%;height:18px;cursor:pointer}
+.tempo button{padding:0;background:none;border:none;height:20px;font-size:12px;color:#adb6c0}
+.tempo .mint{font-size:15px;color:var(--mint);min-width:68px}
+#tap{height:48px;background:#292e35;font-size:15px;touch-action:manipulation}
+#tap.hit{background:#32614f}
+kbd{padding:0 6px}
+.metrics{display:grid;grid-template-columns:repeat(3,1fr);margin:18px 0}
+.metrics div{padding:15px 25px;border-right:1px solid var(--line)}
+.metrics strong{font-size:24px;display:block;margin-top:4px}
+#hint{margin:8px 0;line-height:1.55}
+aside p{line-height:1.6;font-size:13px;margin:12px 0}
+aside select,aside #upload{width:100%;margin-bottom:10px}
+.sep{border-top:1px solid var(--line);margin:18px 0}
+button:disabled,select:disabled{opacity:.5;cursor:default}
+@media(max-width:1050px){.grid{grid-template-columns:225px 1fr;gap:14px}.area,.controls{padding:16px}.brand span,header button svg:not(.brand svg),header a.plain svg{display:none}header{gap:4px}.item{white-space:normal}.tile{flex:none}.mark{font-size:19px}}
+@media(max-width:800px){.grid{display:flex;flex-direction:column}header{height:auto;flex-wrap:wrap;padding:6px}.title{flex-wrap:wrap}#items{display:flex;overflow:auto}.item{min-width:190px}main{width:94%}.metrics div{padding:10px}.banner{padding:18px}.cell{height:124px}.mark{width:85%}.legend{gap:10px}.controls{gap:10px}.brand,.divider{display:none}}
+#example{margin:22px 0}
+#example div{display:grid;grid-template-columns:repeat(16,1fr);background:linear-gradient(transparent 49%,#586069 49% 55%,transparent 55%);height:16px;text-align:center;border-inline:1px solid #87909b}
+#example b{background:var(--surface);padding:0 3px}
+main:has(#song.chosen){max-width:none}
+#viewport{overflow:auto;overflow-anchor:none;max-height:max(390px,100dvh - 456px);scrollbar-color:#445c55 transparent;scrollbar-width:thin}
+#viewport:has(#notation[hidden]){overflow:visible}
+#notation{min-height:100px}
+#credit{font-size:11px;color:#a2aab4;float:right}
+#sheet{position:relative}
+#bar-marker,#beat-marker{position:absolute;pointer-events:none;border-radius:6px}
+#bar-marker{background:#65edb616;box-shadow:0 2px #65edb6}
+#beat-marker{background:#65edb628;border:1px solid var(--mint);z-index:2;top:10%;height:80%;width:24px;transform:translateX(-50%)}
+.cell{cursor:pointer}
+.cell:hover,.cell.selected{background:#294239}
+#explain{display:block;margin:6px 0;color:#c1ced4}
+#explain:empty{display:none}
+summary{cursor:pointer;color:var(--mint);font-size:13px}
+details p{margin:8px 0}
+details b{color:white}
+.banner{min-height:98px;padding:14px 26px}
+.cell{height:122px}
+#track{margin:12px 0}
+#review{max-height:85px;overflow:auto}
+main{width:94%;margin-bottom:14px}
+.title{margin:12px 0}
+.metrics{margin:10px 0}
+.metrics div{padding:9px 18px}
+#source label{flex:1;min-width:0;color:var(--muted)}
+#source label select{margin-top:5px}
+#pages{margin:10px 0;overflow:auto;padding:3px}
+#pages button{height:30px;flex:none}
+#pages button[aria-current=true]{background:#203830;color:var(--mint);border-color:#396957}
+#rangeTools{flex-wrap:wrap}
+#pages{flex:1;min-width:145px}
+#pages button{position:relative}
+#pages .missed{border-bottom:2px solid #ffbf76}
+#pages .clean{border-bottom:2px solid var(--mint)}
+#focus,#restore{font-size:13px;height:30px}
+#restore{color:var(--mint);margin:8px 0}
+#track .cell{background-color:transparent;border-radius:0;border-width:0 0 0 1px;justify-content:space-between}
+#track .cell.pulse{background:#1e2429}
+#track .cell:is(:hover,.selected){background:#294239}
+aside input[type=checkbox]{width:17px;height:17px;margin:6px 0;cursor:pointer}
+#guide,#demo{flex:none}
+.mark.legato{color:#08293d;background:#8acbff;font-size:16px}
+#tempoSteps{margin:8px 0;gap:6px}
+#tempoSteps button{padding:0 6px;flex:1;height:32px;font-size:13px}
+#tempoSteps button[aria-pressed=true]{color:var(--mint);background:#203830;border-color:#396957}
+@media(min-width:801px) and (max-height:900px){
+ .title{margin:8px 0}
+ .banner{min-height:64px;padding:8px 18px;gap:2px}
+ .banner h2{font-size:21px}
+ .banner p{display:none}
+ .area{padding:10px 18px}
+ #viewport{max-height:max(390px,100dvh - 313px)}
+ main:has(#song.chosen) .title{margin:4px 0}
+ main:has(#song.chosen) .area{padding-block:7px}
+ #pages{margin:3px 0}
+ #track{margin:6px 0}
+ #track .cell{height:92px;padding:4px 0 9px}
+ .mark{height:40px}
+ .controls{padding:9px 16px}
+}
+#lanes{position:absolute;inset:0;pointer-events:none;z-index:3}
+.lane{position:absolute;background:#111519;box-shadow:inset 1px 0 #536068;pointer-events:auto}
+.lane.current{background:#12221f;box-shadow:inset 1px 0 #65edb6,inset 0 -2px #65edb6}
+.lane .cell{position:absolute;transform:translateX(-50%);height:100%;padding:2px 0 4px;gap:0;border:0;border-radius:3px;background:none;font-size:11px;color:#95a2b0}
+.lane .pulse{background:#ffffff0b;color:#f1f5f8;font-size:13px}
+.lane .cell:is(:hover,.selected){background:#325446}
+.lane .mark{width:clamp(16px,calc(100% - 2px),28px);height:26px;font-size:18px;border-radius:4px;position:relative;z-index:1}
+.lane .legato{font-size:13px}
+.lane .dot{width:8px;height:8px;border-width:1px;font-size:13px}
+.lane .rest + .dot{visibility:hidden}
+.lane .tight:not(.pulse) b,.lane .tight .rest{visibility:hidden}
+.lane .cell:not(.pulse) b{max-width:100%;overflow:hidden}
+.lane .tight .mark{font-size:15px}
+.lane #cursor{opacity:.82;transform:translateX(-1px)}
+main.wide{width:98%;max-width:none}
+.wide .grid{grid-template-columns:minmax(0,1fr)}
+#panelToggle{margin-right:5px}
+#panelToggle[aria-expanded=false]{background:#203830;color:var(--mint)}
+@media(max-width:600px){.title h1{font-size:20px}}
+</style>
+
+<main>
+<div class="between title"><div class="row"><button id="panelToggle" aria-controls="settings" aria-expanded="true"><i data-icon="panel"></i> Настройки</button><h1>Тренажёр ритма</h1></div><nav><button id="solo" class="chosen"><i data-icon="tune"></i> Упражнения</button><button id="song"><i data-icon="music"></i> Из песни</button></nav></div>
+<div class="grid">
+<aside id="settings">
+<div id="library"><h3>Рисунки</h3><div id="items"></div></div>
+<div id="source" hidden><h3>Из библиотеки</h3><select id="version" aria-label="Песня и версия"></select>
+<select id="part" aria-label="Партия"></select><div class="row"><label>С такта<select id="bar" aria-label="Первый такт"></select></label><label>По такт<select id="endBar" aria-label="Последний такт"></select></label></div>
+<div id="tempoSteps" class="row" hidden></div>
+<p id="msg"></p><p>Нажми на цифру в табах или ячейку под ней, чтобы разобрать удар.</p></div>
+<div class="sep"></div><label class="between">Повторов <select id="repeat" style="width:auto;margin:0"></select></label><div class="sep"></div><h3>Как тренироваться</h3>
+<p>Отбивай рисунок пробелом или кнопкой «Удар». Если отключить прослушивание, перед стартом будет один такт отсчёта.</p>
+<p>На гитаре приглуши струны левой рукой. Веди медиатор ровно, даже в паузах.</p>
+<label class="row"><input type="checkbox" id="demo" checked> Сначала слушать фрагмент</label>
+<label class="row"><input type="checkbox" id="guide" checked> Подсказки во время игры</label>
+</aside>
+<section>
+<div class="card">
+<div class="banner"><small id="tag"></small><h2 id="name"></h2><p id="desc"></p></div>
+<div class="area">
+<div class="between"><div class="row"><span id="phase" class="pill" aria-live="polite">Готов к старту</span><small id="lap"></small></div><small id="meter">4/4 · 16-е</small></div>
+<div class="row" id="rangeTools"><div id="pages" class="row" hidden></div>
+<button id="focus" hidden>Только этот такт</button><button id="restore" hidden>Вернуть фрагмент</button></div>
+<div id="review" class="row" hidden></div>
+<div id="viewport"><div id="sheet"><div id="notation" hidden></div><div id="example"></div><i id="bar-marker" hidden></i><i id="beat-marker" hidden></i><div id="lanes"></div></div></div>
+<small id="explain"></small>
+<small id="credit" hidden>♪ alphaTab.net</small>
+<details><summary>Как читать табы и знаки</summary>
+<p><b>Струны</b> · Сверху самая тонкая, снизу самая толстая. Читай слева направо. Цифры друг над другом играются вместе.</p>
+<p><b>0 / 3 / ×</b> · Открытая струна / зажми третий лад / удар по заглушённой струне.</p>
+<p><b>4/4</b> · В такте четыре четверти. <b>♩ = 170</b> · Исходный темп песни. Для упражнения действует скорость на ползунке. <b>f</b> · Громко. <b>p</b> · Тихо.</p>
+<p><b>Ритм</b> · В 4/4 четверть длится одну долю. Одна перекладина под цифрами соединяет восьмые, две — шестнадцатые. Точка после длительности добавляет половину её длины.</p>
+<p><b>Дуга</b> · Между одинаковыми звуками тяни первый без нового удара. Между разными ладами играй легато. <b>H</b> — прижми струну на следующем ладу, <b>P</b> — сними палец с лёгким зацепом. На гитаре второй удар медиатором не нужен. В тренажёре нажми пробел на начало каждого нового звука.</p>
+<p><b>P.M.</b> · Слегка приглуши струны ребром ладони возле бриджа. <b>/ и \\</b> · Скользи пальцем вверх или вниз по грифу.</p>
+<p><b>↓ ↑</b> · В сетке это подсказка направления медиатора. Пробел нажимай один раз на каждую стрелку. Прочерк означает отсутствие новой атаки.</p>
+</details><div id="track"></div>
+<div class="row legend"><span><b class="mint">↓ ↑</b>Медиатор</span><span><b>—</b>Без удара</span><span class="spacer"></span><span style="color:#80b8ff">● Рано</span><span class="mint">● В ритме</span><span style="color:#ffbf76">● Поздно</span><span>× Пропуск</span></div>
+</div>
+<div class="row controls">
+<button class="primary" id="start"></button><button id="hear" title="Прослушать рисунок"><i data-icon="volume"></i> Слушать</button>
+<div class="row tempo"><div class="spacer"><input id="speed" type="range" min="20" max="260" step="0.5" value="80" aria-label="Темп"><div class="between" id="presets"></div></div><b class="mint" id="bpm"></b></div>
+<button id="tap">Удар <kbd>Пробел</kbd></button>
+</div></div>
+<div class="card metrics"><div><small>В ритме</small><strong class="mint" id="score">—</strong></div><div><small>Смещение</small><strong id="offset">—</strong></div><div><small>Серия точных ударов</small><strong id="combo">—</strong></div></div>
+<p id="hint"></p><small>Оценка по клавише или кнопке. Микрофон не используется. Задержка аудиоустройства может влиять на результат.</small>
+</section></div></main>
+<script type="module">
+import {measure,timeline,nearest,gridPositions} from './rhythm-timing.mjs'
+import * as at from '/_content/VoidGuitar.UI/lib/alphatab/alphaTab.min.mjs'
+import {buildSettings} from '/_content/VoidGuitar.UI/js/alphatab-interop.js'
+import {readPreviews} from '/_content/VoidGuitar.UI/js/library-previews.js'
+const $=q=>document.querySelector(q), all=q=>[...document.querySelectorAll(q)]
+const paths={volume:'M3 9h4l5-4v14l-5-4H3ZM16 8q4 4 0 8m3-11q6 7 0 14',
+panel:'M3 4h18v16H3ZM9 4v16',
+books:'M4 4v16M8 4v16M12 5v15M16 4l5 15',
+globe:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M3 12h18M12 3q-8 9 0 18 8-9 0-18',
+pick:'M4 4Q12 1 20 4Q23 10 12 21Q1 10 4 4ZM10 8l5 2-5 3Z',
+gear:'M10 2h4l.7 2.5 2 .9L19 4l2 3-1.6 2 .6 2 2 1v3l-2.6.5-1 1.8.6 2.2-3 2-2-1.8h-3l-2 1.8-3-2 .6-2.2-1-1.8L2 15v-4l2.5-.8.8-2L4 6l3-2 2 1ZM15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6',
+plus:'M5 12h14M12 5v14',history:'M3 5v6h6M3 11a9 9 0 1 1 2 7M12 7v5l3 2',
+play:'M6 4v16l13-8Z',left:'M15 5l-7 7 7 7',right:'M9 5l7 7-7 7',down:'M6 9l6 6 6-6',
+filter:'M3 7h3m4 0h11M3 17h11m4 0h3M10 7a2 2 0 1 1-4 0 2 2 0 1 1 4 0M18 17a2 2 0 1 1-4 0 2 2 0 1 1 4 0',
+sort:'M7 4v16m-4-4 4 4 4-4M13 5h8m-8 5h6m-6 5h4',
+layers:'M2 8l10-5 10 5-10 5ZM2 12l10 5 10-5M2 16l10 5 10-5',
+more:'M5 12h.2M12 12h.2M19 12h.2',x:'M5 5l14 14M19 5L5 19',
+upload:'M12 16V3M7 8l5-5 5 5M3 15v5h18v-5',
+music:'M10 17V5l10-2v12M10 17a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0M20 15a3.5 2.5 0 1 1-7 0 3.5 2.5 0 1 1 7 0',
+tune:'M5 4v7a7 7 0 0 0 14 0V4M12 18v4M9 22h6M12 4v7'
+}
+function icon(name,size=18){return '<svg aria-hidden="true" width="'+size+'" height="'+size+'" viewBox="0 0 24 24" fill="'+(name==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="'+(name==='more'?4:1.7)+'" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[name]+'"/></svg>'}
+all('[data-icon]').forEach(i=>i.outerHTML=icon(i.dataset.icon))
+
+const patterns=[
+ ['Четверти','Пульс',[0,4,8,12],'Считай вслух до четырёх. На каждый счёт — один удар.'],
+ ['Ровные восьмые','Чередование',[0,2,4,6,8,10,12,14],'Чередуй удары вниз и вверх без остановки руки.'],
+ ['Синкопа','Смещение акцента',[0,2,6,8,10,14],'Пропусти вторую и четвёртую доли. Сохрани движение руки.'],
+ ['Галоп','Три удара на долю',[0,2,3,4,6,7,8,10,11,12,14,15],'Одна восьмая и две шестнадцатые. Не ускоряй короткую пару.'],
+ ['Обратный галоп','Контроль атаки',[0,1,2,4,5,6,8,9,10,12,13,14],'Начни каждую долю с двух коротких ударов.'],
+ ['Шестнадцатые','Выносливость',Array.from({length:16},(_,i)=>i),'Держи амплитуду медиатора небольшой. Следи за четвёртой долей.']
+]
+let exercise=2,fromSong=false,title='',parts=[]
+let notes,ctx,bus,startAt,frame,targets=[],extra,mode='',lastLap,loopCount=3
+const speed=$('#speed'),tap=$('#tap')
+const colors=['#80b8ff','#65edb6','#ffbf76']
+function reset(){
+ $('#score').textContent=$('#offset').textContent=$('#combo').textContent='—'
+ $('#hint').textContent='После занятия здесь появится разбор. Цель — попадать в пределах ±45 мс.'
+}
+let phrase=[],page=0,lanes=[],original=null
+const cursor=document.createElement('i')
+cursor.id='cursor'
+cursor.hidden=true
+function draw(){
+ stop()
+ reset()
+ const [name,category,hits,desc]=patterns[exercise]
+ const first=$('#bar').selectedIndex
+ const last=$('#endBar').selectedIndex
+ phrase=fromSong?(parts[$('#part').selectedIndex]?.bars.slice(first,last+1)||[]):[{hits,slots:16,split:4,tempo:80,ticksPerSlot:240,meter:'4/4'}]
+ const pages=$('#pages')
+ pages.hidden=phrase.length<2
+ pages.replaceChildren()
+ phrase.forEach((_,index)=>{
+  const button=document.createElement('button')
+  button.textContent='Такт '+(first+index+1)
+  button.onclick=()=>{if(!mode)showBar(index)}
+  pages.append(button)
+ })
+ const invalid=phrase.findIndex(bar=>bar.error)
+ const playable=invalid<0&&phrase.some(row=>row.hits.length)
+ $('#start').disabled=$('#hear').disabled=!playable
+ $('#track').hidden=fromSong
+ $('#track').replaceChildren()
+ $('#lanes').replaceChildren()
+ lanes=phrase.map(buildLane)
+ $('#lanes').hidden=true
+ renderTab()
+ showBar(0)
+ updateTempo()
+ if(!original)remember()
+ $('#name').textContent=fromSong?title:name
+ $('#tag').textContent=fromSong?$('#part').value+'  /  '+(last>first?'Такты '+(first+1)+'–'+(last+1):'Такт '+(first+1)):'Упражнение 0'+(exercise+1)+'  /  '+category
+ $('#desc').textContent=fromSong?'Играй только начала звуков. Аккорд считается одним ударом.':desc
+ if(fromSong&&!score)$('#hint').textContent='Выбери песню из библиотеки.'
+ else if(invalid>=0)$('#hint').textContent='Такт '+(first+invalid+1)+' содержит затакт или неподдерживаемое деление. Выбери другие границы.'
+ else if(!playable)$('#hint').textContent='В этом фрагменте нет ударов. Выбери другие такты.'
+ all('.item').forEach((el,i)=>el.classList.toggle('chosen',exercise===i))
+}
+function showBar(index){
+ lanes[page]?.element.classList.remove('current')
+ $('.cell.selected')?.classList.remove('selected')
+ page=index
+ $('#explain').textContent=fromSong?'':'Нажми на цифру в табах или ячейку сетки, чтобы разобрать этот момент.'
+ const current=phrase[index]
+ notes=current?.hits||[]
+ $('#beat-marker').hidden=true
+ if(lanes[page]){
+  lanes[page].element.classList.add('current')
+  lanes[page].element.append(cursor)
+ }
+ scrollToBar()
+ $('#meter').textContent=current?(fromSong?'Такт '+(+$('#bar').value+page)+' · ':'')+current.meter+' · '+notes.length+' из '+current.slots:''
+ const pages=$('#pages')
+ pages.querySelector('[aria-current=true]')?.removeAttribute('aria-current')
+ const active=pages.children[page]
+ active?.setAttribute('aria-current','true')
+ if(active&&!pages.hidden)pages.scrollLeft=active.offsetLeft-pages.firstChild.offsetLeft-pages.clientWidth/2+active.offsetWidth/2
+ $('#focus').hidden=!!mode||phrase.length<2||!notes.length
+ $('#restore').hidden=!fromSong||!original||!!mode
+}
+function buildLane({slots,split,hits},index){
+ const element=fromSong?document.createElement('div'):$('#track')
+ const dots=[]
+ if(fromSong){
+  element.className='lane'
+  element.setAttribute('role','group')
+  element.setAttribute('aria-label','Такт '+(+$('#bar').value+index))
+  $('#lanes').append(element)
+ }else element.style.gridTemplateColumns='repeat('+slots+',minmax(0,1fr))'
+ const grid=hits.some(n=>n%2)||split%2?1:2
+ const labels={2:['','и'],3:['','три','оль'],4:['','е','и','а']}
+ for(let i=0;i<slots;i++){
+  const cell=document.createElement('button')
+  cell.className='cell'+(i%split===0?' pulse':'')
+  const count=i%split===0?i/split+1:labels[split]?.[i%split]||'·'
+  const attack=hits.includes(i)
+  const legato=attack&&legatoAt(i,index)
+  const mark=attack?'<span class="mark'+(legato?' legato':'')+'">'+(legato||(i/grid%2?'↑':'↓'))+'</span>':'<span class="rest"></span>'
+  cell.innerHTML='<b>'+count+'</b>'+mark+'<span class="dot"></span>'
+  cell.title='Доля '+(Math.floor(i/split)+1)+', шаг '+(i%split+1)+' из '+split
+  cell.onclick=()=>explain(index,i,cell)
+  dots.push(cell.lastElementChild)
+  element.append(cell)
+ }
+ return {element,dots}
+}
+function remember(){
+ if(fromSong&&score){
+  const key='vg:rhythm:'+files[$('#version').selectedIndex].id
+  const data={track:parts[$('#part').selectedIndex].index,start:+$('#bar').value,end:+$('#endBar').value,bpm:+speed.value}
+  try{localStorage.setItem(key,JSON.stringify(data))}catch{}
+ }
+}
+function restoreRange(){
+ if(!original)return
+ const {start,end}=original
+ original=null
+ bars(start,end)
+}
+$('#focus').onclick=()=>{
+ original={start:+$('#bar').value,end:+$('#endBar').value}
+ const selected=original.start+page
+ bars(selected,selected)
+}
+$('#restore').onclick=restoreRange
+function options(selector,values){
+ $(selector).replaceChildren(...values.map(t=>new Option(t,t)))
+}
+function bars(saved,end){
+ const hits=parts[$('#part').selectedIndex].bars
+ const labels=hits.map((_,i)=>String(i+1))
+ options('#bar',labels)
+ options('#endBar',labels)
+ const first=saved>0&&saved<=hits.length?saved-1:Math.max(0,hits.findIndex(row=>row.hits.length))
+ $('#bar').selectedIndex=first
+ $('#endBar').selectedIndex=Math.max(first,Math.min(hits.length-1,(end||saved||1)-1))
+ draw()
+}
+function switchMode(song){
+ fromSong=song
+ $('#library').hidden=song
+ $('#source').hidden=!song
+ $('#song').classList.toggle('chosen',song)
+ $('#solo').classList.toggle('chosen',!song)
+ if(song&&!score)loadSong();else draw()
+}
+patterns.forEach(([n,c,h],i)=>{
+ const b=document.createElement('button')
+ b.className='item'
+ b.innerHTML='<span class="tile">'+Array.from({length:8},(_,j)=>'<i style="height:'+(h.includes(j)?j%4?17:28:4)+'px"></i>').join('')+'</span><span>'+n+'<small>'+c+'</small></span>'
+ b.onclick=()=>{exercise=i;draw()}
+ $('#items').append(b)
+})
+$('#solo').onclick=()=>switchMode(false)
+$('#song').onclick=()=>switchMode(true)
+$('#part').onchange=()=>bars(+$('#bar').value,+$('#endBar').value)
+$('#bar').onchange=()=>{
+ original=null
+ if(+$('#bar').value>+$('#endBar').value)$('#endBar').value=$('#bar').value
+ draw()
+}
+$('#endBar').onchange=()=>{
+ original=null
+ if(+$('#endBar').value<+$('#bar').value)$('#bar').value=$('#endBar').value
+ draw()
+}
+let files=[],source,score,api,request=0
+window.connectLibrary=(items,bridge)=>{
+ files=items
+ source=bridge
+ options('#version',files.map(f=>[f.title,f.artist,f.fileName].filter(Boolean).join(' · ')))
+ $('#version').selectedIndex=Math.max(0,files.findIndex(f=>f.active))
+ if(files.some(f=>f.open))switchMode(true)
+ else if(fromSong)loadSong()
+}
+let rendered=null,markedSlot=null
+const laneHeight=60
+const laneGap=9
+function alignLanes(){
+ if(!fromSong||!score||!api.boundsLookup)return
+ const first=$('#bar').selectedIndex
+ for(const [index,lane] of lanes.entries()){
+  const bar=api.boundsLookup.findMasterBarByIndex(first+index)
+  if(!bar)return
+  const {x,w}=bar.realBounds
+  const row=bar.staffSystemBounds.realBounds
+  Object.assign(lane.element.style,{left:x+'px',width:w+'px',top:row.y+row.h-laneHeight-laneGap+'px',height:laneHeight+'px'})
+  const anchors=lane.dots.map((_,slot)=>{
+   const beat=phrase[index].hits.length?beatAt(slot,index):null
+   return beat?api.boundsLookup.findBeat(beat)?.onNotesX-x:null
+  })
+  const positions=gridPositions(anchors,w)
+  lane.positions=positions
+  lane.dots.forEach((dot,i)=>{
+   const cell=dot.parentElement
+   const left=i?positions[i]-positions[i-1]:2*positions[i]
+   const width=Math.min(left,positions[i+1]-positions[i])
+   cell.style.left=positions[i]+'px'
+   cell.style.width=width+'px'
+   cell.classList.toggle('tight',width<(phrase[index].split===3?24:12))
+  })
+ }
+ $('#lanes').hidden=false
+ scrollToBar()
+}
+function scrollToBar(){
+ if(!fromSong||!score||!api)return
+ const first=$('#bar').selectedIndex
+ const lookup=api.boundsLookup
+ const start=lookup?.findMasterBarByIndex(first)
+ const bar=lookup?.findMasterBarByIndex(first+page)
+ if(!start||!bar)return
+ const viewport=$('#viewport')
+ const offset=Math.max(0,Math.floor(start.staffSystemBounds.realBounds.y)-4)
+ $('#sheet').style.marginTop=-offset+'px'
+ const bounds=bar.realBounds
+ const marker=$('#bar-marker')
+ marker.hidden=phrase.length<2
+ Object.assign(marker.style,{left:bounds.x+'px',width:bounds.w+'px',top:bounds.y+'px',height:bounds.h-laneHeight-laneGap+'px'})
+ const row=bar.staffSystemBounds.realBounds
+ const top=Math.floor(row.y)-offset-4
+ const next=mode?lookup.findMasterBarByIndex(bar.staffSystemBounds.bars.at(-1).index+1):null
+ const bottom=next?.staffSystemBounds.realBounds??row
+ const visibleEnd=Math.min(top+viewport.clientHeight,Math.ceil(bottom.y+bottom.h)-offset)
+ if(top<viewport.scrollTop||visibleEnd>viewport.scrollTop+viewport.clientHeight){
+  viewport.scrollTop=top
+ }
+ if(!$('#beat-marker').hidden)highlight(markedSlot)
+}
+function renderTab(){
+ $('#example').hidden=fromSong
+ $('#notation').hidden=$('#credit').hidden=!fromSong||!score
+ $('#bar-marker').hidden=true
+ if(!fromSong){
+  $('#sheet').style.marginTop=''
+  $('#beat-marker').style.top=$('#beat-marker').style.height=''
+  $('#example').innerHTML=Array.from({length:6},(_,string)=>'<div>'+Array.from({length:16},(_,i)=>'<span>'+(string===5&&phrase[0].hits.includes(i)?'<b>0</b>':'')+'</span>').join('')+'</div>').join('')
+  return
+ }
+ if(!score)return
+ if(!api){
+  const settings=buildSettings($('#notation'),{staveProfile:'Tab',useWorkers:false,scale:.9})
+  settings.player.enablePlayer=false
+  settings.player.enableCursor=false
+  settings.display.justifyLastSystem=true
+  settings.display.lastSystemFillThreshold=0
+  settings.notation.rhythmMode=at.TabRhythmMode.ShowWithBeams
+  settings.display.creditInPlayer=true
+  settings.display.stretchForce=1.2
+  settings.display.systemPaddingTop=4
+  settings.display.systemPaddingBottom=settings.display.lastSystemPaddingBottom=(laneHeight+laneGap+8)/settings.display.scale
+  settings.display.padding=[10,8,10,8]
+  for(const name of ['ScoreTitle','ScoreArtist','ScoreSubTitle','ScoreAlbum','ScoreMusic','ScoreWords','ScoreWordsAndMusic','ScoreCopyright','GuitarTuning','TrackNames','ChordDiagrams'])settings.notation.elements.set(at.NotationElement[name],false)
+  Object.assign(settings.display.resources,{
+   staffLineColor:new at.model.Color(92,103,112),mainGlyphColor:new at.model.Color(236,245,242),
+   secondaryGlyphColor:new at.model.Color(172,189,192),barNumberColor:new at.model.Color(101,237,182)
+  })
+  api=new at.AlphaTabApi($('#notation'),settings)
+  api.postRenderFinished.on(alignLanes)
+  api.beatMouseDown.on(beat=>{
+   const index=beat.voice.bar.index-$('#bar').selectedIndex
+   if(mode||!fromSong||!phrase[index])return
+   if(index!==page)showBar(index)
+   if(!phrase[index].ticksPerSlot)return
+   const slot=Math.round(beat.displayStart/phrase[page].ticksPerSlot)
+   lanes[index].dots[slot]?.parentElement.click()
+  })
+ }
+ const part=parts[$('#part').selectedIndex]
+ const first=$('#bar').selectedIndex
+ const last=$('#endBar').selectedIndex
+ if(rendered?.part===part&&rendered.first===first&&rendered.last===last){
+  alignLanes()
+  return
+ }
+ rendered={part,first,last}
+ // AlphaTab needs the source of a tie or slur in the same layout as its destination.
+ const track=score.tracks[part.index]
+ const bars=track.staves[0].bars
+ let start=first
+ for(let i=last;i>=start;i--){
+  for(const voice of bars[i].voices)for(const beat of voice.beats)for(const note of beat.notes){
+   for(const origin of [note.tieOrigin,note.hammerPullOrigin,note.effectSlurOrigin,note.slideOrigin]){
+    if(origin)start=Math.min(start,origin.beat.voice.bar.index)
+   }
+  }
+ }
+ // Keep tie sources in a separate row above the visible selection.
+ track.lineBreaks=new Set(part.lineBreaks)
+ if(start<first)track.addLineBreaks(first)
+ api.settings.display.startBar=start+1
+ api.settings.display.barCount=last-start+1
+ api.updateSettings()
+ api.renderScore(score,[part.index])
+}
+async function loadSong(){
+ original=null
+ const token=++request
+ const f=files[$('#version').selectedIndex]
+ score=null
+ parts=[]
+ title=f?.title||'Нет доступных песен'
+ options('#part',[])
+ options('#bar',[])
+ options('#endBar',[])
+ draw()
+ $('#msg').textContent=f?'Открываем табулатуру…':'Добавь песню с табулатурой в библиотеку.'
+ if(!f)return
+ try{
+  const stream=f.url?await fetch(f.url):await source.invokeMethodAsync('ReadScoreAsync',f.id)
+  if(!stream)throw Error('Missing local file')
+  const bytes=new Uint8Array(await stream.arrayBuffer())
+  if(request!==token)return
+  const loaded=at.importer.ScoreLoader.loadScoreFromBytes(bytes,new at.Settings())
+  loaded.stylesheet.tabConfig.barNumber=at.model.BarNumberDisplay.AllBars
+  let tempo=loaded.tempo||80
+  const tempos=loaded.masterBars.map(bar=>{
+   if(bar.tempoAutomation?.value>0)tempo=bar.tempoAutomation.value
+   return tempo
+  })
+  parts=loaded.tracks.filter(t=>t.staves[0]?.tuning?.length&&!t.staves[0].isPercussion).map(t=>({
+   index:t.index,name:t.name||'Партия '+(t.index+1),lineBreaks:t.lineBreaks,bars:t.staves[0].bars.map((bar,i)=>measure(bar,tempos[i],at.model.GraceType.None))
+  }))
+  if(!parts.length)throw Error('No tablature')
+  score=loaded
+  options('#part',parts.map(p=>p.name))
+  const id=f.id.replaceAll('-','')
+  const state=readPreviews([id])[id]
+  let saved
+  if(!f.useLoop){
+   try{saved=JSON.parse(localStorage.getItem('vg:rhythm:'+f.id))}catch{}
+  }
+  const track=saved?.track??state?.track
+  const partIndex=parts.findIndex(p=>p.index===track)
+  $('#part').selectedIndex=Math.max(0,partIndex)
+  const part=parts[$('#part').selectedIndex]
+  const loop=f.useLoop&&state?.loop
+  const start=loop?state.start:saved?.start??state?.bar
+  const end=loop?state.end:saved?.end
+  const base=part.bars[start-1]?.tempo??part.bars.find(bar=>bar.hits.length)?.tempo??80
+  speed.value=saved?.bpm??(base*(state?.speed??100)/100)
+  speed.oninput()
+ $('#msg').textContent=(partIndex<0&&track!=null?'Выбрана первая партия со струнами. ':'')+'Один повтор — весь фрагмент. Нажимай пробел на каждую стрелку, H или P.'
+  bars(start,end)
+ }catch(error){
+  if(token!==request)return
+  console.error('Rhythm import failed',error)
+  score=null
+  $('#msg').textContent='Не удалось открыть партию со струнами. Проверь файл в плеере или выбери другую версию.'
+  draw()
+ }
+}
+$('#version').onchange=loadSong
+options('#repeat',Array.from({length:32},(_,i)=>String(i+1)))
+const preferencesKey='vg:rhythm:preferences'
+function setPanel(hidden){
+ $('#settings').hidden=hidden
+ $('main').classList.toggle('wide',hidden)
+ $('#panelToggle').setAttribute('aria-expanded',String(!hidden))
+ $('#panelToggle').title=hidden?'Показать настройки':'Свернуть настройки'
+}
+$('#panelToggle').onclick=()=>{
+ setPanel(!$('#settings').hidden)
+ savePreferences()
+}
+try{
+ const saved=JSON.parse(localStorage.getItem(preferencesKey))
+ setPanel(saved?.collapsed===true)
+ if(Number.isInteger(saved?.repeat)&&saved.repeat>=1&&saved.repeat<=$('#repeat').length)loopCount=saved.repeat
+ for(const key of ['guide','demo']){
+  if(typeof saved?.[key]==='boolean')$('#'+key).checked=saved[key]
+ }
+}catch{}
+function savePreferences(){
+ const settings={repeat:loopCount,guide:$('#guide').checked,demo:$('#demo').checked,collapsed:$('#settings').hidden}
+ try{localStorage.setItem(preferencesKey,JSON.stringify(settings))}catch{}
+}
+$('#repeat').value=String(loopCount)
+$('#repeat').onchange=()=>{stop();loopCount=+$('#repeat').value;savePreferences();reset()}
+function beatAt(slot,index=page){
+ if(!fromSong||!score)return
+ const part=parts[$('#part').selectedIndex]
+ const bar=score.tracks[part.index].staves[0].bars[$('#bar').selectedIndex+index]
+ const beats=bar.voices.flatMap(v=>v.beats).filter(b=>b.graceType===at.model.GraceType.None&&Math.abs(b.displayStart-slot*phrase[index].ticksPerSlot)<1)
+ return beats.find(b=>b.notes.some(n=>!n.isTieDestination))||beats[0]
+}
+function legatoAt(slot,index=page){
+ const notes=beatAt(slot,index)?.notes.filter(n=>!n.isTieDestination)
+ if(!notes?.length||!notes.every(n=>n.hammerPullOrigin))return ''
+ return notes[0].hammerPullOrigin.fret>notes[0].fret?'P':'H'
+}
+function highlight(slot){
+ markedSlot=slot
+ const marker=$('#beat-marker')
+ const beat=beatAt(slot)
+ const bounds=beat&&api?.boundsLookup?.findBeat(beat)
+ const x=fromSong?bounds?.onNotesX:$('#example').clientWidth*(slot+.5)/16
+ marker.hidden=!Number.isFinite(x)
+ if(!marker.hidden)marker.style.left=x+'px'
+ if(bounds){
+  const bar=bounds.barBounds.masterBarBounds.visualBounds
+  marker.style.top=bar.y+'px'
+  marker.style.height=bar.h+'px'
+ }
+}
+function explain(index,slot,cell){
+ if(mode||phrase[index].error)return
+ if(index!==page)showBar(index)
+ $('.cell.selected')?.classList.remove('selected')
+ cell.classList.add('selected')
+ highlight(slot)
+ const beat=beatAt(slot)
+ const label=cell.title+' · '
+ let text
+ if(!notes.includes(slot)){
+  text=beat?.isRest?'Пауза. Заглуши струны и продолжай считать.':'Нового удара нет. Продолжай считать.'
+ }else{
+  const strings=beat?beat.notes.filter(n=>!n.isTieDestination).map(n=>{
+   const number=beat.voice.bar.staff.tuning.length+1-n.string
+   return number+'-я '+(n.isDead?'заглушена':n.fret===0?'открытая':'лад '+n.fret)
+  }):['6-я открытая']
+  const duration=beat?({1:'целая',2:'половинная',4:'четверть',8:'восьмая',16:'шестнадцатая'})[beat.duration]:''
+  const technique=legatoAt(slot)
+  const tip=technique==='P'?'Сними палец с зацепом, без удара медиатором. ':technique==='H'?'Прижми струну левой рукой без удара медиатором. ':beat?.notes.some(n=>n.isPalmMute)?'Приглуши струны у бриджа. ':''
+  text=(strings.length>1?'Вместе — ':'Струна ')+strings.join(', ')+(duration?' · '+duration+(beat.dots?' с точкой':''):'')+'. '+tip+'Один пробел.'
+ }
+ $('#explain').textContent=label+text
+}
+window.addEventListener('pagehide',()=>{stop();api?.destroy();ctx?.close()})
+function stop(){
+ clearInterval(scheduler)
+ $('#beat-marker').hidden=true
+ all('.cell.selected').forEach(el=>el.classList.remove('selected'))
+ $('#review').hidden=true
+ cancelAnimationFrame(frame)
+ bus?.disconnect()
+ mode=''
+ $('#start').innerHTML=icon('play')+' Начать'
+ $('#hear').disabled=$('#start').disabled
+ $('#focus').hidden=phrase.length<2||!notes?.length
+ $('#restore').hidden=!fromSong||!original
+ for(const button of $('#pages').children)button.className=''
+ $('#phase').textContent='Готов к старту'
+ $('#lap').textContent=''
+ cursor.hidden=true
+}
+function clickAt(t,hz,volume){
+ const osc=ctx.createOscillator(),gain=ctx.createGain()
+ osc.frequency.value=hz
+ gain.gain.setValueAtTime(volume,t)
+ gain.gain.exponentialRampToValueAtTime(.0001,t+.045)
+ osc.connect(gain).connect(bus)
+ osc.start(t);osc.stop(t+.05)
+}
+function clock(timestamp=performance.now()){
+ const output=ctx.getOutputTimestamp?.()
+ if(!output?.performanceTime)return ctx.currentTime
+ return Math.min(ctx.currentTime,output.contextTime+(timestamp-output.performanceTime)/1000)
+}
+let plan,nextBar=0,scheduler,firstPass=true
+async function run(listen){
+ if(mode){stop();return}
+ if($('#start').disabled)return
+ ctx??=new AudioContext()
+ await ctx.resume()
+ stop();reset()
+ mode=listen?'listen':'practice'
+ bus=ctx.createGain();bus.connect(ctx.destination)
+ plan=timeline(phrase,+speed.value)
+ firstPass=listen||$('#demo').checked
+ lastLap=-1
+ targets=[];extra=0
+ $('#start').textContent='■  Стоп'
+ $('#hear').disabled=true
+ $('#focus').hidden=true
+ showBar(0)
+ nextBar=0
+ if(!firstPass){
+  const countIn=plan.pages[0].end
+  startAt=ctx.currentTime+.18+countIn-plan.duration
+  nextBar=phrase.length
+  for(let i=0;i<phrase[0].slots;i+=phrase[0].split)clickAt(startAt+plan.duration-countIn+i*plan.pages[0].step,i===0?1300:920,.12)
+ }else startAt=ctx.currentTime+.18
+ schedule()
+ scheduler=setInterval(schedule,60)
+ animate()
+}
+function schedule(){
+ const count=mode==='listen'?1:loopCount+1
+ while(nextBar<count*phrase.length){
+  const lap=Math.floor(nextBar/phrase.length)
+  const index=nextBar%phrase.length
+  const {start,step}=plan.pages[index]
+  const at=startAt+lap*plan.duration+start
+  if(at>ctx.currentTime+.35)return
+  const bar=phrase[index]
+  for(let i=0;i<bar.slots;i+=bar.split)clickAt(at+i*step,i===0?1300:920,.12)
+  for(const i of bar.hits){
+    const t=at+i*step
+    if(!lap||$('#guide').checked)clickAt(t,360,lap?.12:.29)
+    if(lap)targets.push({t,i,index,lap,window:Math.min(.13,step*.8)})
+  }
+  nextBar++
+ }
+}
+function paint(target){
+ const el=lanes[target.index].dots[target.i]
+ const d=target.delta
+ if(d==null){el.style='border:0;color:#9da4ac;line-height:10px';el.textContent='×';el.title='Пропуск';return}
+ el.style.background=el.style.borderColor=colors[Math.abs(d)<=45?1:d<0?0:2]
+ el.title=(d>0?'+':'')+d+' мс'
+}
+function animate(){
+ const now=clock()
+ const elapsed=Math.max(0,now-startAt)
+ const lap=Math.floor(elapsed/plan.duration)
+ if(lap>loopCount||mode==='listen'&&lap>0){
+  if(mode==='listen'){stop();return}
+  if(elapsed<(loopCount+1)*plan.duration+.14){frame=requestAnimationFrame(animate);return}
+  finish();return
+ }
+ const local=!firstPass&&!lap?Math.max(0,elapsed-plan.duration+plan.pages[0].end):elapsed-lap*plan.duration
+ const current=plan.pages.findIndex(bar=>local<bar.end)
+ if(current>=0&&page!==current)showBar(current)
+ if(lap!==lastLap){
+  $('#phase').textContent=lap?'Твоя очередь':firstPass?'Слушай':'Отсчёт'
+  $('#lap').textContent=lap?'Повтор '+lap+' из '+loopCount:mode==='listen'?'':'Затем повторов — '+loopCount
+  clearDots()
+  lastLap=lap
+ }
+ for(let n=targets.length-1;n>=0;n--){
+  const target=targets[n]
+  if(target.lap<lap||(target.lap===lap&&target.index<page-1))break
+  if(target.lap===lap&&!lanes[target.index].dots[target.i].title&&(target.delta!=null||now-target.t>target.window))paint(target)
+ }
+ const pos=(local-plan.pages[page].start)/plan.pages[page].step
+ const slot=Math.floor(pos)
+ if(notes.includes(slot))highlight(slot)
+ else if(slot<notes[0])$('#beat-marker').hidden=true
+ cursor.hidden=now<startAt
+ const positions=lanes[page].positions
+ if(positions){
+  cursor.style.left=positions[slot]+(positions[slot+1]-positions[slot])*(pos-slot)+'px'
+ }else cursor.style.left=pos/phrase[page].slots*100+'%'
+ frame=requestAnimationFrame(animate)
+}
+function clearDots(){
+ for(const lane of lanes)for(const el of lane.dots){
+  if(el.title){el.style='';el.title=el.textContent=''}
+ }
+}
+function hit(event){
+ tap.classList.add('hit');setTimeout(()=>tap.classList.remove('hit'),90)
+ if(mode!=='practice')return
+ const now=clock(event?.timeStamp)
+ if(now<startAt+plan.duration-Math.min(.13,plan.pages[0].step*.8)||now>=startAt+(loopCount+1)*plan.duration)return
+ const near=nearest(targets,now)
+ if(!near){extra++;return}
+ near.delta=Math.round((now-near.t)*1000)
+ if(lastLap===near.lap)paint(near)
+}
+function finish(){
+ stop()
+ $('#phase').textContent='Разбор'
+ const review=$('#review')
+ review.replaceChildren()
+ review.hidden=false
+ for(let lap=1;lap<=loopCount;lap++){
+  const hits=targets.filter(t=>t.lap===lap)
+  const button=document.createElement('button')
+  button.textContent='Повтор '+lap+' · '+hits.filter(t=>Math.abs(t.delta)<=45).length+'/'+hits.length
+  button.onclick=()=>{
+   all('#review button').forEach(b=>b.setAttribute('aria-pressed',String(b===button)))
+   clearDots()
+   const missed=new Set(hits.filter(t=>!(Math.abs(t.delta)<=45)).map(t=>t.index))
+   Array.from($('#pages').children).forEach((el,i)=>{
+    el.className=missed.has(i)?'missed':phrase[i].hits.length?'clean':''
+   })
+   hits.forEach(paint)
+  }
+  review.append(button)
+ }
+ const errors=phrase.map(()=>0)
+ for(const t of targets)if(!(Math.abs(t.delta)<=45))errors[t.index]++
+ const hardest=errors.indexOf(Math.max(...errors))
+ if(errors[hardest])showBar(hardest)
+ review.lastChild.click()
+ const played=targets.filter(t=>t.delta!=null)
+ const avg=played.length?Math.round(played.reduce((s,t)=>s+t.delta,0)/played.length):0
+ let streak=0,best=0,good=0
+ for(const t of targets){
+  if(Math.abs(t.delta)<=45){good++;best=Math.max(best,++streak)}else streak=0
+ }
+ const percent=Math.round(good/(targets.length+extra)*100)
+ $('#score').textContent=percent+'%'
+ $('#offset').textContent=played.length?(avg>0?'+':'')+avg+' мс':'—'
+ $('#combo').textContent=best
+ $('#hint').textContent='Точных '+good+' из '+targets.length+' · Пропущено '+(targets.length-played.length)+' · Лишних '+extra+'. '+(!played.length?'После прослушивания начни отбивать рисунок пробелом.':percent>=90?'Попробуй ещё раз без подсказок или прибавь 5 BPM.':avg>25?'Ты запаздываешь. Начинай движение руки чуть раньше.':avg< -25?'Ты спешишь. Дождись щелчка на сильной доле.':'Снизь темп на 10 BPM и проговори счёт вслух.')
+ $('#start').textContent='Повторить'
+}
+
+$('#start').onclick=()=>run(false)
+$('#hear').onclick=()=>run(true)
+tap.onpointerdown=hit
+tap.onclick=e=>{if(!e.detail)hit()}
+document.onkeydown=e=>{
+ if(e.code==='Space'&&!e.target.matches('input[type=number]')){
+  e.preventDefault()
+  if(!e.repeat)hit(e)
+ }
+ if(e.key==='Escape')stop()
+}
+document.onvisibilitychange=()=>{if(document.hidden&&mode)stop()}
+$('#guide').onchange=$('#demo').onchange=()=>{stop();savePreferences()}
+function updateTempo(){
+ $('#bpm').textContent=speed.value+' BPM'
+ const base=phrase[0]?.tempo
+ $('#tempoSteps').hidden=!fromSong||!base
+ if(!base)return
+ for(const button of $('#tempoSteps').children){
+  const target=base*Number(button.dataset.percent)/100
+  button.title=target+' BPM'
+  button.disabled=target<+speed.min||target>+speed.max
+  button.setAttribute('aria-pressed',String(Math.abs(target-speed.value)<=.25))
+ }
+}
+speed.oninput=()=>{if(mode)stop();updateTempo()}
+speed.onchange=()=>{if(!original)remember()}
+for(const percent of [25,50,75,100]){
+ const button=document.createElement('button')
+ button.textContent=percent+'%'
+ button.dataset.percent=percent
+ button.onclick=()=>{
+  speed.value=phrase[0].tempo*percent/100
+  speed.oninput()
+  speed.onchange()
+ }
+ $('#tempoSteps').append(button)
+}
+for(const bpm of [20,80,140,200,260]){
+ const b=document.createElement('button')
+ b.textContent=bpm
+ b.onclick=()=>{speed.value=bpm;speed.oninput();speed.onchange()}
+ $('#presets').append(b)
+}
+draw()
+speed.oninput()
+</script></html>

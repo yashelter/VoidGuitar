@@ -88,8 +88,17 @@
 .vl .vl-tools button,.vl-order { font-size:13px; height:35px; background:#1a1d21; color:#d0d5da }
 .vl .vl-order select { font-size:13px; height:32px; padding:0; border:0; background:none }
 .vl option { color:#edf2f6; background:#20242a }
+.vl-actions { display:flex; justify-content:end; gap:2px }
+.vl .vl-content .vl-train { gap:6px; color:var(--mint); background:#172a27; border:1px solid #2c5146 }
+.vl .vl-content .vl-train:hover { background:#234138 }
+.vl .vl-actions .vl-train { padding:0 9px; font-size:13px; height:34px; align-self:center }
+.vl .vl-resume .vl-train { height:43px; background:#101a1ed9 }
+@media(max-width:1040px){
+    .vl .vl-actions .vl-train span { display:none }
+    .vl .vl-actions .vl-train { padding:0 7px }
+}
 .vl-grid {
-    display:grid; grid-template-columns:minmax(220px,2.4fr) minmax(100px,1fr) minmax(90px,.8fr) minmax(86px,.8fr) minmax(110px,1fr) minmax(132px,1.15fr) 36px;
+    display:grid; grid-template-columns:minmax(220px,2.4fr) minmax(100px,1fr) minmax(90px,.8fr) minmax(86px,.8fr) minmax(110px,1fr) minmax(132px,1.15fr) 120px;
     gap:12px; align-items:center; padding:0 12px;
 }
 .vl-head { height:45px; font-size:12px; color:#929ba5; font-weight:500 }
@@ -160,7 +169,7 @@
     .vl .vl-tools { justify-content:space-between; grid-row:1 }
     .vl nav button { height:42px }
     .vl .vl-brand span,.vl .vl-grid .vl-level { display:none }
-    .vl-grid { grid-template-columns:minmax(172px,2fr) 1fr 85px 100px 132px 32px }
+    .vl-grid { grid-template-columns:minmax(172px,2fr) 1fr 85px 100px 132px 74px }
 }
 @media(max-width:800px){
     .vg-web-main .vl { --pad:16px }
@@ -173,7 +182,7 @@
     .vl .vl-hero { padding:20px }
     .vl .vl-meta { gap:6px; font-size:13px }
     .vl .vl-grid :is(.vl-bpm,.vl-versions) { display:none }
-    .vl-grid { grid-template-columns:minmax(160px,2fr) 1fr 132px 32px; padding:0 4px; gap:6px }
+    .vl-grid { grid-template-columns:minmax(160px,2fr) 1fr 132px 74px; padding:0 4px; gap:6px }
     .vl .vl-resume { gap:8px }
     .vl .vl-resume .vl-primary { font-size:14px }
 }
@@ -181,7 +190,7 @@
     .vl .vl-grid .vl-tune,.vl .vl-header [aria-selected=true],.vl .vl-title small,.vl-carousel span,.vl-resume strong { display:none }
     .vl .vl-header button { padding:0 5px; font-size:12px; gap:4px }
     .vl .vl-header .vl-brand { max-width:32px }
-    .vl-grid { grid-template-columns:minmax(120px,1fr) 116px 32px }
+    .vl-grid { grid-template-columns:minmax(104px,1fr) 106px 74px }
     .vl .vl-track .vl-status { font-size:12px; padding-right:0 }
     .vl .vl-song { gap:8px }
     .vl .vl-song .vl-art { width:38px; height:40px }
@@ -236,3 +245,6 @@
     .vs-track .vs-info { min-width:120px }
     .vl .vs-search .vl-primary { width:auto }
 }
+.vl .vl-header .vl-rhythm[aria-pressed=true] { color:#65edb6; background:#203830 }
+@media(max-width:1850px) { .vp-nav .vl-rhythm span { display:none } }
+@media(max-width:1130px) { .vl-header .vl-rhythm span { display:none } }
