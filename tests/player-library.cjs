@@ -24,7 +24,7 @@ const assert = require('node:assert/strict');
         ? route.continue() : route.abort());
     let host;
     async function start() {
-        host = spawn('dotnet',['VoidGuitar.Web.dll'],{
+        host = spawn('dotnet',['VoidGuitar.Web.dll','--headless'],{
             cwd:dir, windowsHide:true, env:{...process.env,VoidGuitar__DataDirectory:data,VoidGuitar__Port:String(port)}
         });
         host.stderr.pipe(process.stderr);
@@ -54,9 +54,9 @@ const assert = require('node:assert/strict');
         await page.locator('#vl-studies').getByText('Хроматика',{exact:true}).click();
         await ready();
         await page.locator('.vg-notice-close').click();
-        for (const width of [1024,1280,1920,1366]) {
+        for (const width of [1024,1280,1351,1551,1751,1920,1941,1366]) {
             await page.setViewportSize({width,height:768});
-            for (const selector of ['.vg-desktop > header','.vp-transport']) {
+            for (const selector of ['.vp-nav .vl-header','.vg-desktop > header','.vp-transport']) {
                 assert.ok(await page.locator(selector).evaluate(el=>el.scrollWidth <= el.clientWidth),selector+' at '+width);
             }
         }
@@ -90,6 +90,17 @@ const assert = require('node:assert/strict');
         await ui('rangeEditor').getByText('Повторять').click();
         assert.equal(await ui('loopInfo').innerText(),'Такты 2–3');
         assert.equal(await ui('loop').getAttribute('aria-pressed'),'true');
+        await ui('seek').fill('5000');
+        await page.getByRole('tab',{name:'Библиотека'}).click();
+        await page.locator('.vl-track').first().waitFor();
+        await page.getByRole('tab',{name:'Плеер'}).click();
+        await ready();
+        assert.equal(await ui('loopInfo').innerText(),'Такты 2–3');
+        await page.waitForFunction(()=>Math.abs(document.querySelector('[data-id=seek]').value-5000)<10);
+        await ui('full').click();
+        await page.locator('.vp-nav').waitFor({state:'hidden'});
+        await ui('full').click();
+        await page.locator('.vp-nav').waitFor();
         await ui('bounds').click();
         await ui('end').fill('1');
         await ui('rangeEditor').getByText('Повторять').click();
@@ -162,19 +173,19 @@ const assert = require('node:assert/strict');
         await ready();
         assert.equal(await ui('speed').inputValue(),'100');
         await preset(75);
-        await page.getByText('← Библиотека').click();
+        await page.getByRole('tab',{name:'Библиотека'}).click();
         await page.locator('.vl-track').first().waitFor();
         await page.locator('.vl-resume').filter({hasText:'75%'}).waitFor();
         await page.locator('.vl-resume .vl-primary').click();
         await ready();
         assert.equal(await ui('speed').inputValue(),'75');
-        await page.getByText('← Библиотека').click();
+        await page.getByRole('tab',{name:'Библиотека'}).click();
         const title = page.locator('.vl-name').filter({hasText:'Хроматика'});
         const cover = await title.locator('..').locator('img').getAttribute('src');
         await page.locator('.vl-header [popovertarget="vl-studies"]').click();
         await page.locator('#vl-studies button').first().click();
         await ready();
-        await page.getByText('← Библиотека').click();
+        await page.getByRole('tab',{name:'Библиотека'}).click();
         await page.locator('.vl-track').nth(1).waitFor();
         await page.locator('.vl-carousel button').last().click();
         await page.locator('.vl-hero h2').filter({hasText:'Хроматика'}).waitFor();
@@ -193,10 +204,23 @@ const assert = require('node:assert/strict');
         await page.locator('.vl-search input').fill('Хроматика');
         await page.locator('.vl-track').nth(1).waitFor({state:'detached'});
         assert.equal(await title.locator('..').locator('img').getAttribute('src'),cover);
-        await page.locator('.vl-search input').fill('');
-        await page.locator('.vl-track').nth(1).waitFor();
         if (process.env.VG_SCREENSHOT) await page.screenshot({path:process.env.VG_SCREENSHOT+'.library.png'});
         await title.click();
+        await ready();
+        const tab = name => page.getByRole('tab',{name});
+        assert.equal(await tab('Плеер').getAttribute('aria-selected'),'true');
+        await preset(75);
+        await tab('Songsterr').click();
+        await page.locator('.vs-search').waitFor();
+        await tab('Плеер').click();
+        await ready();
+        assert.equal(await ui('speed').inputValue(),'75');
+        await tab('Библиотека').click();
+        assert.equal(await page.locator('.vl-search input').inputValue(),'Хроматика');
+        await page.locator('.vl-search input').fill('');
+        await page.locator('.vl-track').nth(1).waitFor();
+        const row = page.locator('.vl-track').filter({has:title});
+        await row.locator('.vl-icon').click();
         await page.locator('#vl-info').getByText('Изменить песню').click();
         await page.locator('.vg-songs-dialog').waitFor();
         await page.locator('.vg-songs-dialog .vg-close-btn').click();
@@ -211,7 +235,7 @@ const assert = require('node:assert/strict');
         await page.locator('.vl-resume').filter({hasText:'Продолжить'}).waitFor();
         assert.equal(await title.locator('..').locator('img').getAttribute('src'),cover);
         for (const [file,speed] of [['chromatic',50],['am-c-g',75]]) {
-            await title.click();
+            await row.locator('.vl-versions').click();
             await page.locator('.vg-version-button').filter({hasText:file}).click();
             await ready();
             assert.equal(await ui('speed').inputValue(),String(speed));
@@ -220,7 +244,7 @@ const assert = require('node:assert/strict');
                 assert.equal(await ui('tuning').innerText(),'D A D G B E');
                 assert.equal(await ui('volume').inputValue(),'64');
             }
-            await page.getByText('← Библиотека').click();
+            await page.getByRole('tab',{name:'Библиотека'}).click();
         }
         assert.deepEqual(errors,[]);
         console.log('Offline restart and version independence passed');

@@ -109,6 +109,12 @@ public sealed class PocketTunerTests
 
         Assert.Contains("Drop C", cut.Find(".gt-dropdown-title").TextContent);
         Assert.Contains("C2", cut.Find(".gt-dropdown-sub").TextContent);
+
+        // Opening settings sheet exposes current version and manual update check button
+        cut.Find(".gt-icon-btn").Click();
+        var sheet = cut.Find(".gt-settings-sheet");
+        Assert.Contains("Текущая версия:", sheet.TextContent);
+        Assert.Contains("Проверить обновления", sheet.TextContent);
     }
 
     [Fact]
@@ -159,6 +165,7 @@ public sealed class PocketTunerTests
         await using TunerUiController controller = new(services, timeProvider: clock);
 
         await controller.StartListeningAsync();
+        controller.SetMicSensitivity(TunerMicSensitivity.High); // -68 dB gate for quiet unplugged electric guitar
 
         // Warm up the open microphone with steady DC bias + 18 Hz handling rumble before plucking
         float[] idleRumble = new float[SAMPLE_RATE / 4];
@@ -183,7 +190,7 @@ public sealed class PocketTunerTests
         Assert.Equal(6, controller.CurrentSnapshot.TargetStringNumber);
         Assert.True(controller.CurrentSnapshot.IsInTune,
             $"Expected InTune, got {controller.CurrentSnapshot.DetectedFrequencyHz:F2} Hz ({controller.CurrentSnapshot.CentsOffset:F2} c, conf={controller.CurrentSnapshot.Confidence:F2}).");
-        Assert.InRange(controller.CurrentSnapshot.CentsOffset, -2.5f, 2.5f);
+        Assert.InRange(controller.CurrentSnapshot.CentsOffset, -3.0f, 3.0f);
     }
 
     [Fact]

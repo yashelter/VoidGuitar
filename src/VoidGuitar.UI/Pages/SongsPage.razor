@@ -19,24 +19,11 @@
 @using VoidGuitar.UI.Tablature
 @implements IAsyncDisposable
 
-<div class="vg-page vg-songs-page @(IsWebLibrary || IsWebSongsterr ? "vl" : IsDesktopWeb && _activeTab == SongsTab.Player && _selectedSong is not null ? "vg-playing" : null)">
-    @if (IsWebLibrary || IsWebSongsterr)
+<div class="vg-page vg-songs-page @(ShowWebHeader ? "vl" : IsDesktopWeb && _activeTab == SongsTab.Player && _selectedSong is not null ? "vg-playing" : null)">
+    @if (ShowWebHeader)
     {
         <header class="vl-header">
-            <button class="vl-brand" @onclick="ShowLibraryAsync" title="Все песни">
-                <svg width="30" height="32" viewBox="0 0 30 32"><path fill="#65edb6" d="M1 6Q15 -1 29 6Q28 19 15 31Q3 20 1 6"/><path d="M7 11L14 22L22 8M15 7L12 12" fill="none" stroke="#111316" stroke-width="3"/></svg>
-                <span>VoidGuitar</span>
-            </button>
-            <div class="vl-tabs" role="tablist" aria-label="Разделы песен">
-                <button role="tab" aria-selected="@(IsWebLibrary ? "true" : "false")" @onclick="ShowLibraryAsync"><UiIcon Name="book" Size="17" />Библиотека</button>
-                <button role="tab" aria-selected="@(IsWebSongsterr ? "true" : "false")" @onclick="() => _activeTab = SongsTab.Songsterr"><UiIcon Name="globe" Size="17" />Songsterr</button>
-                <button role="tab" aria-selected="false" @onclick="() => _activeTab = SongsTab.Player"><UiIcon Name="play" Size="16" />Плеер</button>
-            </div>
-            <button popovertarget="vl-studies"><UiIcon Name="guitar" Size="18" />Этюды</button>
-            <div id="vl-studies" popover="auto" class="vl-pop">
-                <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">Этюд Am–C–G–Em</button>
-                <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudeChromatic)">Хроматика</button>
-            </div>
+            @DesktopNavigation
             @if (IsWebLibrary)
             {
             <label class="vl-search"><UiIcon Name="search" Size="17" />
@@ -263,7 +250,7 @@
                                 @LibraryCover(song, covers[song.Id])
                                 <UiIcon Name="play" Size="22" />
                             </button>
-                            <button class="vl-name" popovertarget="vl-info" @onclick="() => _detailsId = song.Id">
+                            <button class="vl-name" @onclick="() => OpenLibrarySongAsync(song, file)">
                                 <strong>@song.Title</strong><small>@song.Artist</small>
                             </button>
                         </div>
@@ -504,13 +491,16 @@
                 string? sourceUrl = TryGetSafeExternalUrl(selected.ExternalUrl);
                 bool hasSongsterrSource = TryExtractSongsterrId(selected.ExternalUrl, out long sourceSongsterrId);
                 <div class="vp-frame">
-                    <div class="vg-desktop-player-header">
-                        <button type="button" class="vg-btn" @onclick="OpenLibraryAsync">← Библиотека</button>
+                    <div class="vl vp-nav">
+                        <header class="vl-header">@DesktopNavigation</header>
+                    </div>
+                    <div class="vp-title">
+                        @LibraryCover(selected, _songs.Count(song => song.CreatedAtUtc < selected.CreatedAtUtc))
                         <div class="vp-song" title="@selected.Title · @selected.Artist">
                             <strong>@selected.Title</strong>
-                            <span>@selected.Artist</span>
+                            <span>@selected.Artist · @LibraryTempo(selected, primaryFile) BPM</span>
                         </div>
-                        <button class="vg-btn" popovertarget="vp-versions" title="Версии и источник" aria-label="Версии и источник">•••</button>
+                        <button popovertarget="vp-versions" title="Версии и источник" aria-label="Версии и источник"><UiIcon Name="more" Size="18" /></button>
                     </div>
                     <div id="vp-versions" popover="auto" class="vg-library-filters">
                         @if (sourceUrl is not null)
@@ -1332,6 +1322,7 @@
     private bool _isPlayerPlaying;
     private Guid? _activeLoopSectionId;
 
+    private bool ShowWebHeader => IsDesktopWeb && (_activeTab != SongsTab.Player || _selectedSong is null);
     private bool IsWebSongsterr => IsDesktopWeb && _activeTab == SongsTab.Songsterr;
 
     // Songsterr search & import state
@@ -1440,6 +1431,28 @@
         _isPlayerPlaying
             ? "Приостановлен во время воспроизведения табулатуры (MetronomeCoordinator)"
             : "Запустить автономный метроном";
+
+    private RenderFragment DesktopNavigation => @<text>
+    <button class="vl-brand" @onclick="ShowLibraryAsync" title="Все песни">
+        <svg width="30" height="32" viewBox="0 0 30 32"><path fill="#65edb6" d="M1 6Q15 -1 29 6Q28 19 15 31Q3 20 1 6"/><path d="M7 11L14 22L22 8M15 7L12 12" fill="none" stroke="#111316" stroke-width="3"/></svg>
+        <span>VoidGuitar</span>
+    </button>
+    <div class="vl-tabs" role="tablist" aria-label="Разделы песен">
+        <button aria-label="Библиотека" title="Библиотека" role="tab" aria-selected="@(IsWebLibrary ? "true" : "false")" @onclick="ShowLibraryAsync"><UiIcon Name="book" Size="17" /><span>Библиотека</span></button>
+        <button aria-label="Songsterr" title="Songsterr" role="tab" aria-selected="@(IsWebSongsterr ? "true" : "false")" @onclick="() => _activeTab = SongsTab.Songsterr"><UiIcon Name="globe" Size="17" /><span>Songsterr</span></button>
+        <button aria-label="Плеер" title="Плеер" role="tab" aria-selected="@(_activeTab == SongsTab.Player ? "true" : "false")" @onclick="() => _activeTab = SongsTab.Player"><UiIcon Name="play" Size="16" /><span>Плеер</span>
+            @if (HasPlayableScore(SelectedFile))
+            {
+                <i class="vl-loaded" aria-hidden="true"></i>
+            }
+        </button>
+    </div>
+    <button aria-label="Этюды" title="Этюды" popovertarget="vl-studies"><UiIcon Name="guitar" Size="18" /><span>Этюды</span></button>
+    <div id="vl-studies" popover="auto" class="vl-pop">
+        <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudePrimary)">Этюд Am–C–G–Em</button>
+        <button @onclick="() => LoadBuiltInDemoSongAsync(DemoEtudeChromatic)">Хроматика</button>
+    </div>
+    </text>;
 
     private RenderFragment LibraryCover(Song song, int index) => @<text>
         @if (Cover(song) is string url)

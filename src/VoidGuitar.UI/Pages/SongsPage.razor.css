@@ -313,7 +313,6 @@
 }
 
 .vg-library-filters,
-.vg-desktop-player-header,
 .vg-library-versions {
     display: flex;
     flex-wrap: wrap;
@@ -344,15 +343,4 @@
 
 .vg-version-button small {
     color: var(--vg-text-muted);
-}
-
-.vg-desktop-player-header {
-    justify-content: space-between;
-}
-
-.vg-desktop-player-header > div:first-child {
-    display: flex;
-    align-items: center;
-    flex-wrap: wrap;
-    gap: 0.75rem;
 }

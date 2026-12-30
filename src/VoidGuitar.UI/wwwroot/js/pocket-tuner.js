@@ -7,6 +7,8 @@ export function mountPocketTunerCanvas(canvas) {
         noteLetter: 'E',
         lockedLetter: '',
         cents: 0,
+        displayCents: 0,
+        hadSignal: false,
         tolerance: 3,
         opacity: 1,
         history: [],
@@ -97,6 +99,7 @@ export function mountPocketTunerCanvas(canvas) {
 
         // Floating GuitarTuna bubble pin
         if (!state.hasSignal) {
+            state.hadSignal = false;
             ctx.save();
             ctx.fillStyle = '#16181a';
             ctx.strokeStyle = state.lockedLetter ? '#00d084' : 'rgba(255, 255, 255, 0.82)';
@@ -123,10 +126,17 @@ export function mountPocketTunerCanvas(canvas) {
             return;
         }
 
-        const clamped = Math.max(-34, Math.min(34, state.cents));
+        if (!state.hadSignal) {
+            state.displayCents = state.cents;
+            state.hadSignal = true;
+        } else {
+            state.displayCents += (state.cents - state.displayCents) * 0.24;
+        }
+
+        const clamped = Math.max(-34, Math.min(34, state.displayCents));
         const bx = midX + clamped * pxPerCent;
-        const col = colorFor(state.cents);
-        const inTune = Math.abs(state.cents) <= state.tolerance;
+        const col = colorFor(state.displayCents);
+        const inTune = Math.abs(state.displayCents) <= state.tolerance;
 
         ctx.save();
         ctx.globalAlpha = Math.max(0.15, state.opacity);

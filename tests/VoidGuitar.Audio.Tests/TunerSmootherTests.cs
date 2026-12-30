@@ -18,6 +18,31 @@ public sealed class TunerSmootherTests
     }
 
     [Fact]
+    public void Smoother_RejectsTwoConsecutiveGlitchSpikesAndRateLimitsJumps()
+    {
+        var smoother = new TunerPitchSmoother();
+        smoother.Push(-6f);
+        smoother.Push(-6f);
+        smoother.Push(-6f);
+        float s1 = smoother.Push(45f);
+        float s2 = smoother.Push(48f);
+        float s3 = smoother.Push(-6f);
+
+        Assert.InRange(s1, -6.5f, -5.5f);
+        Assert.InRange(s2, -6.5f, -5.5f);
+        Assert.InRange(s3, -6.5f, -5.5f);
+
+        // Even on a sustained step change, per-frame movement stays slew-rate limited (<= 7.5 cents/frame)
+        float prev = s3;
+        for (int i = 0; i < 4; i++)
+        {
+            float next = smoother.Push(30f);
+            Assert.True(Math.Abs(next - prev) <= 7.51f, $"Expected slew-limited step <= 7.5c, got {Math.Abs(next - prev):F2}c.");
+            prev = next;
+        }
+    }
+
+    [Fact]
     public void HistoryBuffer_CopiesNewestFirstAndWrapsCleanly()
     {
         var buffer = new TunerPitchHistoryBuffer(5);

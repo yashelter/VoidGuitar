@@ -345,14 +345,36 @@
                         <option value="5">±5 ¢ (Быстрый)</option>
                     </select>
                 </label>
-                <label class="gt-field gt-field-wide">
-                    <span>Чувствительность микрофона (уровень: @($"{Controller.LatestLevel.RmsDb:0}") дБ)</span>
-                    <select value="@((int)Controller.MicSensitivity)" @onchange="OnSensitivityChanged">
-                        <option value="0">Высокая — тихая электрогитара (−72 дБ)</option>
-                        <option value="1">Стандартная — акустика (−56 дБ)</option>
-                        <option value="2">Шумная комната (−44 дБ)</option>
-                    </select>
-                </label>
+                <div class="gt-field gt-field-wide">
+                    <div class="gt-gate-head">
+                        <span>Порог чувствительности</span>
+                        <span class="gt-gate-val">
+                            Уровень: @($"{Math.Clamp(Controller.LatestLevel.RmsDb, -90f, 0f):0}") дБ · Порог: @($"{Controller.NoiseGateDb:0}") дБ
+                        </span>
+                    </div>
+                    @{
+                        var levelPct = Math.Clamp((Controller.LatestLevel.RmsDb + 80f) / 60f * 100f, 0f, 100f);
+                        var gatePct = Math.Clamp((Controller.NoiseGateDb + 80f) / 60f * 100f, 0f, 100f);
+                        var aboveGate = Controller.LatestLevel.RmsDb >= Controller.NoiseGateDb;
+                    }
+                    <div class="gt-level-meter" aria-hidden="true">
+                        <div class="gt-level-fill @(aboveGate ? "is-hot" : null)" style="width:@($"{levelPct:0.#}")%"></div>
+                        <div class="gt-level-gate" style="left:@($"{gatePct:0.#}")%"></div>
+                    </div>
+                    <input type="range"
+                           class="gt-gate-slider"
+                           min="-76"
+                           max="-28"
+                           step="1"
+                           value="@((int)Math.Round(Controller.NoiseGateDb))"
+                           aria-label="Порог чувствительности микрофона в децибелах"
+                           @oninput="OnNoiseGateSliderChanged" />
+                    <div class="gt-gate-presets">
+                        <button type="button" class="gt-gate-chip @(Controller.NoiseGateDb <= -64f ? "is-active" : null)" @onclick="() => Controller.SetMicSensitivity(TunerMicSensitivity.High)">Тихая электро (−68)</button>
+                        <button type="button" class="gt-gate-chip @(Controller.NoiseGateDb > -64f && Controller.NoiseGateDb <= -50f ? "is-active" : null)" @onclick="() => Controller.SetMicSensitivity(TunerMicSensitivity.Standard)">Стандарт (−58)</button>
+                        <button type="button" class="gt-gate-chip @(Controller.NoiseGateDb > -50f ? "is-active" : null)" @onclick="() => Controller.SetMicSensitivity(TunerMicSensitivity.NoisyRoom)">Шумно (−44)</button>
+                    </div>
+                </div>
             </div>
             <div class="gt-settings-actions">
                 <button type="button" class="gt-pill-secondary" disabled="@(!Controller.HasMicrophoneInput)" @onclick="ToggleListeningAsync">
@@ -607,12 +629,11 @@
         }
     }
 
-    private void OnSensitivityChanged(ChangeEventArgs args)
+    private void OnNoiseGateSliderChanged(ChangeEventArgs args)
     {
-        if (int.TryParse(args.Value?.ToString(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var val)
-            && Enum.IsDefined(typeof(TunerMicSensitivity), val))
+        if (float.TryParse(args.Value?.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var db))
         {
-            Controller.SetMicSensitivity((TunerMicSensitivity)val);
+            Controller.SetNoiseGateDb(db);
         }
     }
 

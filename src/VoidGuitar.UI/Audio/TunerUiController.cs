@@ -153,24 +153,40 @@ public sealed class TunerUiController : IAsyncDisposable
     public bool EnableConfirmationChime { get; set; } = true;
     public double ReferencePitchHz => _tunerEngine.ReferencePitchHz;
     public float ToleranceCents => _tunerEngine.InTuneToleranceCents;
-    public TunerMicSensitivity MicSensitivity { get; private set; } = TunerMicSensitivity.High;
+    public float NoiseGateDb { get; private set; } = -58f;
+    public TunerMicSensitivity MicSensitivity { get; private set; } = TunerMicSensitivity.Standard;
+
+    public void SetNoiseGateDb(float gateDb)
+    {
+        NoiseGateDb = Math.Clamp(gateDb, -76f, -28f);
+        MicSensitivity = NoiseGateDb <= -64f
+            ? TunerMicSensitivity.High
+            : NoiseGateDb <= -50f ? TunerMicSensitivity.Standard : TunerMicSensitivity.NoisyRoom;
+        ApplyTunerSensitivityProfile();
+        StateChanged?.Invoke();
+    }
 
     public void SetMicSensitivity(TunerMicSensitivity sensitivity)
     {
         MicSensitivity = sensitivity;
+        NoiseGateDb = sensitivity switch
+        {
+            TunerMicSensitivity.High => -68f,
+            TunerMicSensitivity.Standard => -58f,
+            TunerMicSensitivity.NoisyRoom => -44f,
+            _ => -58f
+        };
         ApplyTunerSensitivityProfile();
         StateChanged?.Invoke();
     }
 
     private void ApplyTunerSensitivityProfile()
     {
-        (double floorDb, double marginDb, float minConfidence) = MicSensitivity switch
-        {
-            TunerMicSensitivity.High => (-76.0, 4.0, 0.50f),       // -72 dB gate: quiet unplugged electric guitar
-            TunerMicSensitivity.Standard => (-62.0, 6.0, 0.58f),   // -56 dB gate: acoustic guitar
-            TunerMicSensitivity.NoisyRoom => (-52.0, 8.0, 0.65f),  // -44 dB gate: noisy room / plugged amp
-            _ => (-76.0, 4.0, 0.50f)
-        };
+        // Keep confidence threshold high enough (>= 0.68) so ambient fan/AC hum is rejected,
+        // while letting the user slide the noise gate freely from -76 dB (quiet unplugged electric) to -28 dB (loud room).
+        float minConfidence = NoiseGateDb <= -65f ? 0.62f : 0.68f;
+        const double marginDb = 4.0;
+        double floorDb = NoiseGateDb - marginDb;
 
         _tunerEngine.MinimumPitchConfidence = minConfidence;
         _liveSession?.ApplyCalibration(
@@ -843,11 +859,12 @@ public sealed class TunerUiController : IAsyncDisposable
                 return;
             }
 
-            // Ignore noisy end-of-sustain tail once string has decayed >20 dB below pluck peak with weak confidence.
-            if (sincePluckMs > 220.0
-                && _pluckPeakRmsDb > -58f
-                && (_pluckPeakRmsDb - currentRmsDb) > 20.0f
-                && reading.Confidence < 0.72f)
+            // Ignore noisy end-of-sustain tail once string has decayed >16 dB below pluck peak
+            // or sits right near the noise gate with weak confidence.
+            if (sincePluckMs > 180.0
+                && reading.Confidence < 0.78f
+                && ((_pluckPeakRmsDb > -56f && (_pluckPeakRmsDb - currentRmsDb) > 16.0f)
+                    || currentRmsDb < NoiseGateDb + 2.5f))
             {
                 return;
             }
@@ -989,13 +1006,13 @@ public sealed class TunerUiController : IAsyncDisposable
         }
 
         // Continuity / outlier gate while turning the peg on the active string:
-        // physical peg movement is smooth, so reject 1-3 frame >38-cent decay glitches before they cause 50+ swings.
+        // physical peg movement is smooth, so reject 1-3 frame >26-cent decay glitches before they cause sudden jumps.
         if (_trackedFrequencyHz > 0f)
         {
             double jumpCents = Math.Abs(1200.0 * Math.Log2(reading.FrequencyHz / _trackedFrequencyHz));
-            if (jumpCents > 38.0)
+            if (jumpCents > 26.0)
             {
-                if (_outlierStreakCount > 0 && Math.Abs(1200.0 * Math.Log2(reading.FrequencyHz / _outlierCandidateHz)) <= 25.0)
+                if (_outlierStreakCount > 0 && Math.Abs(1200.0 * Math.Log2(reading.FrequencyHz / _outlierCandidateHz)) <= 20.0)
                 {
                     _outlierStreakCount++;
                 }
@@ -1016,7 +1033,7 @@ public sealed class TunerUiController : IAsyncDisposable
             }
             else
             {
-                _trackedFrequencyHz = _trackedFrequencyHz * 0.65f + reading.FrequencyHz * 0.35f;
+                _trackedFrequencyHz = _trackedFrequencyHz * 0.70f + reading.FrequencyHz * 0.30f;
                 _outlierStreakCount = 0;
             }
         }
@@ -1119,12 +1136,12 @@ public sealed class TunerUiController : IAsyncDisposable
                     _historyBuffer.Clear();
                     _lastHistoryString = stringReading.TargetStringNumber;
                 }
-                else if (isSimulated || outOfFineRange)
+                else if (isSimulated)
                 {
                     _pitchSmoother.Reset();
                 }
 
-                finalCents = outOfFineRange
+                finalCents = isSimulated && outOfFineRange
                     ? stringReading.CentsOffset
                     : _pitchSmoother.Push(stringReading.CentsOffset);
                 _historyBuffer.Push(finalCents);

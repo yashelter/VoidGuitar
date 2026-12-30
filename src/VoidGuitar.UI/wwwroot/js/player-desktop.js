@@ -18,6 +18,7 @@ const setPlayButton = (btn, isPlaying) => {
 };
 
 const paths = {
+ learn:'M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14',
  x:'M5 5l14 14M19 5L5 19',
  mix:'M5 3v6m0 4v8M12 3v11m0 4v3M19 3v3m0 4v11M2 9h6m1 6h6m1-8h6',
  target:'M21 12a9 9 0 1 1-9-9m4 9a4 4 0 1 1-4-4m0 4 9-9m-4 0v4h4',
@@ -43,7 +44,7 @@ const markup = `
     </div>
     <span class="vp-space"></span>
     <button data-id="tools" title="Практика">${icon('target')}<span>Практика</span></button>
-    <button data-id="learn">Разучивание</button>
+    <button data-id="learn" title="Разучивание" aria-label="Разучивание">${icon('learn')}<span>Разучивание</span></button>
     <button data-id="mix" title="Дорожка и микшер">${icon('mix')}<span>Дорожка</span></button>
     <button data-id="full" title="На весь экран" aria-label="На весь экран">${icon('full')}</button>
 </header>
@@ -246,6 +247,7 @@ function setup(host, storageKey, bytes, sections, songsterrImport) {
     function select(index) {
         const track = api.score.tracks[index] || api.score.tracks[0];
         ui.track.value = state.track = track.index;
+        ui.track.title = ui.track.selectedOptions[0]?.textContent || 'Партия';
         if (api.tracks?.[0] !== track || api.tracks.length !== 1) api.renderTracks([track]);
         sound.refresh(track.index);
         learning.refresh(track.index, undefined, sections);
