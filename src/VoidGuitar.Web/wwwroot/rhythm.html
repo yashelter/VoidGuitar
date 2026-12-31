@@ -110,9 +110,29 @@ main:has(#song.chosen){max-width:none}
 .cell:hover,.cell.selected{background:#294239}
 #explain{display:block;margin:6px 0;color:#c1ced4}
 #explain:empty{display:none}
-summary{cursor:pointer;color:var(--mint);font-size:13px}
-details p{margin:8px 0}
-details b{color:white}
+#helpOpen{height:auto;padding:0;border:0;background:none;color:var(--mint);font-size:13px}
+#help{width:min(740px,96vw);max-height:92dvh;padding:0;border:1px solid #394149;border-radius:16px;background:var(--surface);color:var(--ink);overflow:auto}
+#help::backdrop{background:#050709b8}
+#help .heading{position:sticky;top:0;background:var(--surface);padding:16px 22px 12px;border-bottom:1px solid var(--line)}
+#help nav{margin-top:10px}
+#help nav button{flex:1;padding:0 6px;white-space:normal}
+#help article{padding:16px 22px 22px;line-height:1.55}
+#help p{margin:4px 0 12px;color:#c3ccd5}
+#help dl{display:grid;grid-template-columns:78px 1fr;gap:12px;margin:12px 0 0}
+#help dt{color:var(--mint);font-weight:700;font-size:16px;text-align:center;background:#111619;border-radius:6px;align-self:start;padding:4px}
+#help dd{margin:0;color:#c3ccd5}
+#help b{color:white}
+#help .blue{color:#8acbff}
+#help .tip{background:#1b332c;border-radius:9px;padding:10px 14px;color:#aff5db}
+#help .beats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:12px 0}
+#help .beats button{height:auto;flex-direction:column;gap:3px;padding:9px 0;font-size:13px;white-space:normal}
+#help button[aria-pressed=true]{color:var(--mint);background:#203830;border-color:#396957}
+#help .beats svg{width:96px;max-width:90%;height:46px;fill:currentColor;text-anchor:middle}
+#help path{fill:none;stroke:currentColor;stroke-width:2}
+#count{display:grid;grid-template-columns:repeat(16,1fr);background:#101316;border-radius:8px;overflow:hidden;text-align:center;margin:10px 0}
+#count span{padding:6px 0;color:var(--muted)}
+#count span:nth-child(4n+1){border-left:1px solid #46525b;background:#242a30;color:white}
+#count strong{display:block;color:var(--mint);font-size:18px}
 .banner{min-height:98px;padding:14px 26px}
 .cell{height:122px}
 #track{margin:12px 0}
@@ -204,15 +224,57 @@ main.wide{width:98%;max-width:none}
 <div id="viewport"><div id="sheet"><div id="notation" hidden></div><div id="example"></div><i id="bar-marker" hidden></i><i id="beat-marker" hidden></i><div id="lanes"></div></div></div>
 <small id="explain"></small>
 <small id="credit" hidden>♪ alphaTab.net</small>
-<details><summary>Как читать табы и знаки</summary>
-<p><b>Струны</b> · Сверху самая тонкая, снизу самая толстая. Читай слева направо. Цифры друг над другом играются вместе.</p>
-<p><b>0 / 3 / ×</b> · Открытая струна / зажми третий лад / удар по заглушённой струне.</p>
-<p><b>4/4</b> · В такте четыре четверти. <b>♩ = 170</b> · Исходный темп песни. Для упражнения действует скорость на ползунке. <b>f</b> · Громко. <b>p</b> · Тихо.</p>
-<p><b>Ритм</b> · В 4/4 четверть длится одну долю. Одна перекладина под цифрами соединяет восьмые, две — шестнадцатые. Точка после длительности добавляет половину её длины.</p>
-<p><b>Дуга</b> · Между одинаковыми звуками тяни первый без нового удара. Между разными ладами играй легато. <b>H</b> — прижми струну на следующем ладу, <b>P</b> — сними палец с лёгким зацепом. На гитаре второй удар медиатором не нужен. В тренажёре нажми пробел на начало каждого нового звука.</p>
-<p><b>P.M.</b> · Слегка приглуши струны ребром ладони возле бриджа. <b>/ и \\</b> · Скользи пальцем вверх или вниз по грифу.</p>
-<p><b>↓ ↑</b> · В сетке это подсказка направления медиатора. Пробел нажимай один раз на каждую стрелку. Прочерк означает отсутствие новой атаки.</p>
-</details><div id="track"></div>
+<button id="helpOpen" aria-haspopup="dialog">ⓘ Как читать табы, стрелки и ритм</button>
+<dialog id="help" aria-labelledby="helpTitle">
+<div class="heading">
+<div class="between"><h2 id="helpTitle">Как читать табы и ритм</h2><button class="icon" id="helpClose" aria-label="Закрыть справку" autofocus>✕</button></div>
+<nav aria-label="Разделы справки"><button aria-controls="symbols">Стрелки и знаки</button><button aria-controls="duration">Ритм в табах</button><button aria-controls="practice">Как считать</button></nav>
+</div>
+<article id="symbols">
+<p class="tip">В тренажёре нажимай пробел один раз на каждую стрелку, H или P. На гитаре звуки с H и P извлекай левой рукой.</p>
+<dl>
+<dt>↓ &nbsp; ↑</dt><dd><b>Направление медиатора.</b> ↓ — от толстых струн к тонким, ↑ — обратно. Сетка предлагает направление. При оценке важен момент нажатия.</dd>
+<dt class="blue">5 P 3</dt><dd><b>Пулл-офф (pull-off).</b> Зажми 3-й и 5-й лады на одной струне. Сыграй 5-й, затем сними палец с лёгким зацепом, удерживая 3-й. Получатся два звука, один удар медиатором и два нажатия пробела.</dd>
+<dt class="blue">3 H 5</dt><dd><b>Хаммер-он (hammer-on).</b> Сыграй 3-й лад, затем резко поставь другой палец на 5-й, пока струна звучит. Медиатор второй раз не нужен.</dd>
+<dt>П &nbsp; V</dt><dd><b>Штрих в табах.</b> Скоба в форме П обычно означает удар вниз, V — вверх. Синяя латинская P в сетке означает пулл-офф.</dd>
+<dt>—</dt><dd><b>Без нового удара.</b> Пропусти нажатие. Если звук тянется, дай ему прозвучать. Если в табах пауза, заглуши струну.</dd>
+<dt>0 &nbsp; 3 &nbsp; x</dt><dd><b>Открытая струна, третий лад, заглушённая струна.</b> Для x слегка коснись струны без прижатия к ладу и ударь медиатором. Цифры друг над другом играй одновременно, пробел нажимай один раз.</dd>
+<dt>⌒ &nbsp; (3)</dt><dd><b>Дуга.</b> Если два одинаковых звука на одной струне связаны лигой, тяни первый через второй без новой атаки. Продолжение может быть в скобках. Между разными ладами смотри подсказку H или P.</dd>
+<dt>P.M.</dt><dd><b>Глушение ладонью.</b> Слегка положи ребро ладони у бриджа. Пунктир показывает, как долго играть с глушением.</dd>
+<dt>p &nbsp; f</dt><dd><b>Громкость.</b> Маленькая курсивная p означает «тихо», f — «громко».</dd>
+<dt>/ &nbsp; \</dt><dd><b>Слайд.</b> Скользи прижатым пальцем к более высокому или более низкому ладу.</dd>
+<dt>● &nbsp; ×</dt><dd><b>Результат под стрелкой.</b> Синий — рано, зелёный — в пределах ±45 мс, оранжевый — поздно. Крестик в этой строке означает пропуск.</dd>
+</dl></article>
+<article id="duration" hidden>
+<h3>Сначала найди долю</h3>
+<p>Читай табы слева направо. Верхняя линия — самая тонкая струна, нижняя — самая толстая. Вертикальные черты отделяют такты. В размере <b>4/4</b> считай четыре четверти на такт. При <b>♩ = 60</b> каждая длится секунду.</p>
+<h3>Сравни три способа сыграть одну долю</h3>
+<p>Выбери длительность. На карточке показана одна доля, в сетке под ней — целый такт 4/4.</p>
+<div class="beats">
+<button><svg viewBox="0 0 96 46" aria-hidden="true"><text x="48" y="13">0</text><path d="M48 17V41"/></svg>Четверть</button>
+<button><svg viewBox="0 0 96 46" aria-hidden="true"><text x="27 69" y="13">00</text><path d="M27 17V41H69V17M27 39H69"/></svg>Восьмые</button>
+<button><svg viewBox="0 0 96 46" aria-hidden="true"><text x="12 36 60 84" y="13">0000</text><path d="M12 17V41H84V17M12 39H84M12 33H84M12 31H84M36 17V41M60 17V41"/></svg>Шестнадцатые</button>
+</div>
+<div id="count"></div><p class="tip" id="countTip" aria-live="polite"></p>
+<p>У одиночной восьмой на штиле один флажок, у шестнадцатой — два. В группе вместо флажков рисуют общие перекладины. На расстояние между цифрами ориентироваться ненадёжно.</p>
+<dl>
+<dt>2 и 4</dt><dd>В 4/4 <b>половинная</b> длится две доли, <b>целая</b> — четыре. Нажми один раз в начале и продолжай считать.</dd>
+<dt>·</dt><dd><b>Точка справа</b> прибавляет половину длительности. Четверть с точкой занимает полторы доли, восьмая с точкой — три шестнадцатых.</dd>
+<dt>Пауза</dt><dd>Заглуши струны и продолжай считать. Четвертная пауза занимает целую долю, восьмая — половину доли в 4/4.</dd>
+<dt>3</dt><dd><b>Триоль.</b> Тройка над или под группой из трёх восьмых делит долю на три равные части. Произнеси «раз-три-оль» за одну долю.</dd>
+</dl></article>
+<article id="practice" hidden>
+<h3>Как попасть в сетку</h3>
+<p>Начни с 60 BPM в размере 4/4. Под каждый щелчок произноси одну цифру. Слоги между цифрами дели поровну.</p>
+<p class="tip">1 е и а · 2 е и а · 3 е и а · 4 е и а</p>
+<p><b>1. Четверти.</b> Нажимай только на цифры. За такт получится четыре нажатия.</p>
+<p><b>2. Восьмые.</b> Добавь «и» точно посередине между щелчками. На гитаре играй вниз на цифру, вверх на «и».</p>
+<p><b>3. Шестнадцатые.</b> Играй на каждый слог. Вниз на цифру и «и», вверх на «е» и «а». Теперь «и» приходится на удар вниз.</p>
+<p><b>4. Синкопа.</b> Сыграй на «и» после единицы и тяни звук через вторую долю. На «два» пропусти удар, сохраняя движение руки.</p>
+<h3>Если размер другой</h3>
+<p>Верхнее число показывает количество единиц в такте, нижнее — их длительность. В <b>3/4</b> считай три четверти. В <b>6/8</b> обычно удобно объединять шесть восьмых в две группы по три — <b>РАЗ</b> два три · <b>ЧЕТЫРЕ</b> пять шесть.</p>
+<p>Вернись к табам, нажми на стрелку и прочитай подсказку о доле. Сначала послушай рисунок, затем отбей его пробелом.</p>
+</article></dialog><div id="track"></div>
 <div class="row legend"><span><b class="mint">↓ ↑</b>Медиатор</span><span><b>—</b>Без удара</span><span class="spacer"></span><span style="color:#80b8ff">● Рано</span><span class="mint">● В ритме</span><span style="color:#ffbf76">● Поздно</span><span>× Пропуск</span></div>
 </div>
 <div class="row controls">
@@ -852,7 +914,36 @@ $('#start').onclick=()=>run(false)
 $('#hear').onclick=()=>run(true)
 tap.onpointerdown=hit
 tap.onclick=e=>{if(!e.detail)hit()}
+const help=$('#help')
+$('#helpOpen').onclick=()=>{
+ if(mode)stop()
+ help.showModal()
+}
+$('#helpClose').onclick=()=>help.close()
+for(const button of all('#help nav button')){
+ button.onclick=()=>{
+  for(const tab of all('#help nav button'))tab.setAttribute('aria-pressed',String(tab===button))
+  for(const section of all('#help article'))section.hidden=section.id!==button.getAttribute('aria-controls')
+  help.scrollTop=0
+ }
+}
+$('#help nav button').click()
+const examples=all('#help .beats button')
+examples.forEach((button,index)=>{
+ button.onclick=()=>{
+  for(const other of examples)other.setAttribute('aria-pressed',String(other===button))
+  const step=[4,2,1][index]
+  $('#count').innerHTML=Array.from({length:16},(_,i)=>{
+   const label=i%4?' еиа'[i%4]:i/4+1
+   const stroke=i%step?'·':index&&i/step%2?'↑':'↓'
+   return '<span>'+label+'<strong>'+stroke+'</strong></span>'
+  }).join('')
+  $('#countTip').textContent=['Один штиль без флажка. Играй на цифры — 4 удара за такт.','Одна перекладина. Играй на цифры и «и» — 8 ударов за такт.','Две перекладины. Играй на каждый слог — 16 ударов за такт.'][index]
+ }
+})
+examples[1].click()
 document.onkeydown=e=>{
+ if(help.open)return
  if(e.code==='Space'&&!e.target.matches('input[type=number]')){
   e.preventDefault()
   if(!e.repeat)hit(e)
